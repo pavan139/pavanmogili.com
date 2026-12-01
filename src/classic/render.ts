@@ -176,13 +176,17 @@ function classicHero(): string {
     <p class="c-role"><strong>${esc(person.role)}</strong><span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}</span></p>
     <p class="c-thesis">${esc(person.summary)}</p>
     <p class="c-lede">${esc(person.lede)}</p>
-    <ul class="c-actions">
-      <li><a class="btn btn-primary" href="#work">View selected work</a></li>
-      <li><a class="btn" href="#plandesk-demo">See a PlanDesk example</a></li>
-      <li>${emailLink(contact.emailCta, 'btn')}</li>
-      <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
-      <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
-    </ul>
+    <div class="c-hero-links">
+      <ul class="c-actions" aria-label="Featured work">
+        <li><a class="btn btn-primary" href="#work">Selected work</a></li>
+        <li><a class="btn" href="#plandesk-demo">PlanDesk example</a></li>
+      </ul>
+      <ul class="c-profile-links" aria-label="Contact and profiles">
+        <li>${emailLink(contact.emailCta)}</li>
+        <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
+        <li><a href="${person.links.github}" rel="me">GitHub</a></li>
+      </ul>
+    </div>
     <p class="c-open">${esc(person.openTo)}</p>
     <ul class="c-proof" aria-label="Project results">${receipts}</ul>
   </section>`;

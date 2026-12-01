@@ -85,7 +85,7 @@ describe('classic view', () => {
       assert.equal(await page.locator('[data-world] canvas').count(), 0, 'the world should not load on the homepage');
       assert.ok(await page.locator('#main .c-name').evaluate((name) => name.getBoundingClientRect().bottom < innerHeight));
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.getByRole('link', { name: 'View selected work' }).click();
+      await page.getByRole('link', { name: 'Selected work', exact: true }).click();
       await page.waitForFunction(() => location.hash === '#work' && scrollY > 0);
       const titleClearsNav = await page.locator('#work-title').evaluate((title) => (
         title.getBoundingClientRect().top >= document.querySelector('.c-nav').getBoundingClientRect().bottom
@@ -151,7 +151,7 @@ describe('classic view', () => {
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
     assert.deepEqual(explorerRequests, []);
 
-    await page.getByRole('link', { name: 'See a PlanDesk example' }).click();
+    await page.getByRole('link', { name: 'PlanDesk example', exact: true }).click();
     const example = page.locator('#plandesk-demo details[open]');
     assert.equal(await example.count(), 1);
     assert.equal(await example.locator('.exchange').count(), 2);

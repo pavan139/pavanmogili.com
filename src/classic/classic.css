@@ -707,6 +707,32 @@ main.classic:focus {
   gap: 10px;
   margin: 22px 0 14px;
 }
+.c-hero-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 24px;
+  margin: 22px 0 14px;
+}
+.c-hero-links .c-actions {
+  margin: 0;
+}
+.c-hero-links .btn {
+  padding-inline: clamp(12px, 3.5vw, 22px);
+}
+.c-profile-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+.c-profile-links a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  color: var(--ink-2);
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
 .c-open {
   font-size: 0.9375rem;
   color: var(--ink-2);
@@ -725,6 +751,15 @@ main.classic:focus {
   border-top: 1px solid var(--rule);
   font-size: 0.9375rem;
   color: var(--ink-2);
+}
+@media (max-width: 520px) {
+  .c-proof li {
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    gap: 10px;
+  }
+  .c-proof .figure {
+    font-size: 1.5rem;
+  }
 }
 .figure {
   font: 400 1.75rem/1.1 var(--font-display);
