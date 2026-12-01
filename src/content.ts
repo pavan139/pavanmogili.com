@@ -90,7 +90,7 @@ export const person = {
 export const proof = [
   {
     figure: '97.1%',
-    text: 'PlanDesk, with a real LLM: correct on 35 answerable questions about U.S. retirement-plan rules, and 7 of 7 out-of-scope questions refused.',
+    text: 'PlanDesk with GPT-5.4-mini. It answered 34 of 35 in-scope questions correctly and refused all 7 out-of-scope questions.',
     href: 'https://github.com/pavan139/plandesk',
     linkText: 'plandesk',
   },
@@ -563,31 +563,13 @@ export const plandesk = {
     '42 hand-written questions, deterministic scoring, no LLM judge.',
   ],
   results: [
-    { figure: '97.1%', text: 'correct on 35 answerable questions, with gpt-5.4-mini' },
+    { figure: '34/35', text: 'answerable questions correct with GPT-5.4-mini' },
     { figure: '7/7', text: 'out-of-scope questions refused' },
   ],
   contrast:
     'Closed book scored 94.3%, but it answered 3 of the 7 out-of-scope questions with nothing to cite.',
-  /** Verbatim from the committed run evals/results/full__gpt-5.4-mini.json. */
-  examples: [
-    {
-      question: 'What was the maximum annual exclusion for qualified charitable distributions (QCDs) in 2024?',
-      answer: 'The maximum annual exclusion for QCDs in 2024 was $105,000.',
-      quote: 'The maximum annual exclusion for QCDs is $105,000.',
-      source: 'Pub. 590-B (2024), PDF p. 13',
-      verdict: 'Quote verified',
-    },
-    {
-      question: 'How much can I put in an IRA in 2030?',
-      answer:
-        "The indexed publications cover tax years 2024 and 2025 (with some 2023 and 2026 amounts). They don't state rules for 2030, so I can't answer that.",
-      quote: '',
-      source: 'Refused before retrieval: year out of coverage',
-      verdict: 'Refused',
-    },
-  ],
-  examplesSource: 'https://github.com/pavan139/plandesk/blob/main/evals/results/full__gpt-5.4-mini.json',
-  examplesNote: 'Recorded answers, verbatim from the committed run.',
+  replayReport: 'https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md',
+  replayRuns: 'https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results',
 };
 
 export const lineages = {
@@ -595,6 +577,7 @@ export const lineages = {
   kind: 'Research on LLM benchmarks',
   href: 'https://github.com/pavan139/count-lineages',
   paper: 'https://github.com/pavan139/count-lineages/blob/main/rewrite/main.pdf',
+  notebook: 'https://colab.research.google.com/github/pavan139/count-lineages/blob/main/notebooks/figure2-coverage.ipynb',
   tool: 'modelkin',
   summary:
     'Item-level analyses of LLM benchmarks treat every leaderboard model as an independent test-taker. Most share a base model with many others. This work measures what that does to uncertainty, and ships modelkin, a tool that accounts for model families.',
