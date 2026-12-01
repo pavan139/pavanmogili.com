@@ -110,6 +110,15 @@ describe('tabletop view', () => {
     const { page } = p;
     await page.goto(`${h.base}?view=world&test`, { waitUntil: 'load' });
     await waitForWorld(page);
+    // the name is type on the page, there from the first paint: nothing stands in for it
+    assert.equal(await page.textContent('h1.intro-name'), 'Pavan Reddy Mogili');
+    const headline = await page.evaluate(() => {
+      const el = document.querySelector('.intro-name');
+      const s = getComputedStyle(el);
+      const r = el.getBoundingClientRect();
+      return { shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) === 1, onScreen: r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
+    });
+    assert.deepEqual(headline, { shown: true, onScreen: true }, 'the headline is on the first screen');
     await page.screenshot({ path: `${SCREENS}/world-intro-1440x900.png` });
 
     await page.click('[data-enter]');
@@ -123,12 +132,12 @@ describe('tabletop view', () => {
     assert.ok(await reaches(page, 2, () => page.click('.run-next')), 'Next rolls the marble to the next stop');
     assert.ok(await reaches(page, 1, () => page.keyboard.press('ArrowLeft')), 'ArrowLeft rolls it back');
     await page.screenshot({ path: `${SCREENS}/world-stop-1440x900.png` });
-    // text stays readable: body at 16px or more, pinned labels at 14px or more
+    // text stays readable: the paragraph at 16px or more, the notes pinned to the model at 14px or more
     const sizes = await page.evaluate(() => ({
       body: parseFloat(getComputedStyle(document.querySelector('.run-body')).fontSize),
-      tag: parseFloat(getComputedStyle(document.querySelector('.run-tag')).fontSize),
+      note: parseFloat(getComputedStyle(document.querySelector('.run-note')).fontSize),
     }));
-    assert.ok(sizes.body >= 16 && sizes.tag >= 14, `text too small (body ${sizes.body}px, labels ${sizes.tag}px)`);
+    assert.ok(sizes.body >= 16 && sizes.note >= 14, `text too small (paragraph ${sizes.body}px, notes ${sizes.note}px)`);
 
     await page.click('[data-view-toggle]');
     await page.waitForTimeout(300);

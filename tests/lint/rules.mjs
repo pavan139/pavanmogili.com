@@ -84,6 +84,51 @@ export const TRUTH_RULES = [
   },
 ];
 
+/**
+ * The voice of the site's own copy (every string in src/content.ts and src/tour.ts): plain and impersonal.
+ * It says what a part does and what the model shows. It does not address the reader, speak
+ * in the first person, ask questions, exclaim, or put a figure of speech where an
+ * explanation should be. tests/lint/content.mjs applies these to each string of the content
+ * module, by the path of the string (so `stops.start.body` can be named in a report).
+ */
+export const VOICE_RULES = [
+  { id: 'second-person', re: /\byou(?:r|rs|rself)?\b/i, why: 'the reader is not addressed' },
+  { id: 'first-person', re: /\b(?:I|me|my|mine|we|our|ours)\b|\bus\b/, why: 'nothing is in the first person' },
+  { id: 'question', re: /\?/, why: 'no questions put to the reader' },
+  { id: 'exclamation', re: /!/, why: 'no exclamations' },
+  {
+    id: 'figure-of-speech',
+    re: /\b(?:is|are|it is|that is) like\b|^like (?:a|an|the)\b|\blike a (?:bus|recipe|ticket|librarian|bouncer|chef|junior|senior)\b|\bopen-book exam\b|\bUSB for\b|\bthink of (?:it|this)\b|\bimagine\b/i,
+    why: 'explain the thing itself, not what it is like',
+  },
+  {
+    id: 'storytelling',
+    re: /\broll(?:s|ed)? on\b|\bround it goes\b|\bthis one is\b|\bon purpose\b|\bworst possible\b|\bearn(?:s|ed) its place\b|\bhas the final say\b|\bthe search is real\b|\bactually work\b|\bcomes? down\b/i,
+    why: 'no narration, no drama',
+  },
+  {
+    id: 'spelling',
+    re: /\b(?:behaviour|colour|labelled|recognis(?:e|es|ed)|organis(?:e|es|ed)|grey|centre(?!\w)|modelling|favour|catalogue)\b/i,
+    why: 'American spelling',
+  },
+];
+/**
+ * Strings the voice rules do not apply to, by path: things that are quoted as they were
+ * said (recorded exchanges, example queries, what an attacker types), names, links, and
+ * the parts of the content module that the site no longer shows.
+ */
+export const VOICE_EXEMPT = [
+  /^plandesk\.examples\./, // recorded answers, verbatim
+  /^ask\.examples\./, // example queries
+  /^ask\.tries\.\d+\.q$/, // the same queries, behind their short labels
+  /^failures\.\d+\.payload$/, // what is thrown at the system, quoted
+  /\.(?:href|url|repo|paper|photo|email|examplesSource|ogImage)$/,
+  /^site\.url$/,
+  /^exhibits\.\d+\.model$/, // not shown
+  /^(?:worldCopy|system|core)\./, // not shown
+  /^layers\.\d+\.inscription$/, // not shown
+];
+
 /** Matches that are fine, with the reason. `context` must be a substring of the reported context. */
 export const ALLOW = [
   // { rule: 'hype', context: '...', why: '...' },

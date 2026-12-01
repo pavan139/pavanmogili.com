@@ -3,7 +3,7 @@
  * resilient-agent-runtime (a credit survives a crash and is not applied twice).
  */
 import { ConeGeometry, CylinderGeometry, TorusGeometry, Vector3 } from 'three';
-import { boxGeo, clamp, floorText, lerp, part, ss, wallText } from '../kit';
+import { boxGeo, clamp, lerp, part, ss } from '../kit';
 import { ROW_Z, S } from '../track';
 import type { Ctx, Station } from '../types';
 
@@ -14,6 +14,7 @@ export function agents(ctx: Ctx): Station[] {
   const w = (s: number, xa: number, xb: number) => ss(S(3, xa), S(3, xb), s);
 
   // ---- capability-guard ----------------------------------------------------------------
+  ctx.begin('capability');
   const arch = (x: number, z: number, h: number) => {
     batch.box('balsa', 0.3, h, 0.3, x, z - 1.2);
     batch.box('balsa', 0.3, h, 0.3, x, z + 1.2);
@@ -21,7 +22,7 @@ export function agents(ctx: Ctx): Station[] {
   };
   const issueX = -19.5;
   arch(issueX, Z, 2.3);
-  dyn.add(floorText('ISSUER', issueX, Z + 1.75, { h: 0.3, weight: 700, track: 0.14, opacity: 0.6 }));
+  ctx.tag('cap-issue', 'Issuer', new Vector3(issueX, 0, Z + 2.2), 'name');
   const ringGeo = new TorusGeometry(0.62, 0.07, 10, 40);
   ringGeo.rotateX(Math.PI / 2);
   const ring = part(ringGeo, mats.accent, issueX, 1.9, Z);
@@ -37,8 +38,6 @@ export function agents(ctx: Ctx): Station[] {
   batch.box('cardDim', 6.6, 0.022, 1.5, doorBX - 2.5, zB);
   batch.box('balsa', 6.6, 0.17, 0.16, doorBX - 2.5, zB - 0.83);
   batch.box('balsa', 6.6, 0.17, 0.16, doorBX - 2.5, zB + 0.83);
-  dyn.add(wallText('GRANTED', doorX, 2.23, Z + 1.52, { h: 0.2, weight: 700, track: 0.12 }));
-  dyn.add(wallText('NOT GRANTED', doorBX, 2.23, zB + 1.52, { h: 0.2, weight: 700, track: 0.12 }));
   const doorA = part(boxGeo(0.5, 1.7, 2.0), mats.ink, doorX, 0.87, Z);
   const doorB = part(boxGeo(0.5, 1.7, 2.0), mats.ink, doorBX, 0.87, zB);
   // the reader beside the granted door, where the capability is spent
@@ -46,15 +45,15 @@ export function agents(ctx: Ctx): Station[] {
   const ghost = part(ctx.sphere, mats.ghost, -17, 0.5, zB);
   const copy = part(ringGeo, mats.grey, -15, 1.25, zB);
   // a lamp on each door: lit only while a valid capability holds it open
-  const lampA = part(boxGeo(0.34, 0.34, 0.34), mats.glow, doorX, 2.55, Z);
+  const lampA = part(boxGeo(0.34, 0.34, 0.34), mats.live, doorX, 2.55, Z);
   const lampB = part(boxGeo(0.34, 0.34, 0.34), mats.grey, doorBX, 2.55, zB);
   lampA.castShadow = lampB.castShadow = false;
   dyn.add(doorA, doorB, ghost, copy, lampA, lampB);
 
   const tagR = new Vector3();
-  ctx.tag('cap-issue', 'Signed capability: one resource, one use', tagR, 'up');
-  ctx.tag('cap-door', 'Granted: opened once, now spent', new Vector3(doorX, 2.9, Z), 'down');
-  ctx.tag('cap-door', 'Not granted: stays shut', new Vector3(doorBX, 2.9, zB), 'up');
+  ctx.tag('cap-issue', 'Signed capability: one resource, one use', tagR, 'up', new Vector3(issueX, 3.5, Z - 1.2));
+  ctx.tag('cap-door', 'Granted: opened once, now spent', new Vector3(doorX, 0, Z + 1.35), 'down');
+  ctx.tag('cap-door', 'Not granted: stays shut', new Vector3(doorBX, 2.36, zB - 1.5), 'up');
 
   const capability: Station = {
     s0: S(3, -24) - 6,
@@ -89,19 +88,22 @@ export function agents(ctx: Ctx): Station[] {
   };
 
   // ---- the agent loop: ask, check, run, return, and round again -------------------------
+  ctx.begin('loop');
   const LX = -1.6;
   const LZ = Z - 4.3;
   const LR = 1.9;
   batch.add('balsa', new TorusGeometry(LR, 0.07, 8, 72).rotateX(Math.PI / 2).translate(LX, 0.16, LZ));
   const node = (k: number) => [LX + LR * Math.sin((k * Math.PI) / 2), LZ + LR * Math.cos((k * Math.PI) / 2)] as const;
   for (let k = 0; k < 4; k++) batch.cyl('card', 0.4, 0.42, node(k)[0], node(k)[1], 0, 28);
-  dyn.add(floorText('MODEL ASKS', node(0)[0], node(0)[1] + 0.78, { h: 0.26, weight: 700, track: 0.12, opacity: 0.7 }));
-  dyn.add(floorText('PERMISSION', node(1)[0] + 0.85, node(1)[1], { h: 0.26, weight: 700, track: 0.12, align: 'left', opacity: 0.7 }));
-  dyn.add(floorText('TOOL RUNS', node(2)[0], node(2)[1] - 0.78, { h: 0.26, weight: 700, track: 0.12, opacity: 0.7 }));
-  dyn.add(floorText('RESULT BACK', node(3)[0] - 0.85, node(3)[1], { h: 0.26, weight: 700, track: 0.12, align: 'right', opacity: 0.7 }));
+  // the four steps of the loop are named beside their nodes: in front, to the right, behind
+  // (well behind: the node would otherwise stand in front of the words), and to the left
+  ctx.tag('agent-loop', 'Model asks', new Vector3(node(0)[0], 0, node(0)[1] + 0.95), 'name');
+  ctx.tag('agent-loop', 'Permission', new Vector3(node(1)[0] + 0.95, 0.2, node(1)[1]), 'start');
+  ctx.tag('agent-loop', 'Tool runs', new Vector3(node(2)[0], 0, node(2)[1] - 1.35), 'name');
+  ctx.tag('agent-loop', 'Result back', new Vector3(node(3)[0] - 0.75, 0.2, node(3)[1]), 'end');
   const turn = part(ctx.sphere, mats.marble, LX, 0.66, LZ);
   turn.scale.setScalar(0.5);
-  const lit = part(new CylinderGeometry(0.4, 0.4, 0.035, 28), mats.glow, LX, 0.438, LZ);
+  const lit = part(new CylinderGeometry(0.4, 0.4, 0.035, 28), mats.live, LX, 0.438, LZ);
   // arrowheads on the ring: which way round the loop goes
   for (let k = 0; k < 4; k++) {
     const th = ((k + 0.5) * Math.PI) / 2;
@@ -109,7 +111,6 @@ export function agents(ctx: Ctx): Station[] {
   }
   lit.castShadow = false;
   dyn.add(turn, lit);
-  ctx.tag('agent-loop', 'Round again until the task is done', new Vector3(LX, 1.4, LZ - LR - 1.3), 'up');
   const loop: Station = {
     s0: S(3, -9),
     s1: S(3, 6),
@@ -127,18 +128,16 @@ export function agents(ctx: Ctx): Station[] {
   };
 
   // ---- resilient-agent-runtime ----------------------------------------------------------
+  ctx.begin('runtime');
   const bz = Z - 3.4;
   const sx = 5.4;
   const rx0 = 12;
   const lx = 14.6;
   batch.box('balsa', rx0 - sx - 2.4, 0.12, 0.3, (sx + rx0) / 2, bz);
   batch.box('card', 2.4, 1.7, 1.9, rx0, bz);
-  dyn.add(wallText('RECEIVER', rx0, 1.0, bz + 0.96, { h: 0.26, weight: 700, track: 0.1 }));
   batch.box('balsa', 1.6, 0.12, 1.6, lx, bz);
-  dyn.add(floorText('LEDGER', lx, bz + 1.25, { h: 0.26, weight: 700, track: 0.14, opacity: 0.6 }));
   // the sender pivots on its bottom-left edge, so a crash tips it flat on the table
   const sender = part(boxGeo(2.4, 1.7, 1.9).translate(1.2, 0.85, 0), mats.card, sx - 1.2, 0, bz);
-  sender.add(wallText('SENDER', 1.2, 1.0, 0.96, { h: 0.26, weight: 700, track: 0.1 }));
   const msg = part(boxGeo(0.62, 0.36, 0.44), mats.accent, sx, 0.4, bz);
   const ack = part(boxGeo(0.36, 0.22, 0.3), mats.grey, rx0, 0.3, bz + 0.5);
   const ackB = part(boxGeo(0.36, 0.22, 0.3), mats.grey, rx0, 0.3, bz + 0.5);
@@ -149,10 +148,12 @@ export function agents(ctx: Ctx): Station[] {
   sender.add(done);
   dyn.add(sender, msg, ack, ackB, credit, dupe, seen);
 
-  ctx.tag('crash-commit', 'Credit committed', new Vector3(lx, 1.0, bz), 'up');
-  ctx.tag('crash-commit', 'Crashed before recording it', new Vector3(sx - 1.4, 1.6, bz), 'up');
-  ctx.tag('crash-retry', 'Seen before: not applied again', new Vector3(rx0, 2.3, bz), 'up');
-  ctx.tag('crash-retry', 'Ledger: still one credit', new Vector3(lx, 0.7, bz), 'down');
+  // the three parts are named on one line in front of them
+  for (const [name, x] of [['Sender', sx], ['Receiver', rx0], ['Ledger', lx]] as const) ctx.tag(['crash-commit', 'crash-retry'], name, new Vector3(x, 0, bz + 1.95), 'name');
+  ctx.tag('crash-commit', 'Credit committed', new Vector3(lx, 0.36, bz - 0.58), 'up');
+  // (by this stop the sender has gone over on its side: this is the far top edge of it, lying)
+  ctx.tag('crash-commit', 'Crashed before recording it', new Vector3(sx - 2.05, 2.45, bz - 0.95), 'up');
+  ctx.tag('crash-retry', 'Seen before: not applied again', new Vector3(rx0, 1.7, bz - 0.95), 'up');
 
   const a = sx + 1.5;
   const b = rx0 - 1.5;
@@ -194,5 +195,6 @@ export function agents(ctx: Ctx): Station[] {
     },
   };
 
+  ctx.begin('base');
   return [capability, loop, runtime];
 }

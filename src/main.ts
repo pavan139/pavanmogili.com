@@ -10,6 +10,7 @@
  */
 import './classic/classic.css';
 import { Bus } from './lib/bus';
+import { pitch } from './content';
 import { boot as perfBoot } from './perf';
 import type { WorldHandle } from './app';
 
@@ -59,9 +60,20 @@ function setProgress(p: number, label: string) {
   progress.setAttribute('aria-valuetext', label);
 }
 
+/**
+ * The first paint belongs to the words. The 3D code is fetched and started only after the
+ * browser has drawn the page once, so even from a warm cache it can never hold that up.
+ * (A hidden tab draws nothing: there is nothing to wait for.)
+ */
+const painted = new Promise<void>((resolve) => {
+  if (document.visibilityState === 'hidden') resolve();
+  else requestAnimationFrame(() => setTimeout(resolve, 0));
+});
+
 function startWorld(): Promise<WorldHandle> {
   if (!world) {
-    world = import('./app')
+    world = painted
+      .then(() => import('./app'))
       .then((m) =>
         m.bootWorld({
           perf,
@@ -75,7 +87,7 @@ function startWorld(): Promise<WorldHandle> {
         html.classList.add('world-ready');
         if (enterBtn && enterLabel) {
           enterBtn.disabled = false;
-          enterLabel.textContent = 'Start';
+          enterLabel.textContent = pitch.enter;
         }
         return w;
       })
@@ -115,7 +127,7 @@ function setView(next: View, persist = true) {
     void world.then((w) => w.engine.setActive(false)).catch(() => {});
   }
   bus.emit('view', { view: next });
-  if (live) live.textContent = next === 'classic' ? 'Classic view.' : 'Tabletop view.';
+  if (live) live.textContent = next === 'classic' ? 'One-page view.' : 'Tabletop view.';
 }
 
 setView(view, false);
@@ -128,12 +140,15 @@ toggle?.addEventListener('click', () => {
     main?.focus({ preventScroll: true });
   }
 });
+// links and buttons that lead from one view to the other
+for (const b of document.querySelectorAll<HTMLElement>('[data-view-link="world"]')) b.hidden = !perf.world;
 document.addEventListener('click', (e) => {
-  const link = (e.target as HTMLElement).closest<HTMLAnchorElement>('[data-view-link="classic"]');
-  if (!link || view === 'classic') return;
+  const link = (e.target as HTMLElement).closest<HTMLElement>('[data-view-link]');
+  const to = link?.dataset.viewLink as View | undefined;
+  if (!link || !to || view === to || (to === 'world' && !perf.world)) return;
   e.preventDefault();
-  setView('classic');
-  main?.focus({ preventScroll: true });
+  setView(to);
+  if (to === 'classic') main?.focus({ preventScroll: true });
 });
 
 // Enter: the tap that grants motion sensors (FEEL listens to 'enter') and unlocks audio

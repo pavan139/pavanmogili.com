@@ -3,8 +3,8 @@
  * speculative decoding (a draft guesses ahead, the big model verifies in order).
  * This row runs right to left.
  */
-import { Mesh, MeshBasicMaterial, RingGeometry, Vector3 } from 'three';
-import { back, boxGeo, clamp, floorText, lerp, part, ss, wallText } from '../kit';
+import { Mesh, Vector3 } from 'three';
+import { back, boxGeo, clamp, lerp, part, ss, wallText } from '../kit';
 import { ROW_Z, S } from '../track';
 import type { Ctx, Station } from '../types';
 
@@ -15,6 +15,7 @@ export function inference(ctx: Ctx): Station[] {
   const w = (s: number, xa: number, xb: number) => ss(S(2, xa), S(2, xb), s);
 
   // ---- servegate -------------------------------------------------------------------------
+  ctx.begin('servegate');
   const WAIT = 17.55; // where the marble takes the eighth place
   const GAP = 1.05;
   const gateX = 9.3;
@@ -42,8 +43,6 @@ export function inference(ctx: Ctx): Station[] {
   const tz = Z - 5.9;
   const qx = (k: number) => 15.3 + 0.52 * k;
   const RUN = 5.7;
-  dyn.add(floorText('ONE AT A TIME', 19.8, tz, { h: 0.3, weight: 700, track: 0.1, align: 'left', opacity: 0.6 }));
-  dyn.add(floorText('AS ONE BATCH', 19.8, tz + 1.1, { h: 0.3, weight: 700, track: 0.1, align: 'left', opacity: 0.6 }));
   batch.box('balsa', 10, 0.06, 0.5, 14.4, tz);
   batch.box('balsa', 10, 0.06, 0.5, 14.4, tz + 1.1);
   const beadsA: Mesh[] = [];
@@ -62,15 +61,13 @@ export function inference(ctx: Ctx): Station[] {
   const pressA = part(boxGeo(0.5, 0.5, 0.5), mats.ink, 14.6, 1.0, tz);
   const pressB = part(boxGeo(4.3, 0.5, 0.5), mats.ink, 12.5, 1.0, tz + 1.1);
   dyn.add(pressA, pressB);
-  const callsA = ctx.tag('batch-go', 'One at a time: 0 calls', new Vector3(14.6, 1.5, tz), 'up');
+  ctx.tag('batch-go', 'One at a time: 8 calls', new Vector3(14.6, 1.25, tz - 0.25), 'up');
   ctx.tag('batch-go', 'As one batch: 1 call', new Vector3(17.6, 0, tz + 1.7), 'down');
-  let lastCalls = -1;
 
-  const tagM = new Vector3();
-  ctx.tag('batch-wait', '7 other requests, waiting', new Vector3(slot(3), 1.3, Z), 'up');
+  ctx.tag('batch-wait', '7 other requests, waiting', new Vector3(slot(3), 1.0, Z), 'up', new Vector3(slot(3), 1.3, tz - 0.4));
   const tagM2 = new Vector3();
   ctx.tag('batch-wait', 'This request: the 8th', tagM2, 'down');
-  ctx.tag('batch-go', '8 requests, 1 model call', new Vector3(gateX, 3.1, Z), 'up');
+  ctx.tag('batch-go', '8 requests, 1 model call', new Vector3(gateX, 2.56, Z - 1.5), 'up');
 
   const servegate: Station = {
     s0: S(2, 24) - 12,
@@ -95,7 +92,6 @@ export function inference(ctx: Ctx): Station[] {
       const u = t % 6.4;
       const c = Math.min(u / 4, 1);
       const home = 1 - ss(5.2, 6.4, u);
-      const served = home < 0.5 ? 0 : Math.min(8, Math.floor(c * 8));
       for (let k = 0; k < 8; k++) {
         const a = ss(0, 1, clamp(c * 8 - k)) * home;
         beadsA[k].position.x = qx(k) - RUN * a;
@@ -106,51 +102,54 @@ export function inference(ctx: Ctx): Station[] {
       }
       pressA.position.y = 1.0 - 0.42 * (c < 1 ? Math.sin(Math.PI * ((c * 8) % 1)) ** 6 : 0);
       pressB.position.y = 1.0 - 0.42 * Math.sin(Math.PI * clamp((c - 0.03) / 0.1)) ** 2;
-      if (served !== lastCalls) {
-        lastCalls = served;
-        callsA.set(`One at a time: ${served} call${served === 1 ? '' : 's'}`);
-      }
-      tagM.set(m.x, 1.25, m.z);
       tagM2.set(m.x, 0, m.z + 0.9);
     },
   };
 
   // ---- the model ---------------------------------------------------------------------------
-  const H = 7;
-  batch.box('ink', 8, H, 3.1, 0, Z - 2.45);
-  batch.box('ink', 8, H, 3.1, 0, Z + 2.45);
-  batch.box('ink', 8, H - 1.5, 1.8, 0, Z, 1.5);
-  dyn.add(wallText('THE MODEL', 0, 5.4, Z + 4.02, { h: 0.62, weight: 700, track: 0.22, color: '#f4f2ec' }));
-  dyn.add(floorText('THE MODEL', 0, Z + 5.1, { h: 0.6, weight: 700, track: 0.22, opacity: 0.6 }));
-  const seam = part(boxGeo(8.05, 0.07, 8.05), mats.glow, 0, 4.3, Z);
-  seam.castShadow = seam.receiveShadow = false;
-  dyn.add(seam);
-  // rings spreading over the table from the model: the system around it
-  const ringGeo = new RingGeometry(5.9, 6.02, 4, 1, Math.PI / 4).rotateX(-Math.PI / 2);
-  const rings = [0, 1, 2].map(() => {
-    const r = new Mesh(ringGeo, new MeshBasicMaterial({ color: mats.glow.color, transparent: true, opacity: 0, depthWrite: false }));
-    r.position.set(0, 0.03, Z);
-    r.renderOrder = 1;
-    dyn.add(r);
-    return r;
-  });
+  ctx.begin('model');
+  // A sealed base the lane runs through, and above it the part you can watch but not open:
+  // a stack of layers behind smoked glass. Light climbs the stack when a request is inside.
+  const BASE = 2.2;
+  const TOP = 7;
+  batch.box('ink', 8, BASE, 3.1, 0, Z - 2.45);
+  batch.box('ink', 8, BASE, 3.1, 0, Z + 2.45);
+  batch.box('ink', 8, BASE - 1.5, 1.8, 0, Z, 1.5);
+  for (const sx of [-1, 1]) for (const sz of [-1, 1]) batch.box('ink', 0.3, TOP - BASE, 0.3, sx * 3.8, Z + sz * 3.8, BASE);
+  dyn.add(wallText('THE MODEL', 0, 1.05, Z + 4.02, { h: 0.5, weight: 700, track: 0.24, color: '#f4f2ec' }));
+  const LAYERS = 9;
+  const layerY = (i: number) => BASE + 0.4 + i * 0.5;
+  const sheets: Mesh[] = [];
+  for (let i = 0; i < LAYERS; i++) {
+    batch.box('ink', 7.1, 0.12, 7.1, 0, Z, layerY(i));
+    if (i === LAYERS - 1) break;
+    const sheet = new Mesh(boxGeo(6.9, 0.2, 6.9), mats.live);
+    sheet.position.set(0, layerY(i) + 0.31, Z);
+    dyn.add(sheet);
+    sheets.push(sheet);
+  }
+  const shell = new Mesh(boxGeo(7.95, TOP - BASE, 7.95), mats.glass);
+  shell.position.set(0, (TOP + BASE) / 2, Z);
+  shell.renderOrder = 3;
+  dyn.add(shell);
   const model: Station = {
-    s0: S(2, 8),
-    s1: S(2, -8),
+    // always animated: it idles with a slow breath and is visible from most of the table
+    s0: -1e9,
+    s1: 1e9,
     update(s, t) {
       const inside = w(s, 4.6, 3.2) * (1 - w(s, -3.2, -4.6));
-      seam.visible = inside > 0.02;
-      seam.scale.set(1, 0.3 + inside * (1 + 0.3 * Math.sin(t * 2.2)), 1);
-      for (let i = 0; i < 3; i++) {
-        const ph = (t * 0.28 + i / 3) % 1;
-        rings[i].scale.setScalar(1 + ph * 2.4);
-        (rings[i].material as MeshBasicMaterial).opacity = inside * Math.sin(Math.PI * ph) ** 1.5 * 0.7;
-        rings[i].visible = inside > 0.02;
+      // a wave climbs the layers, each one swelling as the signal passes through it:
+      // slow and slight at rest, quicker and fuller during a forward pass
+      const rate = lerp(0.9, 4.2, inside);
+      for (let i = 0; i < sheets.length; i++) {
+        const pulse = Math.max(0, Math.sin(t * rate - i * 0.75)) ** 3;
+        sheets[i].scale.y = lerp(0.4 + 0.3 * pulse, 0.45 + 1.2 * pulse, inside);
       }
     },
   };
 
   // ---- speculative decoding ----------------------------------------------------------------
+  ctx.begin('spec');
   const N = 9; // two blocks of four and one bonus token
   const tx = (k: number) => -7.2 - 1.45 * k;
   const rowZ = Z - 2.1;
@@ -160,14 +159,14 @@ export function inference(ctx: Ctx): Station[] {
   batch.box('cardDim', 13.6, 0.03, 1.5, (tx(0) + tx(8)) / 2, rowZ);
   batch.box('balsa', 0.16, 0.5, 0.5, -5.6, railZ);
   batch.box('balsa', 0.16, 0.5, 0.5, -20.8, railZ);
-  dyn.add(floorText('DRAFT MODEL: SMALL, FAST', -6.1, railZ - 0.75, { h: 0.28, weight: 700, track: 0.1, align: 'right', opacity: 0.6 }));
   const drafter = part(boxGeo(0.7, 0.55, 0.7), mats.card, -6.2, 0.4, railZ);
   dyn.add(drafter);
   const drafts: (Mesh | null)[] = [];
   const finals: Mesh[] = [];
   for (let k = 0; k < N; k++) {
     const own = k === 3 || k === 8; // the big model's own token
-    const d = k === 8 ? null : part(boxGeo(1.05, 0.07, 1.05), mats.balsa, tx(k), 0.05, rowZ);
+    // a guess is grey until the big model has checked it
+    const d = k === 8 ? null : part(boxGeo(1.05, 0.07, 1.05), mats.ghost, tx(k), 0.05, rowZ);
     const f = part(boxGeo(1.05, 0.36, 1.05), own ? mats.ink : mats.accent, tx(k), 0.19, rowZ);
     if (own) f.add(part(boxGeo(0.6, 0.05, 0.6), mats.accent, 0, 0.2, 0));
     drafts.push(d);
@@ -183,11 +182,11 @@ export function inference(ctx: Ctx): Station[] {
   dyn.add(gantry);
 
   const tagD = new Vector3();
-  ctx.tag('spec-draft', 'Draft: 4 guesses', tagD, 'up');
-  ctx.tag('spec-verify', 'Kept', new Vector3(tx(1), 0.9, rowZ), 'up');
-  ctx.tag('spec-verify', 'Rejected, replaced', new Vector3(tx(3), 2.1, rowZ), 'up');
-  ctx.tag('spec-bonus', 'All 4 kept: +1 bonus token', new Vector3(tx(8), 0.9, rowZ), 'up');
-  ctx.tag('spec-bonus', '9 tokens from 2 big-model passes, not 9', new Vector3(tx(4), 0, rowZ + 3.1), 'down');
+  ctx.tag('spec-draft', 'Draft: 4 tokens proposed', tagD, 'up');
+  ctx.tag('spec-verify', 'Kept', new Vector3(tx(1), 0.37, rowZ - 0.52), 'up');
+  ctx.tag('spec-verify', 'Rejected, replaced', new Vector3(tx(3), 0.4, rowZ - 0.52), 'up', new Vector3(tx(3), 1.6, rowZ - 1.05));
+  ctx.tag('spec-bonus', 'All 4 kept: 1 extra token', new Vector3(tx(8), 0.4, rowZ - 0.52), 'up', new Vector3(tx(8), 1.6, rowZ - 1.05));
+  ctx.tag('spec-bonus', '9 tokens from 2 large-model passes', new Vector3(tx(4), 0, rowZ + 0.75), 'down', new Vector3(tx(4), 0, Z + 1.05));
 
   const spec: Station = {
     s0: S(2, -2),
@@ -228,9 +227,10 @@ export function inference(ctx: Ctx): Station[] {
         }
       }
       head.position.y = -0.3 - dip * 0.45;
-      tagD.set(dx, 1.15 + Math.sin(t * 2) * 0.02, railZ);
+      tagD.set(dx, 0.68, railZ - 0.35);
     },
   };
 
+  ctx.begin('base');
   return [servegate, model, spec];
 }

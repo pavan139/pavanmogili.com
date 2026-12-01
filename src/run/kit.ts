@@ -4,6 +4,7 @@
  */
 import {
   BoxGeometry,
+  BufferAttribute,
   BufferGeometry,
   CanvasTexture,
   Color,
@@ -15,23 +16,46 @@ import {
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshMatcapMaterial,
   MeshStandardMaterial,
   PlaneGeometry,
   SRGBColorSpace,
   type Material,
 } from 'three';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
-export const PAL = {
-  card: '#f4f2ec',
-  cardDim: '#e2ded3',
-  balsa: '#e2cba0',
-  table: '#efede7',
-  room: '#dcd8cf',
-  accent: '#2443d6',
-  ink: '#25221f',
+/**
+ * A dark stage. Objects are cool white or dark metal; colour comes only from light: each
+ * part of the system has its own hue, and the request itself is electric blue.
+ */
+/**
+ * The art direction: paper. One sheet for the ground, white paper for every form, charcoal
+ * card for the heavy parts, and a single colour, vermilion, for the request and for whatever
+ * the request sets to work. Nothing else is coloured, and nothing changes colour.
+ */
+export const LOOK = {
+  ground: '#e8e7e3',
+  form: '#ffffff',
+  frame: '#f5f4f1',
+  dark: '#30333b',
+  accent: '#d53f25',
 };
+
+export const PAL = {
+  card: LOOK.form,
+  cardDim: '#1a1b20',
+  balsa: LOOK.frame,
+  table: LOOK.ground,
+  room: LOOK.ground,
+  /** the request, and the parts it sets to work */
+  accent: LOOK.accent,
+  work: LOOK.accent,
+  /** ink printed on the paper */
+  ink: '#23262d',
+  print: LOOK.dark,
+};
+
+
 
 export const clamp = (x: number, a = 0, b = 1) => (x < a ? a : x > b ? b : x);
 export const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
@@ -65,36 +89,17 @@ export interface Mats {
   accent: MeshStandardMaterial;
   ink: MeshStandardMaterial;
   grey: MeshStandardMaterial;
-  /** the request, and the other requests: polished spheres */
-  marble: MeshMatcapMaterial;
-  ghost: MeshMatcapMaterial;
-  glow: MeshBasicMaterial;
+  /** the request, and the other requests: balls with a band, so their rolling reads */
+  marble: MeshStandardMaterial;
+  ghost: MeshStandardMaterial;
+  /** smoked glass round the model's layers */
+  glass: MeshStandardMaterial;
+  /** the parts that are at work at a stop: the district's colour, as matte paint */
+  live: MeshStandardMaterial;
 }
 
-/** A polished-sphere lookup drawn once on a small canvas: no environment map to build. */
-function matcap(light: string, base: string, dark: string): CanvasTexture {
-  const c = document.createElement('canvas');
-  c.width = c.height = 128;
-  const g = c.getContext('2d')!;
-  g.fillStyle = dark;
-  g.fillRect(0, 0, 128, 128);
-  const shade = g.createRadialGradient(50, 44, 6, 64, 64, 66);
-  shade.addColorStop(0, light);
-  shade.addColorStop(0.5, base);
-  shade.addColorStop(1, dark);
-  g.fillStyle = shade;
-  g.fillRect(0, 0, 128, 128);
-  const hi = g.createRadialGradient(44, 36, 0, 44, 36, 20);
-  hi.addColorStop(0, 'rgba(255,255,255,0.95)');
-  hi.addColorStop(1, 'rgba(255,255,255,0)');
-  g.fillStyle = hi;
-  g.fillRect(0, 0, 128, 128);
-  const tex = new CanvasTexture(c);
-  tex.colorSpace = SRGBColorSpace;
-  return tex;
-}
 
-/** The marble's skin: a darker band and two dots, so its rolling is readable. */
+/** The marble's skin: a band and two dots, so its rolling is readable under the reflections. */
 function band(stripe: string | null): CanvasTexture {
   const c = document.createElement('canvas');
   c.width = stripe ? 256 : 4;
@@ -104,10 +109,10 @@ function band(stripe: string | null): CanvasTexture {
   g.fillRect(0, 0, c.width, c.height);
   if (stripe) {
     g.fillStyle = stripe;
-    g.fillRect(0, 54, 256, 20);
+    g.fillRect(0, 52, 256, 24);
     g.beginPath();
-    g.arc(64, 26, 9, 0, 7);
-    g.arc(192, 102, 9, 0, 7);
+    g.arc(64, 24, 10, 0, 7);
+    g.arc(192, 104, 10, 0, 7);
     g.fill();
   }
   const tex = new CanvasTexture(c);
@@ -115,49 +120,98 @@ function band(stripe: string | null): CanvasTexture {
   return tex;
 }
 
+/** A part in a district's hue. Matte paint, lit like everything else: nothing here gives off light. */
+export function tinted(hex: string): MeshStandardMaterial {
+  return new MeshStandardMaterial({ color: hex, roughness: 0.74 });
+}
+
 export function makeMats(): Mats {
-  const std = (color: string, roughness: number) => new MeshStandardMaterial({ color, roughness, metalness: 0 });
+  const std = (color: string, roughness: number, metalness = 0) => new MeshStandardMaterial({ color, roughness, metalness });
+  const marble = std(PAL.accent, 0.6);
+  marble.map = band('#5e170a');
+  const ghost = std('#b4b7bd', 0.7);
+  ghost.map = band(null);
+  const glass = std('#10141f', 0.06);
+  glass.transparent = true;
+  glass.opacity = 0.3;
+  glass.depthWrite = false;
   return {
-    card: std(PAL.card, 0.94),
-    cardDim: std(PAL.cardDim, 0.96),
-    balsa: std(PAL.balsa, 0.86),
-    accent: std(PAL.accent, 0.5),
-    ink: std(PAL.ink, 0.6),
-    grey: std('#b4b1a9', 0.7),
-    marble: new MeshMatcapMaterial({ matcap: matcap('#9fb0ff', PAL.accent, '#101c6e'), map: band('#c9d2ff') }),
-    ghost: new MeshMatcapMaterial({ matcap: matcap('#fbfaf7', '#c4c1ba', '#7d7a73'), map: band(null) }),
-    glow: new MeshBasicMaterial({ color: new Color(PAL.accent).multiplyScalar(1.6) }),
+    card: std(PAL.card, 0.82),
+    cardDim: std(PAL.cardDim, 0.94),
+    balsa: std(PAL.balsa, 0.78),
+    accent: tinted(PAL.accent),
+    ink: std(LOOK.dark, 0.8),
+    grey: std('#cfcfd1', 0.9),
+    marble,
+    ghost,
+    glass,
+    live: tinted(PAL.accent),
   };
 }
 
 const M = new Matrix4();
-const unitBox = new BoxGeometry(1, 1, 1);
+/** A box with softened edges. Thin plates and slivers stay plain boxes (nothing to round). */
+export function boxGeo(w: number, h: number, d: number): BufferGeometry {
+  const least = Math.min(w, h, d);
+  if (least < 0.11) return new BoxGeometry(w, h, d);
+  return new RoundedBoxGeometry(w, h, d, 2, Math.min(0.055, least * 0.24));
+}
 
 /** Collects static geometry per material and merges it once. */
 export class Batch {
-  private parts = new Map<MatKey, BufferGeometry[]>();
+  /** What is being built now. Each section becomes its own group, so it can be shown alone. */
+  section = 'base';
+  private parts = new Map<string, BufferGeometry[]>();
+  /**
+   * The outline on the table of everything that stands on it, per section, as closed loops of
+   * x and z. It is the plan a section leaves on the paper while it is folded away.
+   */
+  plans = new Map<string, number[][]>();
+  private foot(loop: number[]) {
+    if (this.section === 'base') return;
+    let list = this.plans.get(this.section);
+    if (!list) this.plans.set(this.section, (list = []));
+    list.push(loop);
+  }
   add(mat: MatKey, g: BufferGeometry) {
-    let list = this.parts.get(mat);
-    if (!list) this.parts.set(mat, (list = []));
+    const id = `${this.section}|${mat}`;
+    let list = this.parts.get(id);
+    if (!list) this.parts.set(id, (list = []));
     list.push(g.index ? g.toNonIndexed() : g);
   }
   /** box by centre x/z, sitting on y0 */
   box(mat: MatKey, w: number, h: number, d: number, x: number, z: number, y0 = 0, ry = 0) {
-    const g = unitBox.clone();
+    const g = boxGeo(w, h, d);
     M.makeRotationY(ry);
-    g.scale(w, h, d).applyMatrix4(M).translate(x, y0 + h / 2, z);
+    g.applyMatrix4(M).translate(x, y0 + h / 2, z);
     this.add(mat, g);
+    if (y0 > -0.05 && y0 < 0.2 && Math.max(w, d) >= 0.3) {
+      const c = Math.cos(ry);
+      const s = Math.sin(ry);
+      const loop: number[] = [];
+      for (const [u, v] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) loop.push(x + (u * w * c + v * d * s) / 2, z + (-u * w * s + v * d * c) / 2);
+      this.foot(loop);
+    }
   }
   cyl(mat: MatKey, r: number, h: number, x: number, z: number, y0 = 0, seg = 24) {
     const g = new CylinderGeometry(r, r, h, seg);
     g.translate(x, y0 + h / 2, z);
     this.add(mat, g);
+    if (y0 > -0.05 && y0 < 0.2 && r >= 0.2) {
+      const loop: number[] = [];
+      for (let i = 0; i < 28; i++) loop.push(x + Math.cos((i / 28) * Math.PI * 2) * r, z + Math.sin((i / 28) * Math.PI * 2) * r);
+      this.foot(loop);
+    }
   }
-  build(mats: Mats): Group {
-    const group = new Group();
-    for (const [key, list] of this.parts) {
+  /** One merged mesh per material, grouped by section. */
+  build(mats: Mats): Map<string, Group> {
+    const out = new Map<string, Group>();
+    for (const [id, list] of this.parts) {
+      const [section, key] = id.split('|') as [string, MatKey];
       const merged = mergeGeometries(list, false);
       if (!merged) continue;
+      let group = out.get(section);
+      if (!group) out.set(section, (group = new Group()));
       const mesh = new Mesh(merged, key === 'inlay' ? mats.cardDim : mats[key]);
       mesh.receiveShadow = true;
       mesh.castShadow = key !== 'inlay';
@@ -166,8 +220,41 @@ export class Batch {
       for (const g of list) g.dispose();
     }
     this.parts.clear();
-    return group;
+    return out;
   }
+}
+
+/**
+ * Closed loops of x and z, drawn on the table as fine ruled lines: each edge is a thin strip,
+ * run on by half its width at both ends so corners close.
+ */
+export function planGeo(loops: number[][], width: number): BufferGeometry {
+  const pos: number[] = [];
+  const h = width / 2;
+  for (const loop of loops) {
+    const n = loop.length / 2;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      let ax = loop[i * 2];
+      let az = loop[i * 2 + 1];
+      let bx = loop[j * 2];
+      let bz = loop[j * 2 + 1];
+      const len = Math.hypot(bx - ax, bz - az);
+      if (len < 1e-4) continue;
+      const ux = (bx - ax) / len;
+      const uz = (bz - az) / len;
+      ax -= ux * h;
+      az -= uz * h;
+      bx += ux * h;
+      bz += uz * h;
+      const nx = -uz * h;
+      const nz = ux * h;
+      pos.push(ax + nx, 0, az + nz, bx + nx, 0, bz + nz, ax - nx, 0, az - nz, ax - nx, 0, az - nz, bx + nx, 0, bz + nz, bx - nx, 0, bz - nz);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
+  return g;
 }
 
 /** A moving part: its own mesh, casting and receiving shadows. */
@@ -177,7 +264,6 @@ export function part(geo: BufferGeometry, mat: Material, x = 0, y = 0, z = 0): M
   m.castShadow = m.receiveShadow = true;
   return m;
 }
-export const boxGeo = (w: number, h: number, d: number) => new BoxGeometry(w, h, d);
 
 export interface TextOpts {
   /** world height of a line of text */
@@ -264,14 +350,6 @@ export function setLink(m: Mesh, ax: number, ay: number, az: number, bx: number,
   m.position.set(ax, ay, az);
   m.lookAt(bx, by, bz);
   m.scale.set(thick, thick, Math.hypot(bx - ax, by - ay, bz - az));
-}
-
-/** Text lying on the table at (x, z), read from the front. */
-export function floorText(str: string, x: number, z: number, o: TextOpts): Mesh {
-  const m = text(str, o);
-  m.rotation.x = -Math.PI / 2;
-  m.position.set(x, 0.02, z);
-  return m;
 }
 
 /** Text standing up, facing the front (+z), centred at (x, y, z). */

@@ -1,375 +1,923 @@
-/* The request run: panel, pinned labels and controls. Text is HTML, 15px or larger. */
-html.world .world-layer canvas {
-  position: absolute;
-  inset: 0;
-  touch-action: none;
+/* ==========================================================================
+   The tour: the panel that explains a stop, the words pinned to the model, and
+   the controls. It arrives with the tabletop; the shell and the first screen are
+   in src/classic/classic.css, and the tokens (--paper, --ink, --m ...) are there.
+
+   Two layouts. Upright (a phone): the picture above, the words in a sheet of fixed
+   height below it, so the picture and the first line of every stop keep their
+   place. Wide: the words in one column on the left margin, the picture beside it,
+   the line of stops under the picture. The test for "wide" is the same one the
+   first screen uses, and UI.insets (src/run/ui.ts) uses it too.
+
+   Every stop's words must fit the sheet without scrolling at 390 x 660 and up:
+   tests/e2e/fit.test.mjs measures that.
+   ========================================================================== */
+
+.world-layer {
+  --sheet: clamp(340px, 55vh, 400px);
+  --sheet: clamp(340px, 55svh, 400px);
+  --col: clamp(300px, 31vw, 440px);
+  --mb: clamp(20px, 4vh, 36px);
+}
+html.world:not(.is-entered) .run-panel,
+html.world:not(.is-entered) .run-rail,
+html.world:not(.is-entered) .run-tags {
+  display: none;
+}
+/* the picture can be turned by hand where it is the whole table */
+html.world:not(.is-entered) .world-layer canvas,
+.world-layer.is-wide canvas {
   cursor: grab;
 }
-html.world .world-layer canvas:active {
+html.world:not(.is-entered) .world-layer canvas:active,
+.world-layer.is-wide canvas:active {
   cursor: grabbing;
 }
+/* a long way to go: the picture dips to paper while the view cuts there */
 html.world-ready .world-layer.is-cut canvas {
   opacity: 0;
-  transition: opacity 0.22s ease;
+  transition-duration: 0.22s;
 }
 .world-layer.is-cut .run-tags {
   opacity: 0;
-  transition: opacity 0.15s ease;
 }
 
-.run-panel,
-.run-tags {
-  transition: opacity 0.5s ease 0.3s;
-}
-html.world:not(.is-entered) .run-panel,
-html.world:not(.is-entered) .run-tags {
-  opacity: 0;
-  pointer-events: none;
-  transition: none;
-}
-
+/* --------------------------------------------------------------------------
+   The panel
+   -------------------------------------------------------------------------- */
 .run-panel {
   position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  z-index: 3;
+  inset: auto 0 0 0;
+  z-index: 2;
   display: flex;
   flex-direction: column;
-  /* as tall as its text needs, up to a little under half the screen */
-  height: auto;
-  max-height: min(46svh, 420px);
-  padding: 0 18px calc(12px + env(safe-area-inset-bottom));
-  background: #fcfcfb;
-  border-top: 1px solid var(--rule);
-  border-radius: 18px 18px 0 0;
-  box-shadow: 0 -18px 40px -24px rgba(28, 30, 33, 0.35);
+  height: var(--sheet);
+  padding: 0 var(--m) calc(14px + env(safe-area-inset-bottom));
   color: var(--ink);
-  font-family: var(--font-ui);
-  touch-action: pan-y;
 }
-.run-progress {
-  flex: none;
-  height: 3px;
-  margin: 0 -18px;
-  background: var(--rule);
-  border-radius: 18px 18px 0 0;
-  overflow: hidden;
-}
-.run-progress-fill {
-  height: 100%;
-  background: var(--accent);
-  transform-origin: 0 50%;
-  transform: scaleX(0);
-  transition: transform 0.6s ease;
-}
-.run-text {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  /* fade the last lines when there is more to scroll to */
-  mask-image: linear-gradient(#000 calc(100% - 22px), transparent);
-  padding-bottom: 18px;
-  overscroll-behavior: contain;
-  padding-top: 14px;
-  -webkit-overflow-scrolling: touch;
-}
-.run-text.is-in > * {
-  animation: run-in 0.45s ease both;
+/* (they come in as the first screen's words have gone: the two are never on the page at once) */
+html.is-entered .run-panel {
+  animation: run-in 0.5s 0.28s var(--ease) both;
 }
 @keyframes run-in {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(10px);
   }
 }
+/* how far along: a hairline on the margins, filled in the accent */
+.run-progress {
+  position: absolute;
+  inset: 0 var(--m) auto;
+  height: 1px;
+  background: var(--rule);
+}
+.run-progress-fill {
+  height: 2px;
+  margin-top: -0.5px;
+  background: var(--accent);
+  transform-origin: 0 50%;
+  transform: scaleX(0);
+  transition: transform 0.6s var(--ease);
+}
+.run-text {
+  flex: 1 1 auto;
+  min-height: 0;
+  padding-top: 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+}
+.run-text::-webkit-scrollbar {
+  display: none;
+}
+
+/* the head: which part of the system, and how far along */
 .run-head {
   display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 12px;
-  margin-bottom: 6px;
+  align-items: center;
+  gap: 10px;
+  height: 24px;
+  margin-bottom: 8px;
 }
 .run-kicker {
   margin: 0;
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
+  font: 600 0.71875rem/1 var(--font-ui);
+  letter-spacing: 0.09em;
   text-transform: uppercase;
-  color: var(--accent);
+  color: var(--ink-3);
 }
 .run-count {
-  font-size: 0.8125rem;
+  margin-left: auto;
+  font: 500 0.75rem/1 var(--font-ui);
   font-variant-numeric: tabular-nums;
-  color: var(--ink-2);
+  letter-spacing: 0.02em;
+  color: var(--ink-3);
 }
+/* (a phone) the whole table: four squares, the plan of it */
+.run-map {
+  position: relative;
+  display: grid;
+  grid-template-columns: 5px 5px;
+  gap: 2px;
+  place-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: 1px solid var(--rule-strong);
+  border-radius: 8px;
+  background: none;
+  cursor: pointer;
+}
+.run-map::after {
+  content: '';
+  position: absolute;
+  inset: -9px;
+}
+.run-map i {
+  width: 5px;
+  height: 5px;
+  border-radius: 1px;
+  background: var(--ink-2);
+}
+.run-map[aria-pressed='true'] {
+  background: var(--ink);
+  border-color: var(--ink);
+}
+.run-map[aria-pressed='true'] i {
+  background: var(--paper);
+}
+
+/* the words of a stop: a title, the engineer's term for it, one paragraph */
 .run-title {
-  margin: 0 0 8px;
-  font-size: 1.4375rem;
-  line-height: 1.15;
-  font-weight: 700;
-  font-stretch: 90%;
+  margin: 0 0 6px;
+  font: 400 1.875rem/1.12 var(--font-display);
   letter-spacing: -0.012em;
+  text-wrap: balance;
+}
+.run-term {
+  margin: 0 0 10px;
+  font: 600 0.8125rem/1.35 var(--font-ui);
+  color: var(--accent);
 }
 .run-body {
   margin: 0;
-  font-size: 1rem;
-  line-height: 1.5;
+  font: 450 1rem/1.5 var(--font-ui);
+  text-wrap: pretty;
 }
+
+/* one project, with its figure: a line that is always there, and the rest behind it */
 .run-built {
-  margin-top: 14px;
-  padding: 12px 14px;
+  margin-top: 12px;
   border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
-  border-radius: 4px 10px 10px 4px;
-  background: #fff;
+  border-radius: 14px;
 }
-.run-built p {
-  margin: 0;
+.run-built-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  min-height: 56px;
+  padding: 8px 12px 8px 14px;
+  border: 0;
+  border-radius: 13px;
+  background: none;
+  text-align: left;
+  cursor: pointer;
+}
+.run-built-words {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
 }
 .run-built-name {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-  font-size: 1.0625rem;
+  font: 600 0.875rem/1.3 var(--font-ui);
 }
-.run-built-label {
-  font-size: 0.75rem;
-  font-weight: 700;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
+.run-built-short {
+  font: 400 0.84375rem/1.3 var(--font-ui);
   color: var(--ink-2);
+}
+/* a plus that turns into a minus */
+.run-built-icon {
+  position: relative;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 50%;
+  transition: border-color 0.16s;
+}
+.run-built-icon::before,
+.run-built-icon::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 9px;
+  height: 1.5px;
+  margin: -0.75px 0 0 -4.5px;
+  background: var(--ink);
+  transition: transform 0.3s var(--ease);
+}
+.run-built-icon::after {
+  transform: rotate(90deg);
+}
+.run-built-row[aria-expanded='true'] .run-built-icon::after {
+  transform: rotate(0deg);
+}
+.run-built-row:hover .run-built-icon {
+  border-color: var(--ink);
+}
+.run-built-more {
+  display: none;
+  padding: 4px 14px 14px;
+  border-top: 1px solid var(--rule);
+}
+.is-open .run-built-more {
+  display: block;
+  animation: run-rise 0.4s var(--ease) both;
+}
+.run-line,
+.run-figure,
+.run-caveat {
+  margin: 10px 0 0;
+  font: 400 0.875rem/1.45 var(--font-ui);
+  color: var(--ink-2);
+  text-wrap: pretty;
 }
 .run-line {
-  display: none;
-  margin-top: 4px !important;
-  font-size: 0.9375rem;
-  line-height: 1.45;
-}
-.run-figure {
-  margin-top: 8px !important;
-  font-size: 0.9375rem;
-  line-height: 1.45;
+  color: var(--ink);
 }
 .run-figure strong {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: var(--accent);
   margin-right: 2px;
+  font: 400 1.3125rem/1 var(--font-display);
+  color: var(--ink);
 }
 .run-caveat {
-  margin-top: 6px !important;
-  font-size: 0.875rem;
-  line-height: 1.45;
-  color: var(--ink-2);
+  font-size: 0.8125rem;
+  color: var(--ink-3);
 }
 .run-links {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px 16px;
-  margin-top: 8px !important;
-  font-size: 0.9375rem;
-  font-weight: 600;
+  gap: 4px 18px;
+  margin: 12px 0 0;
 }
 .run-links a {
-  color: var(--accent);
-  text-underline-offset: 3px;
+  font: 600 0.875rem/1.4 var(--font-ui);
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.25em;
 }
-.run-end {
+.run-links a:hover {
+  text-decoration-color: currentColor;
+}
+
+/* the first stop's search box */
+.run-ask {
+  display: flex;
+  gap: 8px;
+  margin-top: 12px;
+}
+.run-ask-q {
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  padding: 0 18px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  /* (16px: a phone does not zoom the page when the field is touched) */
+  font: 400 1rem/1.2 var(--font-ui);
+  appearance: none;
+}
+.run-ask-q::placeholder {
+  color: var(--ink-3);
+  opacity: 1;
+}
+.run-ask-q::-webkit-search-cancel-button {
+  display: none;
+}
+.run-ask-q:focus {
+  border-color: var(--ink);
+  outline: none;
+}
+.run-btn.run-ask-go {
+  height: 46px;
+  padding: 0 20px;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.run-ask-tries {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 14px;
+  margin-top: 10px;
 }
-.run-end[hidden],
-.run-built[hidden] {
+.run-ask-try {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: none;
+  font: 500 0.8125rem/1 var(--font-ui);
+  color: var(--ink-2);
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    border-color 0.16s,
+    color 0.16s;
+}
+.run-ask-try:hover {
+  border-color: var(--ink);
+  color: var(--ink);
+}
+/* answers are quotations: a rule down the side, the source under each */
+.run-ask-out:empty {
   display: none;
 }
-.run-nav {
-  flex: none;
+.run-ask-out {
+  margin-top: 14px;
+}
+.run-ask-out .answer {
+  padding: 0 0 0 14px;
+  border: 0;
+  border-left: 2px solid var(--accent);
+}
+.run-ask-out .answer + .answer {
+  margin-top: 14px;
+}
+.run-ask-out blockquote {
+  margin: 0 0 4px;
+}
+.run-ask-out blockquote p {
+  margin: 0;
+  font: 450 0.9375rem/1.45 var(--font-ui);
+}
+.run-ask-out .answer-meta {
+  margin: 0;
+  font: 400 0.8125rem/1.4 var(--font-ui);
+  color: var(--ink-2);
+}
+.run-ask-out .answer-meta a {
+  color: var(--ink);
+}
+.run-ask-out .answer-summary,
+.run-ask-out .answer-refusal {
+  margin: 0 0 12px;
+  font: 400 0.875rem/1.45 var(--font-ui);
+  color: var(--ink-2);
+}
+.run-ask-out .answer-refusal {
+  padding: 0 0 0 14px;
+  border-left: 2px solid var(--balsa);
+  color: var(--ink);
+}
+
+/* the last stop: three ways to get in touch, and the path in words */
+.run-end {
   display: flex;
-  gap: 10px;
-  padding-top: 10px;
+  gap: 8px;
+  margin-top: 14px;
+}
+.run-end .run-btn {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0 10px;
+}
+.run-path {
+  display: none;
+}
+
+/* --------------------------------------------------------------------------
+   Controls: Back, Play, Next
+   -------------------------------------------------------------------------- */
+.run-nav {
+  display: flex;
+  flex: none;
+  gap: 8px;
+  padding-top: 12px;
 }
 .run-btn {
+  position: relative;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-height: 46px;
-  padding: 0 18px;
-  border: 1px solid var(--rule);
-  border-radius: 23px;
-  background: #fff;
+  gap: 8px;
+  height: 48px;
+  padding: 0 20px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
   color: var(--ink);
-  font: 600 1rem/1 var(--font-ui);
+  font: 600 0.9375rem/1 var(--font-ui);
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    border-color 0.16s,
+    background-color 0.16s,
+    opacity 0.16s;
 }
 .run-btn:hover {
   border-color: var(--ink);
 }
-.run-btn:disabled {
-  opacity: 0.4;
+.run-btn[disabled] {
+  opacity: 0.32;
   cursor: default;
+}
+.run-btn[disabled]:hover {
+  border-color: var(--rule-strong);
+}
+.run-btn-solid {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
+}
+.run-back {
+  min-width: 84px;
+}
+.run-play {
+  width: 48px;
+  padding: 0;
+}
+/* a triangle; while the tour plays, two bars */
+.run-play::before {
+  content: '';
+  width: 0;
+  height: 0;
+  margin-left: 3px;
+  border: solid transparent;
+  border-width: 6px 0 6px 10px;
+  border-left-color: currentColor;
+}
+.run-play[aria-pressed='true']::before {
+  width: 10px;
+  height: 12px;
+  margin-left: 0;
+  border: solid currentColor;
+  border-width: 0 3px;
 }
 .run-next {
   flex: 1;
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-ink);
+  overflow: hidden;
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
 }
 .run-next:hover {
-  border-color: var(--ink);
+  background: #000;
 }
-.run-nav .run-next::after {
-  content: '→';
-  margin-left: 8px;
+/* an arrow, drawn: it leans forward under the pointer */
+.run-next::after {
+  content: '';
+  width: 0.45em;
+  height: 0.45em;
+  margin-left: 2px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease);
 }
-.run-hint,
-.run-rail {
+.run-next:hover::after {
+  transform: translateX(3px) rotate(45deg);
+}
+/* while the tour plays, the button fills as the stop's reading time passes */
+.run-next::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(245, 239, 234, 0.2);
+  transform-origin: 0 50%;
+  transform: scaleX(var(--wait, 0));
+}
+.run-hint {
   display: none;
 }
 
+/* --------------------------------------------------------------------------
+   The panel, opened up (a phone): a project's details, or the answers to a
+   search. It grows over the picture, which keeps its place, and it scrolls only
+   if it must.
+   -------------------------------------------------------------------------- */
+.run-close {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: calc(var(--m) - 8px);
+  z-index: 1;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  cursor: pointer;
+}
+.run-close::before,
+.run-close::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 15px;
+  height: 1.5px;
+  margin: -0.75px 0 0 -7.5px;
+  background: var(--ink);
+  transform: rotate(45deg);
+}
+.run-close::after {
+  transform: rotate(-45deg);
+}
+.run-panel.is-open {
+  height: auto;
+  min-height: var(--sheet);
+  max-height: calc(100vh - var(--bar-h) - env(safe-area-inset-top) - 10px);
+  max-height: calc(100dvh - var(--bar-h) - env(safe-area-inset-top) - 10px);
+  border-radius: 20px 20px 0 0;
+  background: var(--paper);
+  box-shadow:
+    0 0 0 1px var(--rule),
+    0 -20px 50px -24px rgba(23, 25, 29, 0.28);
+}
+.run-panel.is-open .run-progress,
+.run-panel.is-open .run-count,
+.run-panel.is-open .run-map {
+  visibility: hidden;
+}
+.run-panel.is-open .run-close {
+  display: block;
+}
+
+/* --------------------------------------------------------------------------
+   Words on the model. A note is a few words above or below its point, on one
+   line with the other notes of its side, joined to the point by a fine vertical
+   leader with a dot at its foot. A name sits on its point. Each stands on a
+   patch of the page's own paper, so no line of the drawing runs through a word.
+   (Placed by UI.place in src/run/ui.ts: --stem is where the leader leaves the
+   note, --len how long it is.)
+   -------------------------------------------------------------------------- */
 .run-tags {
   position: absolute;
   inset: 0;
-  z-index: 2;
+  z-index: 1;
   overflow: hidden;
+  /* (read by the script as the page margin, in pixels) */
+  padding-left: var(--m);
   pointer-events: none;
+  transition: opacity 0.2s;
 }
 .run-tag {
   position: absolute;
   left: 0;
   top: 0;
-  padding: 5px 9px;
-  border-radius: 7px;
-  background: #fff;
-  box-shadow:
-    0 0 0 1px rgba(28, 30, 33, 0.14),
-    0 6px 14px -6px rgba(28, 30, 33, 0.4);
+  visibility: hidden;
+  margin: 0;
+  background: var(--paper);
   color: var(--ink);
-  font: 600 0.875rem/1.2 var(--font-ui);
   white-space: nowrap;
   opacity: 0;
-  visibility: hidden;
-  transition: opacity 0.35s ease;
-  will-change: transform;
+  transition: opacity 0.2s;
 }
 .run-tag.is-on {
   opacity: 1;
+  transition: opacity 0.4s 0.1s;
 }
-.run-tag-up {
-  margin-top: -12px;
+.run-note {
+  padding: 4px 9px;
+  border-radius: 7px;
+  font: 600 0.8125rem/1.25 var(--font-ui);
+  font-variant-numeric: tabular-nums;
 }
-.run-tag-down {
-  margin-top: 12px;
-}
-.run-tag::after {
+.run-note::before {
   content: '';
   position: absolute;
-  left: 50%;
-  width: 2px;
-  height: 10px;
-  margin-left: -1px;
+  left: var(--stem, 50%);
+  width: 1px;
+  height: var(--len, 0);
+  margin-left: -0.5px;
   background: var(--ink);
-  opacity: 0.55;
+  opacity: 0.6;
 }
-.run-tag-up::after {
+.run-note::after {
+  content: '';
+  position: absolute;
+  left: var(--stem, 50%);
+  width: 5px;
+  height: 5px;
+  margin-left: -2.5px;
+  border-radius: 50%;
+  background: var(--ink);
+}
+.run-note-up::before {
   top: 100%;
 }
-.run-tag-down::after {
+.run-note-up::after {
+  top: calc(100% + var(--len, 0px) - 2.5px);
+}
+.run-note-down::before {
   bottom: 100%;
 }
+.run-note-down::after {
+  bottom: calc(100% + var(--len, 0px) - 2.5px);
+}
+.run-name {
+  padding: 2px 5px;
+  border-radius: 5px;
+  font: 600 0.75rem/1.2 var(--font-ui);
+  letter-spacing: 0.005em;
+  color: var(--ink-2);
+}
+/* On the whole table a part's name is also the way to it. (On a phone the table is small:
+   the part's number stands for its name, as it does at the head of the panel.) */
+.run-part {
+  min-width: 28px;
+  height: 28px;
+  padding: 0 7px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  font: 600 0.71875rem/1 var(--font-ui);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+  color: var(--ink);
+  cursor: pointer;
+  transition: border-color 0.16s;
+}
+.run-part b {
+  font-weight: inherit;
+}
+.run-part span {
+  display: none;
+}
+/* (the measure of the sheet: see UI.insets) */
+.run-sheet-probe {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 0;
+  height: var(--sheet);
+  visibility: hidden;
+  pointer-events: none;
+}
+.run-part.is-on {
+  pointer-events: auto;
+}
+.run-part:hover {
+  border-color: var(--ink);
+}
 
-/* wide screens: the panel is a card on the left, the model has the rest */
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .run-panel {
-    left: 28px;
-    right: auto;
-    /* pinned to the top, so the heading stays put from stop to stop */
-    top: calc(var(--bar-h) + 6px);
-    bottom: auto;
-    width: 408px;
-    height: auto;
-    max-height: calc(100dvh - var(--bar-h) - 30px);
-    padding: 0 24px 18px;
-    border: 1px solid var(--rule);
-    border-radius: 18px;
-    box-shadow: 0 30px 60px -30px rgba(28, 30, 33, 0.4);
+/* the line of stops is for wide screens */
+.run-rail {
+  display: none;
+}
+
+/* the words of the stop being left go out first, quickly */
+@keyframes run-fall {
+  to {
+    opacity: 0;
   }
-  .run-progress {
-    margin: 0 -24px;
+}
+.run-text.is-out > * {
+  animation: run-fall 0.12s ease-out both;
+}
+/* the words of a stop come in together, a line at a time */
+@keyframes run-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
   }
-  .run-text {
-    padding-top: 20px;
-  }
+}
+.run-text.is-in > * {
+  animation: run-rise 0.5s var(--ease) both;
+}
+.run-text.is-in > :nth-child(2) {
+  animation-delay: 0.04s;
+}
+.run-text.is-in > :nth-child(3) {
+  animation-delay: 0.08s;
+}
+.run-text.is-in > :nth-child(4) {
+  animation-delay: 0.12s;
+}
+.run-text.is-in > :nth-child(n + 5) {
+  animation-delay: 0.17s;
+}
+
+/* an upright screen with room to spare (a tablet): the words keep a measure */
+@media (min-width: 600px) {
   .run-title {
-    font-size: 1.75rem;
-  }
-  .run-line {
-    display: block;
+    font-size: 2.25rem;
   }
   .run-body {
+    max-width: 36em;
     font-size: 1.0625rem;
   }
-  .run-hint {
-    display: block;
-    margin: 12px 0 0;
-    font-size: 0.8125rem;
-    color: var(--ink-2);
+  .run-built,
+  .run-ask,
+  .run-end,
+  .run-nav {
+    max-width: 30rem;
   }
+}
+/* a narrow or short phone: a little smaller, nothing dropped */
+@media (max-width: 359px), (max-height: 630px) {
+  .run-title {
+    font-size: 1.625rem;
+  }
+  .run-body {
+    font-size: 0.9375rem;
+  }
+  .run-text {
+    padding-top: 12px;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Wide screens: one column of words on the left margin, the picture beside it,
+   the line of stops under the picture
+   -------------------------------------------------------------------------- */
+@media (min-width: 640px) and (min-aspect-ratio: 5/4) {
+  .run-panel {
+    inset: 0 auto 0 0;
+    width: calc(var(--m) + var(--col));
+    height: auto;
+    padding: calc(var(--bar-h) + clamp(12px, 8vh, 80px)) 0 var(--mb) var(--m);
+  }
+  .run-panel.is-open {
+    min-height: 0;
+    max-height: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none;
+  }
+  .run-panel.is-open .run-count {
+    visibility: visible;
+  }
+  .run-panel.is-open .run-close,
+  .run-progress,
+  .run-map {
+    display: none;
+  }
+  .run-text {
+    padding-top: 0;
+  }
+  .run-head {
+    margin-bottom: clamp(10px, 2.4vh, 20px);
+  }
+  .run-kicker {
+    font-size: 0.75rem;
+  }
+  .run-count {
+    font-size: 0.8125rem;
+  }
+  .run-title {
+    margin-bottom: clamp(8px, 1.6vh, 14px);
+    font-size: clamp(2.125rem, 3.3vw, 3.25rem);
+    line-height: 1.04;
+    letter-spacing: -0.018em;
+  }
+  .run-term {
+    margin-bottom: clamp(12px, 2.4vh, 22px);
+    font-size: 0.875rem;
+  }
+  .run-body {
+    font-size: clamp(1.0625rem, 1.33vw, 1.1875rem);
+    font-weight: 400;
+    line-height: 1.55;
+  }
+  .run-built {
+    margin-top: clamp(16px, 3vh, 28px);
+  }
+  .run-built-name {
+    font-size: 0.9375rem;
+  }
+  .run-built-short {
+    font-size: 0.875rem;
+  }
+  .run-ask {
+    margin-top: clamp(16px, 3vh, 26px);
+  }
+  .run-end {
+    margin-top: clamp(16px, 3vh, 26px);
+  }
+  /* the path, in words: years on one line, places on another */
+  .run-path {
+    display: block;
+    margin-top: clamp(16px, 3vh, 28px);
+    padding-top: 4px;
+    border-top: 1px solid var(--rule);
+  }
+  .run-path-step {
+    display: grid;
+    grid-template-columns: 6.5rem 1fr;
+    gap: 12px;
+    padding: 8px 0;
+    border-bottom: 1px solid var(--rule);
+    font: 400 0.875rem/1.4 var(--font-ui);
+  }
+  .run-path-years {
+    font-variant-numeric: tabular-nums;
+    color: var(--ink-3);
+  }
+  .run-path-org {
+    font-weight: 600;
+  }
+  .run-path-all {
+    margin-top: 12px;
+    padding: 0;
+    border: 0;
+    background: none;
+    font: 600 0.875rem/1.4 var(--font-ui);
+    color: var(--ink);
+    text-decoration: underline;
+    text-decoration-thickness: 1px;
+    text-decoration-color: var(--rule-strong);
+    text-underline-offset: 0.25em;
+    cursor: pointer;
+  }
+  .run-path-all:hover {
+    text-decoration-color: currentColor;
+  }
+  .run-nav {
+    gap: 10px;
+    padding-top: 16px;
+  }
+  .run-back {
+    min-width: 96px;
+  }
+  /* (the whole table: how to move it, said once, above the controls) */
+  .is-wide .run-hint {
+    display: block;
+    flex: none;
+    margin: 12px 0 -4px;
+    font: 400 0.8125rem/1.4 var(--font-ui);
+    color: var(--ink-3);
+  }
+
+  .run-note {
+    padding: 5px 10px;
+    font-size: 0.875rem;
+  }
+  .run-name {
+    font-size: 0.78125rem;
+  }
+  .run-part {
+    height: 30px;
+    padding: 0 14px;
+    font-size: 0.75rem;
+    letter-spacing: 0.01em;
+  }
+  .run-part span {
+    display: inline;
+  }
+  .run-part b {
+    color: var(--ink-3);
+  }
+
+  /* The line of stops: one segment to a stop, grouped by part of the system, each part
+     named under its group. It stands on the same line as Back and Next. */
   .run-rail {
     position: absolute;
-    /* along the top of the model's side of the screen, clear of the lane and its labels */
-    left: 452px;
-    right: 28px;
-    top: calc(var(--bar-h) + 6px);
-    z-index: 3;
+    left: calc(var(--m) + var(--col) + clamp(28px, 5vw, 88px));
+    right: var(--m);
+    bottom: var(--mb);
+    z-index: 2;
     display: flex;
-    justify-content: center;
-    align-items: flex-end;
-    gap: 16px;
-    width: fit-content;
-    margin: 0 auto;
-    padding: 9px 20px 7px;
-    border: 1px solid var(--rule);
-    border-radius: 16px;
-    background: #fcfcfb;
-    box-shadow: 0 16px 34px -22px rgba(28, 30, 33, 0.45);
-    font-family: var(--font-ui);
-    transition: opacity 0.5s ease 0.3s;
+    align-items: center;
+    gap: clamp(16px, 2.4vw, 32px);
+    height: 48px;
+    animation: run-in 0.5s 0.34s var(--ease) both;
   }
-  html.world:not(.is-entered) .run-rail {
-    opacity: 0;
-    pointer-events: none;
+  .run-rail-line {
+    display: flex;
+    flex: 1;
+    gap: 10px;
+    min-width: 0;
+    height: 100%;
   }
   .run-rail-group {
     display: flex;
+    flex: 1 1 0;
     flex-direction: column;
-    align-items: center;
-    gap: 5px;
-  }
-  .run-rail-name {
-    font-size: 0.75rem;
-    font-weight: 700;
-    letter-spacing: 0.07em;
-    text-transform: uppercase;
-    white-space: nowrap;
-    color: var(--ink-2);
-    opacity: 0.75;
-    transition: color 0.3s, opacity 0.3s;
-  }
-  .run-rail-group.is-on .run-rail-name {
-    color: var(--accent);
-    opacity: 1;
+    justify-content: space-between;
+    /* (never narrower than its name: nothing on the line is cut short) */
+    min-width: max-content;
+    padding: 2px 0 3px;
   }
   .run-rail-dots {
     display: flex;
-    gap: 2px;
+    gap: 3px;
   }
   .run-rail-dot {
-    width: 22px;
+    position: relative;
+    flex: 1 1 0;
+    min-width: 0;
     height: 22px;
     padding: 0;
     border: 0;
@@ -378,114 +926,189 @@ html.world:not(.is-entered) .run-tags {
   }
   .run-rail-dot::before {
     content: '';
-    display: block;
-    width: 10px;
-    height: 10px;
-    margin: auto;
-    border-radius: 50%;
-    border: 1.5px solid var(--ink-2);
-    transition: transform 0.25s ease, background 0.25s, border-color 0.25s;
-  }
-  .run-rail-dot:hover::before {
-    transform: scale(1.35);
-    border-color: var(--ink);
+    position: absolute;
+    inset: 9px 0 auto;
+    height: 3px;
+    border-radius: 1.5px;
+    background: var(--rule-strong);
+    opacity: 0.6;
+    transition:
+      background-color 0.3s,
+      opacity 0.3s,
+      transform 0.2s var(--ease);
   }
   .run-rail-dot.is-done::before {
-    background: var(--ink-2);
+    background: var(--ink);
+    opacity: 0.75;
   }
   .run-rail-dot.is-on::before {
     background: var(--accent);
-    border-color: var(--accent);
-    transform: scale(1.5);
+    opacity: 1;
   }
-  .run-tag {
-    font-size: 0.9375rem;
+  .run-rail-dot:hover::before,
+  .run-rail-dot:focus-visible::before {
+    transform: scaleY(2.4);
+    opacity: 1;
   }
-}
-@media (max-height: 520px) {
-  .run-panel {
-    height: 58svh;
+  .run-rail-dot:focus-visible {
+    outline: none;
   }
-}
-
-/* the intro card leaves the model in view: at the bottom on phones, on the left on wide screens */
-html.world .intro {
-  place-items: end center;
-  padding: calc(var(--bar-h) + 12px) 12px max(12px, env(safe-area-inset-bottom));
-}
-html.world .intro-card {
-  border-radius: 18px;
-}
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  html.world .intro {
-    place-items: center start;
-    padding-left: 28px;
-  }
-  html.world .intro-card {
-    width: 27rem;
-  }
-}
-
-/* over the model the name needs its own ground, like the view button beside it */
-html.world .bar-name {
-  padding: 9px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 19px;
-  background: #fcfcfb;
-  line-height: 1.2;
-}
-html.world .bar-role {
-  display: none;
-}
-
-/* the loading line has done its job once the table is ready */
-html.world-ready .intro-progress {
-  visibility: hidden;
-}
-/* keyboard focus is always visible */
-.run-btn:focus-visible,
-.run-rail-dot:focus-visible,
-.run-rail-map:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-@media (min-width: 900px) and (min-aspect-ratio: 5/4) {
-  .run-rail-map {
-    align-self: center;
-    min-height: 32px;
-    margin-left: 6px;
-    padding: 0 14px;
-    border: 1px solid var(--rule);
-    border-radius: 16px;
-    background: #fff;
-    color: var(--ink);
-    font: 600 0.8125rem/1 var(--font-ui);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .run-rail-map:hover,
-  .run-rail-map[aria-pressed='true'] {
-    border-color: var(--accent);
-    color: var(--accent);
-  }
-  /* the stop's title, at once, under its dot */
-  .run-rail-dot {
-    position: relative;
-  }
-  .run-rail-dot:hover::after,
-  .run-rail-dot:focus-visible::after {
+  /* the name of a stop, over its segment, while the pointer is on it */
+  .run-rail-dot::after {
     content: attr(data-tip);
     position: absolute;
-    top: calc(100% + 12px);
     left: 50%;
-    transform: translateX(-50%);
+    bottom: calc(100% + 4px);
     padding: 6px 10px;
     border-radius: 7px;
     background: var(--ink);
-    color: #fff;
-    font: 600 0.8125rem/1.2 var(--font-ui);
+    color: var(--paper);
+    font: 500 0.78125rem/1.2 var(--font-ui);
     white-space: nowrap;
+    opacity: 0;
+    transform: translate(-50%, 4px);
     pointer-events: none;
-    z-index: 4;
+    transition:
+      opacity 0.16s,
+      transform 0.16s var(--ease);
+  }
+  .run-rail-dot:hover::after,
+  .run-rail-dot:focus-visible::after {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  .run-rail-group:first-child .run-rail-dot::after {
+    left: 0;
+    transform: translate(0, 4px);
+  }
+  .run-rail-group:first-child .run-rail-dot:hover::after {
+    transform: translate(0, 0);
+  }
+  .run-rail-group:nth-last-child(-n + 2) .run-rail-dot::after {
+    left: auto;
+    right: 0;
+    transform: translate(0, 4px);
+  }
+  .run-rail-group:nth-last-child(-n + 2) .run-rail-dot:hover::after {
+    transform: translate(0, 0);
+  }
+  .run-rail-name {
+    font: 600 0.75rem/1.2 var(--font-ui);
+    white-space: nowrap;
+    color: var(--ink-3);
+    transition: color 0.3s;
+  }
+  .run-rail-group.is-on .run-rail-name {
+    color: var(--ink);
+  }
+  /* (the request and the response are one stop each: the line shows them, unnamed) */
+  .run-rail-group:first-child .run-rail-name,
+  .run-rail-group:last-child .run-rail-name {
+    display: none;
+  }
+  .run-rail-map {
+    flex: none;
+    /* (as wide as the longer of its two labels, so the line beside it never moves) */
+    width: 8.75rem;
+    height: 36px;
+    padding: 0;
+    border: 1px solid var(--rule-strong);
+    border-radius: 999px;
+    background: none;
+    font: 600 0.8125rem/1 var(--font-ui);
+    color: var(--ink);
+    white-space: nowrap;
+    cursor: pointer;
+    transition:
+      border-color 0.16s,
+      background-color 0.16s,
+      color 0.16s;
+  }
+  .run-rail-map:hover {
+    border-color: var(--ink);
+  }
+  .run-rail-map[aria-pressed='true'] {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--paper);
+  }
+}
+
+/* a wide screen that is short: a phone on its side, a laptop with the browser's bars */
+@media (min-width: 640px) and (min-aspect-ratio: 5/4) and (max-height: 560px) {
+  .world-layer {
+    --col: clamp(280px, 38vw, 400px);
+    --mb: 12px;
+  }
+  .run-panel {
+    padding-top: calc(var(--bar-h) + 2px);
+  }
+  .run-head {
+    margin-bottom: 4px;
+  }
+  .run-title {
+    margin-bottom: 4px;
+    font-size: clamp(1.5rem, 6.4vh, 2rem);
+  }
+  .run-term {
+    margin-bottom: 6px;
+    font-size: 0.8125rem;
+  }
+  .run-body {
+    font-size: 0.9375rem;
+    line-height: 1.42;
+  }
+  .run-built {
+    margin-top: 10px;
+  }
+  .run-built-row {
+    min-height: 48px;
+    padding-block: 5px;
+  }
+  .run-built-name,
+  .run-built-short {
+    font-size: 0.8125rem;
+  }
+  .run-ask,
+  .run-end {
+    margin-top: 10px;
+  }
+  .run-nav {
+    padding-top: 10px;
+  }
+  .run-btn,
+  .run-btn.run-ask-go,
+  .run-ask-q {
+    height: 42px;
+  }
+  .run-play {
+    width: 42px;
+  }
+  .run-rail {
+    height: 42px;
+  }
+  .run-rail-name,
+  .run-path {
+    display: none;
+  }
+  .run-rail-group {
+    justify-content: center;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.is-entered .run-panel,
+  .run-rail,
+  .run-text.is-in > *,
+  .is-open .run-built-more {
+    animation: none;
+  }
+  .run-text.is-out > * {
+    animation: none;
+  }
+  .run-progress-fill,
+  .run-tag,
+  .run-tag.is-on {
+    transition: none;
   }
 }

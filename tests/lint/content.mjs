@@ -13,7 +13,7 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ALLOW, BANNED_COPY, EMOJI, TRUTH_RULES, TYPOGRAPHIC_OK } from './rules.mjs';
+import { ALLOW, BANNED_COPY, EMOJI, TRUTH_RULES, TYPOGRAPHIC_OK, VOICE_EXEMPT, VOICE_RULES } from './rules.mjs';
 
 const TEXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.txt', '.xml', '.svg']);
 
@@ -138,6 +138,30 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
       const m = raw.match(/Cumberlands|doctoral/i);
       report('doctorate', rel, clip(raw, m.index, m[0].length), 'toggles.showDoctorate is off');
     }
+  }
+
+  // ------------------------------------------------------------------------------------
+  // The voice of the copy: every string in src/content.ts and src/tour.ts, by its path
+  // ------------------------------------------------------------------------------------
+  let tour = null;
+  try {
+    tour = await import(pathToFileURL(resolve(root, 'src/tour.ts')).href);
+  } catch (e) {
+    warn('content', `could not import src/tour.ts (${e.message.split('\n')[0]}); the tour's words are not checked`);
+  }
+  if (content) {
+    const walkCopy = (value, path) => {
+      if (typeof value === 'string') {
+        if (VOICE_EXEMPT.some((re) => re.test(path)) || /^(?:https?:|mailto:|#|\.?\/)/.test(value)) return;
+        for (const rule of VOICE_RULES) {
+          const m = value.match(rule.re);
+          if (m && !allowed(rule.id, value)) err(`voice:${rule.id}`, `${path}: "${clip(value, m.index, m[0].length, 60)}" (${rule.why})`);
+        }
+      } else if (Array.isArray(value)) value.forEach((v, i) => walkCopy(v, `${path}.${i}`));
+      else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walkCopy(v, path ? `${path}.${k}` : k);
+    };
+    for (const [name, value] of Object.entries(content)) walkCopy(value, name);
+    for (const [name, value] of Object.entries(tour ?? {})) walkCopy(value, `tour.${name}`);
   }
 
   // ------------------------------------------------------------------------------------

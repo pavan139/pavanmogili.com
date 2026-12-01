@@ -1,15 +1,34 @@
 /* ==========================================================================
-   Shell and classic view. Light, quiet, fast: white card, ink, one accent.
-   The tabletop world (src/engine, src/art, src/world) draws on top of this.
+   The shell, the first screen and the one-page view. This sheet blocks the first paint, so
+   everything the first screen needs is here; the tour's own styles (src/run/run.css) arrive
+   with the tabletop.
+
+   One sheet of paper, ink, one accent. A display serif for what is said large, a sans for
+   everything that is read. One margin (--m) is shared by the bar, the first screen, the tour
+   and the one-page view, so every left edge on the site is the same edge.
    ========================================================================== */
 
 @font-face {
   font-family: 'Instrument Sans';
-  src: url('/fonts/instrument-sans-v1.woff2') format('woff2');
+  src: url('/fonts/instrument-sans-v2.woff2') format('woff2');
   font-weight: 400 700;
-  font-stretch: 75% 100%;
   font-display: swap;
 }
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('/fonts/instrument-serif-v1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: 'Instrument Serif';
+  src: url('/fonts/instrument-serif-italic-v1.woff2') format('woff2');
+  font-weight: 400;
+  font-style: italic;
+  font-display: swap;
+}
+/* local faces tuned to the two above, so nothing moves when they arrive */
 @font-face {
   font-family: 'Instrument Fallback';
   src: local('Arial'), local('Helvetica'), local('Liberation Sans');
@@ -17,22 +36,43 @@
   ascent-override: 98%;
   descent-override: 24%;
 }
+@font-face {
+  font-family: 'Instrument Serif Fallback';
+  src: local('Times New Roman'), local('Times'), local('Liberation Serif');
+  size-adjust: 83%;
+  ascent-override: 119%;
+  descent-override: 37%;
+  line-gap-override: 0%;
+}
 
 :root {
-  /* shared tokens: ART may retune these; keep names stable */
-  --card: #f3f3f1;
-  --card-raised: #fbfbfa;
-  --balsa: #d9bb8e;
-  --ink: #1c1e21;
-  --ink-2: #4f555c;
-  --rule: #d9dad6;
-  --accent: #2747d9;
-  --accent-ink: #ffffff;
+  /* the paper: the page, and the bare paper the tabletop's picture fades into (uPaper in
+     run/stage.ts is the same colour). This exact value is one a compressed picture can hold
+     to the last digit, so the paper of the plate on the one-page view is the page's too. */
+  --paper: #f5efea;
+  --paper-raised: #fbf8f4;
+  /* ink, in three strengths: what is read, what supports it, and what only labels */
+  --ink: #17191d;
+  --ink-2: #454850;
+  --ink-3: #62656c;
+  --rule: rgba(23, 25, 29, 0.14);
+  --rule-strong: rgba(23, 25, 29, 0.3);
+  --balsa: #dedbd5;
+  --accent: #b8341c;
+  --font-display: 'Instrument Serif', 'Instrument Serif Fallback', 'Times New Roman', serif;
   --font-ui: 'Instrument Sans', 'Instrument Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-  --gutter: clamp(20px, 5vw, 72px);
+  /* the page margin */
+  --m: clamp(20px, 6.15vw, 24px);
   --measure: 40rem;
-  --bar-h: 56px;
+  --bar-h: 52px;
+  --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
   color-scheme: light;
+}
+@media (min-width: 640px) {
+  :root {
+    --m: clamp(28px, 4.4vw, 80px);
+    --bar-h: 64px;
+  }
 }
 
 *,
@@ -46,7 +86,7 @@
 html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
-  background: var(--card);
+  background: var(--paper);
   scroll-padding-top: calc(var(--bar-h) + 16px);
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -56,11 +96,13 @@ html {
 }
 body {
   margin: 0;
-  background: var(--card);
+  background: var(--paper);
   color: var(--ink);
   font: 400 1.0625rem/1.6 var(--font-ui);
   font-synthesis: none;
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
 }
 a {
   color: var(--accent);
@@ -113,7 +155,7 @@ button {
   z-index: 100;
   padding: 10px 16px;
   background: var(--ink);
-  color: var(--card);
+  color: var(--paper);
   font-weight: 600;
   text-decoration: none;
 }
@@ -121,43 +163,50 @@ button {
   top: 12px;
 }
 
+/* --------------------------------------------------------------------------
+   Controls: one shape, one height, two weights
+   -------------------------------------------------------------------------- */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 44px;
-  padding: 0 18px;
-  border: 1.5px solid var(--ink);
-  border-radius: 4px;
-  background: transparent;
+  min-height: 48px;
+  padding: 0 22px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
   color: var(--ink);
-  font-size: 0.9875rem;
-  font-weight: 600;
+  font: 600 0.9375rem/1 var(--font-ui);
   text-decoration: none;
+  white-space: nowrap;
   cursor: pointer;
+  transition:
+    border-color 0.16s,
+    background-color 0.16s,
+    color 0.16s;
 }
 .btn:hover {
-  background: var(--ink);
-  color: var(--card);
+  border-color: var(--ink);
 }
+/* one solid button to a view, in ink: the accent is kept for what is read, not pressed */
 .btn-primary {
-  background: var(--accent);
-  border-color: var(--accent);
-  color: var(--accent-ink);
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--paper);
 }
 .btn-primary:hover {
-  background: #1d36b0;
-  border-color: #1d36b0;
-  color: var(--accent-ink);
+  background: #000;
+  border-color: #000;
+  color: var(--paper);
 }
 .btn[disabled] {
-  opacity: 0.55;
   cursor: progress;
 }
 
 /* --------------------------------------------------------------------------
-   The bar: always there, in both views
+   The bar: always there, in both views. The name on the page margin, the links
+   on the opposite margin.
    -------------------------------------------------------------------------- */
 .bar {
   position: fixed;
@@ -165,60 +214,93 @@ button {
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 14px;
-  height: var(--bar-h);
-  padding: env(safe-area-inset-top) var(--gutter) 0;
+  justify-content: space-between;
+  gap: 16px;
+  height: calc(var(--bar-h) + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) var(--m) 0;
   pointer-events: none;
 }
 .bar > * {
   pointer-events: auto;
 }
 .bar-name {
-  font-weight: 700;
-  font-stretch: 88%;
+  font: 400 1.375rem/1 var(--font-display);
+  letter-spacing: -0.005em;
   color: var(--ink);
   text-decoration: none;
-  letter-spacing: -0.005em;
-}
-.bar-role {
-  font-size: 0.875rem;
-  color: var(--ink-2);
+  white-space: nowrap;
 }
 .bar-tools {
-  margin-left: auto;
   display: flex;
-  gap: 8px;
+  align-items: center;
+  gap: clamp(14px, 2.4vw, 28px);
+  margin-left: auto;
+}
+.bar-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font: 600 0.875rem/1 var(--font-ui);
+  color: var(--ink);
+  text-decoration: none;
+}
+.bar-link:hover {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.3em;
 }
 .bar-button {
-  min-height: 38px;
+  position: relative;
+  height: 34px;
   padding: 0 14px;
-  border: 1px solid var(--rule);
-  border-radius: 19px;
-  background: rgba(251, 251, 250, 0.92);
-  font-size: 0.875rem;
-  font-weight: 600;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
+  font: 600 0.875rem/1 var(--font-ui);
+  white-space: nowrap;
   cursor: pointer;
+  transition: border-color 0.16s;
+}
+/* (a finger gets the full height of the bar) */
+.bar-button::after {
+  content: '';
+  position: absolute;
+  inset: -7px -4px;
 }
 .bar-button:hover {
   border-color: var(--ink);
 }
-.classic-view .bar,
+/* (on the one-page view it has a ground, and its two ends are on the page's own column: the
+   name stands over the left edge of the text below it) */
 html:not(.world) .bar {
-  background: rgba(243, 243, 241, 0.96);
+  padding-inline: max(var(--m), calc(50% - 32rem + var(--m)));
+  background: rgba(245, 239, 234, 0.95);
   box-shadow: 0 1px 0 var(--rule);
 }
 html:not(.world) .when-world,
 html.world .when-classic {
   display: none;
 }
-@media (max-width: 560px) {
-  .bar-role {
+/* on a phone, during the tour, the bar keeps the name, the email and the view switch */
+@media (max-width: 719px) {
+  html.is-entered .bar-wide,
+  html:not(.world) .bar-wide {
     display: none;
   }
 }
+/* (a very narrow phone: the name and the view switch; the email is at the end of the tour) */
+@media (max-width: 350px) {
+  html.is-entered .bar-link {
+    display: none;
+  }
+}
+/* on the first screen the name is the headline below, so the bar is the links alone */
+html.world:not(.is-entered) .bar-name {
+  display: none;
+}
 
 /* --------------------------------------------------------------------------
-   World and intro. Hidden unless the page is in the tabletop view.
+   The tabletop's layer, and the first screen laid over it
    -------------------------------------------------------------------------- */
 .world-layer,
 .intro {
@@ -237,96 +319,21 @@ html.world .world-layer {
   width: 100%;
   height: 100dvh;
   z-index: 10;
-  background: var(--card);
+  /* the lit paper, as the picture's first frame draws it: the canvas arrives without a step */
+  background: var(--paper);
   touch-action: none;
 }
 html.world .world-layer canvas {
   display: block;
   width: 100%;
   height: 100%;
+  /* the canvas fades in once the world is compiled and warm */
+  opacity: 0;
+  transition: opacity 0.3s ease;
 }
-html.world .intro {
-  display: grid;
-  place-items: center;
-  position: fixed;
-  inset: 0;
-  z-index: 40;
-  padding: calc(var(--bar-h) + 12px) 16px 16px;
-  pointer-events: none;
+html.world-ready .world-layer canvas {
+  opacity: 1;
 }
-html.world.is-entered .intro {
-  display: none;
-}
-.intro-card {
-  width: min(34rem, 100%);
-  padding: clamp(22px, 4vw, 36px);
-  background: var(--card-raised);
-  border: 1px solid var(--rule);
-  box-shadow:
-    0 1px 0 rgba(0, 0, 0, 0.04),
-    0 24px 48px -24px rgba(28, 30, 33, 0.28);
-  pointer-events: auto;
-}
-.intro-name {
-  font-weight: 700;
-  font-stretch: 86%;
-  font-size: clamp(2rem, 6vw, 3rem);
-  line-height: 1;
-  letter-spacing: -0.02em;
-  margin-bottom: 10px;
-}
-.intro-role {
-  color: var(--ink-2);
-  margin-bottom: 14px;
-}
-.intro-thesis {
-  font-weight: 600;
-  font-size: 1.125rem;
-  line-height: 1.4;
-}
-.intro-what,
-.intro-controls {
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-}
-.when-touch {
-  display: none;
-}
-@media (pointer: coarse) {
-  .when-touch {
-    display: inline;
-  }
-  .when-fine {
-    display: none;
-  }
-}
-.intro-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin-top: 18px;
-}
-.intro-progress {
-  display: block;
-  width: 100%;
-  height: 2px;
-  margin-top: 18px;
-  border: 0;
-  background: var(--rule);
-  color: var(--accent);
-  appearance: none;
-}
-.intro-progress::-webkit-progress-bar {
-  background: var(--rule);
-}
-.intro-progress::-webkit-progress-value {
-  background: var(--accent);
-  transition: width 0.25s ease-out;
-}
-.intro-progress::-moz-progress-bar {
-  background: var(--accent);
-}
-
 /* in the tabletop view the classic page stays in the DOM, inert, under the world */
 html.world .classic {
   visibility: hidden;
@@ -342,60 +349,331 @@ html.js:not(.world):not(.classic) .classic {
     visibility: visible;
   }
 }
-/* the canvas fades in once the world is compiled and warm */
-html.world .world-layer canvas {
-  opacity: 0;
-  transition: opacity 0.6s ease;
-}
-html.world-ready .world-layer canvas {
-  opacity: 1;
-}
-.zone-card {
+
+/* The first screen. On an upright screen the words are at the head and the foot of the page,
+   on the page margin, and the picture has the space between them. On a wide screen they are
+   one column on the left margin and the picture has the rest. (Where the picture goes is
+   measured from these boxes: UI.insets in src/run/ui.ts.) */
+html.world .intro {
+  display: block;
   position: fixed;
-  left: 50%;
-  bottom: max(20px, env(safe-area-inset-bottom));
-  z-index: 30;
-  width: min(30rem, calc(100vw - 32px));
-  padding: 16px 18px;
-  transform: translateX(-50%);
-  background: var(--card-raised);
-  border: 1px solid var(--rule);
-  box-shadow: 0 18px 40px -22px rgba(28, 30, 33, 0.35);
-  font-size: 0.9375rem;
+  inset: 0;
+  z-index: 40;
+  height: 100dvh;
+  pointer-events: none;
 }
-.zone-card h2 {
-  font-weight: 700;
-  font-size: 1.125rem;
-  margin-bottom: 6px;
+/* entering the tour: the first screen's words go, and the tour's come in (src/run/run.css) */
+html.world.is-entered .intro {
+  animation: intro-out 0.26s ease forwards;
 }
-.zone-card p {
+html.world.is-entered .intro * {
+  pointer-events: none;
+}
+@keyframes intro-out {
+  to {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  html.world.is-entered .intro {
+    display: none;
+  }
+}
+.intro-copy {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  height: 100%;
+  padding: calc(var(--bar-h) + env(safe-area-inset-top) + 6px) var(--m) calc(18px + env(safe-area-inset-bottom));
+}
+.intro-top,
+.intro-foot {
+  pointer-events: auto;
+}
+.intro-kicker {
+  margin: 0 0 8px;
+  font: 600 0.75rem/1.4 var(--font-ui);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+.intro-name {
+  margin: 0 0 12px;
+  font: 400 min(11.8vw, 5rem) / 1 var(--font-display);
+  letter-spacing: -0.015em;
+  white-space: nowrap;
+}
+.intro-lede {
+  max-width: 27em;
   margin: 0;
+  font: 450 1.0625rem/1.47 var(--font-ui);
+  text-wrap: pretty;
+}
+.intro-actions {
+  position: relative;
+}
+.intro-enter {
+  width: 100%;
+  min-height: 52px;
+  font-size: 1rem;
+}
+/* while the tabletop loads, the button waits and a line under it fills */
+.intro-enter[disabled] {
+  background: none;
+  border-color: var(--rule-strong);
   color: var(--ink-2);
 }
-html:not(.world) .zone-card {
+.intro-enter:not([disabled])::after {
+  content: '';
+  width: 0.45em;
+  height: 0.45em;
+  margin-left: 2px;
+  border: solid currentColor;
+  border-width: 1.5px 1.5px 0 0;
+  transform: rotate(45deg);
+  transition: transform 0.2s var(--ease);
+}
+.intro-enter:not([disabled]):hover::after {
+  transform: translateX(3px) rotate(45deg);
+}
+.intro-progress {
+  position: absolute;
+  left: 26px;
+  right: 26px;
+  bottom: 9px;
+  width: auto;
+  height: 2px;
+  border: 0;
+  border-radius: 1px;
+  overflow: hidden;
+  background: var(--rule);
+  color: var(--accent);
+  appearance: none;
+  transition: opacity 0.3s;
+}
+.intro-progress::-webkit-progress-bar {
+  background: var(--rule);
+}
+.intro-progress::-webkit-progress-value {
+  background: var(--accent);
+  transition: width 0.25s ease-out;
+}
+.intro-progress::-moz-progress-bar {
+  background: var(--accent);
+}
+html.world-ready .intro-progress {
+  opacity: 0;
+}
+/* three results, each with its denominator: one row, three equal columns */
+.intro-proof {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0 0;
+  padding: 14px 0 0;
+  border-top: 1px solid var(--rule);
+}
+.intro-proof li {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font: 400 0.78125rem/1.3 var(--font-ui);
+  color: var(--ink-2);
+  text-wrap: balance;
+}
+.intro-proof strong {
+  font: 400 1.625rem/1 var(--font-display);
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  white-space: nowrap;
+}
+.intro-now {
+  margin: 12px 0 0;
+  font: 400 0.8125rem/1.4 var(--font-ui);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.intro-open {
   display: none;
+}
+/* an upright screen with room to spare (a tablet): the button and the results keep a measure */
+@media (min-width: 600px) {
+  .intro-enter {
+    width: auto;
+    min-width: 16rem;
+  }
+  .intro-proof {
+    max-width: 34rem;
+  }
+  .intro-lede {
+    font-size: 1.1875rem;
+  }
+}
+/* a short phone: the results keep their figures and lose nothing else */
+@media (max-height: 620px) {
+  .intro-now {
+    display: none;
+  }
+  .intro-lede {
+    font-size: 1rem;
+  }
+}
+
+/* a wide screen: one column of words on the left margin, the picture beside it */
+@media (min-width: 640px) and (min-aspect-ratio: 5/4) {
+  .intro-copy {
+    justify-content: center;
+    gap: clamp(20px, 4.5vh, 44px);
+    width: calc(var(--m) + clamp(320px, 37vw, 560px));
+    padding-right: 0;
+    padding-bottom: calc(var(--m) * 0.6);
+  }
+  .intro-kicker {
+    margin-bottom: clamp(10px, 2vh, 18px);
+    font-size: 0.8125rem;
+  }
+  .intro-name {
+    margin-bottom: clamp(16px, 3.2vh, 30px);
+    font-size: clamp(3rem, min(8.1vw, 15.5vh), 7.5rem);
+    line-height: 0.94;
+    letter-spacing: -0.02em;
+    white-space: normal;
+    /* two lines: the given names, then the family name */
+    max-width: 5.6em;
+  }
+  .intro-lede {
+    max-width: 23em;
+    font-size: clamp(1.0625rem, 1.45vw, 1.3125rem);
+    line-height: 1.45;
+  }
+  .intro-enter {
+    width: auto;
+    min-width: 13rem;
+    padding: 0 30px;
+  }
+  .intro-proof {
+    gap: clamp(16px, 2.4vw, 36px);
+    max-width: 31rem;
+    margin-top: clamp(18px, 3.4vh, 30px);
+    padding-top: clamp(14px, 2.4vh, 22px);
+  }
+  .intro-proof li {
+    font-size: 0.8125rem;
+  }
+  .intro-proof strong {
+    font-size: clamp(1.75rem, 2.5vw, 2.25rem);
+  }
+  .intro-now {
+    max-width: 31rem;
+    margin-top: clamp(12px, 2vh, 18px);
+  }
+  .intro-open {
+    display: inline;
+  }
+}
+/* a wide screen that is short (a phone on its side, a laptop with the browser's bars) */
+@media (min-width: 640px) and (min-aspect-ratio: 5/4) and (max-height: 520px) {
+  :root {
+    --bar-h: 48px;
+  }
+  .intro-copy {
+    gap: 12px;
+    width: calc(var(--m) + clamp(340px, 42vw, 560px));
+    padding-top: calc(var(--bar-h) + env(safe-area-inset-top));
+    padding-bottom: 12px;
+  }
+  .intro-kicker {
+    margin-bottom: 6px;
+    font-size: 0.71875rem;
+  }
+  .intro-name {
+    margin-bottom: 10px;
+    font-size: clamp(2.25rem, 12vh, 3.25rem);
+  }
+  .intro-lede {
+    font-size: 0.9375rem;
+    line-height: 1.4;
+  }
+  .intro-enter {
+    min-height: 42px;
+    min-width: 11rem;
+  }
+  .intro-proof {
+    gap: 14px;
+    margin-top: 10px;
+    padding-top: 8px;
+  }
+  .intro-proof li {
+    font-size: 0.75rem;
+    gap: 2px;
+  }
+  .intro-proof strong {
+    font-size: 1.25rem;
+  }
+  .intro-now {
+    display: none;
+  }
 }
 
 /* --------------------------------------------------------------------------
-   Classic view
+   The one-page view
    -------------------------------------------------------------------------- */
-.classic {
+/* (the element, not the class alone: the root carries the same class name while this view
+   is on, and would be boxed and padded a second time) */
+main.classic {
   max-width: 64rem;
   margin: 0 auto;
-  padding: calc(var(--bar-h) + clamp(32px, 7vw, 88px)) var(--gutter) 40px;
+  padding: calc(var(--bar-h) + clamp(16px, 3vw, 32px)) var(--m) 40px;
 }
-.classic:focus {
+/* the picture at the head of the page: the tabletop, as a drawing */
+.c-plate {
+  margin: 0 0 clamp(24px, 5vw, 48px);
+}
+/* The drawing ends in bare paper on every side, and its paper is the page's colour exactly
+   (see --paper), so it has no frame and no edge: it is on the page. */
+.c-plate img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+.c-plate figcaption {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 14px;
+  margin-top: 10px;
+  font-size: 0.875rem;
+  color: var(--ink-2);
+}
+.c-plate-open {
+  padding: 6px 14px;
+  border: 1px solid var(--rule);
+  border-radius: 999px;
+  background: none;
+  color: var(--ink);
+  font: 600 0.875rem/1.2 var(--font-ui);
+  cursor: pointer;
+}
+.c-plate-open:hover {
+  border-color: var(--ink);
+}
+.c-plate-open:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.c-plate-open[hidden] {
+  display: none;
+}
+main.classic:focus {
   outline: none;
 }
 .c-hero {
   padding-bottom: 32px;
 }
 .c-name {
-  font-weight: 700;
-  font-stretch: 84%;
-  font-size: clamp(2.6rem, 8vw, 4.6rem);
-  line-height: 0.95;
-  letter-spacing: -0.025em;
+  font: 400 clamp(3.4rem, 11vw, 6.5rem)/0.92 var(--font-display);
+  letter-spacing: -0.015em;
   margin-bottom: 18px;
 }
 .c-role {
@@ -444,20 +722,17 @@ html:not(.world) .zone-card {
   color: var(--ink-2);
 }
 .figure {
-  font-weight: 700;
-  font-stretch: 90%;
-  font-size: 1.25rem;
-  line-height: 1.2;
+  font: 400 1.75rem/1.1 var(--font-display);
   color: var(--ink);
-  font-variant-numeric: tabular-nums;
 }
 .c-nav {
   position: sticky;
   top: var(--bar-h);
   z-index: 5;
-  margin: 24px calc(-1 * var(--gutter)) 0;
-  padding: 10px var(--gutter);
-  background: rgba(243, 243, 241, 0.96);
+  margin: 24px calc(-1 * var(--m)) 0;
+  padding: 12px var(--m);
+  background: rgba(245, 239, 234, 0.95);
+  border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
 }
 .c-nav ul {
@@ -478,11 +753,8 @@ html:not(.world) .zone-card {
   padding-top: clamp(56px, 8vw, 96px);
 }
 .c-title {
-  font-weight: 700;
-  font-stretch: 86%;
-  font-size: clamp(1.8rem, 4vw, 2.6rem);
-  line-height: 1.05;
-  letter-spacing: -0.015em;
+  font: 400 clamp(2.3rem, 5.2vw, 3.5rem)/1 var(--font-display);
+  letter-spacing: -0.01em;
   margin-bottom: 18px;
 }
 .c-intro {
@@ -496,19 +768,22 @@ html:not(.world) .zone-card {
 }
 .c-work h3,
 .c-layer h3 {
-  font-weight: 700;
-  font-size: 1.375rem;
-  line-height: 1.2;
-  margin-bottom: 10px;
+  font: 400 2rem/1.08 var(--font-display);
+  margin-bottom: 12px;
 }
 .c-work h3 a {
   color: var(--ink);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 0.16em;
+  text-decoration-color: rgba(23, 25, 29, 0.35);
+}
+.c-work h3 a:hover {
+  text-decoration-color: currentColor;
 }
 .kind {
   display: block;
-  margin-top: 2px;
-  font-weight: 500;
-  font-size: 0.9375rem;
+  margin-top: 6px;
+  font: 500 0.9375rem/1.3 var(--font-ui);
   color: var(--ink-2);
 }
 .c-results {
@@ -554,14 +829,13 @@ html:not(.world) .zone-card {
 .c-figure {
   margin: 18px 0 0;
 }
+/* a recorded exchange is set as a quotation is: a rule down its side, no box */
 .exchange {
-  padding: 16px 18px;
-  background: var(--card-raised);
-  border: 1px solid var(--rule);
-  border-left: 3px solid var(--accent);
+  padding: 2px 0 2px 20px;
+  border-left: 2px solid var(--accent);
 }
 .exchange + .exchange {
-  margin-top: 10px;
+  margin-top: 22px;
 }
 .exchange p {
   margin: 0 0 8px;
@@ -580,7 +854,7 @@ html:not(.world) .zone-card {
   margin: 4px 0 8px;
 }
 mark {
-  background: linear-gradient(transparent 0.6em, rgba(39, 71, 217, 0.18) 0.6em);
+  background: linear-gradient(transparent 0.6em, rgba(184, 52, 28, 0.14) 0.6em);
   color: inherit;
 }
 .ex-meta {
@@ -627,10 +901,10 @@ mark {
   flex: 1;
   min-width: 0;
   min-height: 50px;
-  padding: 0 16px;
-  border: 1.5px solid var(--rule);
-  border-radius: 4px;
-  background: var(--card-raised);
+  padding: 0 22px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 999px;
+  background: none;
   color: var(--ink);
   font: 500 1.0625rem/1.2 var(--font-ui);
 }
@@ -652,7 +926,7 @@ mark {
   padding: 0 12px;
   border: 1px solid var(--rule);
   border-radius: 17px;
-  background: var(--card-raised);
+  background: none;
   font-size: 0.875rem;
   color: var(--ink-2);
   cursor: pointer;
@@ -685,9 +959,8 @@ mark {
   margin-right: 10px;
 }
 .answer-refusal {
-  padding: 14px 16px;
-  border-left: 3px solid var(--balsa);
-  background: var(--card-raised);
+  padding: 2px 0 2px 20px;
+  border-left: 2px solid var(--balsa);
 }
 .answer-summary {
   font-size: 0.875rem;
@@ -736,9 +1009,7 @@ mark {
   border: 1px solid var(--rule);
 }
 .c-email {
-  font-weight: 700;
-  font-stretch: 90%;
-  font-size: clamp(1.3rem, 3.4vw, 2rem);
+  font: 400 clamp(1.7rem, 4.4vw, 2.6rem)/1.1 var(--font-display);
   overflow-wrap: anywhere;
 }
 .c-footer {
@@ -763,5 +1034,45 @@ mark {
   }
   .what {
     grid-column: 1;
+  }
+}
+
+/* --------------------------------------------------------------------------
+   Concepts, in plain words
+   -------------------------------------------------------------------------- */
+.c-concepts {
+  display: grid;
+  gap: 28px;
+  margin-top: 20px;
+}
+.c-concepts-name {
+  font-size: 0.8125rem;
+  font-weight: 700;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--accent);
+  margin-bottom: 8px;
+}
+.c-concepts-list {
+  margin: 0;
+  border-top: 1px solid var(--rule);
+}
+.c-concepts-list > div {
+  display: grid;
+  grid-template-columns: minmax(0, 16rem) minmax(0, 1fr);
+  gap: 6px 24px;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--rule);
+}
+.c-concepts-list dt {
+  font-weight: 700;
+}
+.c-concepts-list dd {
+  margin: 0;
+  color: var(--ink-2);
+}
+@media (max-width: 719px) {
+  .c-concepts-list > div {
+    grid-template-columns: 1fr;
   }
 }

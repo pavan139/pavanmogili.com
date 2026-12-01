@@ -18,6 +18,10 @@ import {
   person,
   plandesk,
   proof,
+  pitch,
+  plate,
+  concepts,
+  conceptsIntro,
   site,
   toggles,
   turtledove,
@@ -109,12 +113,14 @@ export function renderMeta(): string {
 function bar(): string {
   return `<header class="bar">
   <a class="bar-name" href="#main" data-view-link="classic">${esc(person.name)}</a>
-  <span class="bar-role">${esc(person.role)}</span>
-  <div class="bar-tools">
+  <nav class="bar-tools" aria-label="Contact and views">
+    <a class="bar-link when-world" href="mailto:${person.email}">Email</a>
+    <a class="bar-link bar-wide when-world" href="${person.links.github}" rel="me noopener" target="_blank">GitHub</a>
+    <a class="bar-link bar-wide when-world" href="${person.links.linkedin}" rel="me noopener" target="_blank">LinkedIn</a>
     <button class="bar-button" type="button" data-view-toggle hidden aria-pressed="false">
-      <span class="when-world">Classic view</span><span class="when-classic">Tabletop view</span>
+      <span class="when-world">${esc(pitch.pageView)}</span><span class="when-classic">Tabletop view</span>
     </button>
-  </div>
+  </nav>
 </header>`;
 }
 
@@ -123,18 +129,27 @@ function world(): string {
   return `<div class="world-layer" id="world" data-world aria-hidden="true"></div>`;
 }
 
+// The first screen of the tabletop view. Its words are type on the page: the name, one line
+// on the work, three results with their denominators, and one button. The picture has the
+// part of the page the words leave free (see UI.insets in src/run/ui.ts).
 function intro(): string {
-  return `<section class="intro" id="intro" aria-label="Tabletop introduction" data-intro>
-  <div class="intro-card">
-    <h1 class="intro-name" id="intro-name">${esc(person.name)}</h1>
-    <p class="intro-role">${esc(person.role)}. ${esc(person.focus)}</p>
-    <p class="intro-thesis">${esc(person.thesis.join(' '))}</p>
-    <p class="intro-what">This table is the system around a language model. The marble is one request. Follow it through retrieval, inference, tools and evaluation, one stop at a time.</p>
-    <div class="intro-actions">
-      <button class="btn btn-primary" type="button" data-enter disabled><span data-enter-label>Loading the table</span></button>
-      <a class="btn" href="#main" data-view-link="classic">Classic view</a>
+  return `<section class="intro" id="intro" aria-label="Introduction" data-intro>
+  <div class="intro-copy">
+    <div class="intro-top">
+      <p class="intro-kicker">${esc(person.role)}</p>
+      <h1 class="intro-name" id="intro-name">${esc(person.name)}</h1>
+      <p class="intro-lede">${esc(pitch.line)}</p>
     </div>
-    <progress class="intro-progress" max="100" value="0" aria-label="Loading the tabletop" data-progress></progress>
+    <div class="intro-foot">
+      <div class="intro-actions">
+        <button class="btn btn-primary intro-enter" type="button" data-enter disabled><span data-enter-label>Loading</span></button>
+        <progress class="intro-progress" max="100" value="0" aria-label="Loading the tabletop" data-progress></progress>
+      </div>
+      <ul class="intro-proof" aria-label="Recorded results">
+${pitch.proof.map((p) => `        <li><strong>${esc(p.figure)}</strong><span>${esc(p.short)}</span></li>`).join('\n')}
+      </ul>
+      <p class="intro-now">${esc(pitch.now)} <span class="intro-open">${esc(person.openTo)}</span></p>
+    </div>
   </div>
 </section>`;
 }
@@ -150,9 +165,13 @@ function classicHero(): string {
     )
     .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
+    <figure class="c-plate">
+      <img src="./plate.webp" srcset="./plate-800.webp 800w, ./plate.webp 1600w" sizes="(min-width: 64rem) 60rem, 100vw" width="1600" height="747" alt="${esc(plate.alt)}" decoding="async">
+      <figcaption>${esc(plate.caption)} <button class="c-plate-open" type="button" data-view-link="world" hidden>${esc(plate.open)}</button></figcaption>
+    </figure>
     <h2 class="c-name" id="c-name">${esc(person.name)}</h2>
     <p class="c-role"><strong>${esc(person.role)}.</strong> ${esc(person.focus)} ${esc(person.languages)}</p>
-    <p class="c-thesis">${esc(person.thesis.join(' '))}</p>
+    <p class="c-thesis">${esc(person.summary)}</p>
     <p class="c-lede">${esc(person.lede)}</p>
     <ul class="c-actions">
       <li><a class="btn btn-primary" href="${mailto}">${esc(contact.emailCta)}</a></li>
@@ -226,6 +245,30 @@ function labGroup(g: LabGroup): string {
   </section>`;
 }
 
+function conceptsSection(): string {
+  const parts = [...new Set(concepts.map((c) => c.part))];
+  const groups = parts
+    .map(
+      (part) => `    <div class="c-concepts-part">
+      <h3 class="c-concepts-name">${esc(part)}</h3>
+      <dl class="c-concepts-list">
+${concepts
+  .filter((c) => c.part === part)
+  .map((c) => `        <div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`)
+  .join('\n')}
+      </dl>
+    </div>`,
+    )
+    .join('\n');
+  return `<section class="c-section" id="concepts" aria-labelledby="concepts-title">
+  <h2 class="c-title" id="concepts-title">${esc(conceptsIntro.title)}</h2>
+  <p class="c-intro">${esc(conceptsIntro.text)}</p>
+  <div class="c-concepts">
+${groups}
+  </div>
+</section>`;
+}
+
 function labsSection(): string {
   return `<section class="c-section" id="labs" aria-labelledby="labs-title">
   <h2 class="c-title" id="labs-title">${esc(labsIntro.title)}</h2>
@@ -246,7 +289,7 @@ function askSection(): string {
   </form>
   <ul class="ask-examples" aria-label="Example questions">${examples}</ul>
   <div class="ask-results" data-ask-results aria-live="polite"></div>
-  <noscript><p class="muted">This search runs in your browser, so it needs JavaScript.</p></noscript>
+  <noscript><p class="muted">The search runs in the browser and needs JavaScript.</p></noscript>
 </section>`;
 }
 
@@ -256,7 +299,7 @@ function pathSection(): string {
     .map((s) => `<li><span class="years">${esc(s.years)}</span> <span class="org">${esc(s.org)}</span>${s.what ? ` <span class="what">${esc(s.what)}</span>` : ''}</li>`)
     .join('');
   return `<section class="c-section" id="path" aria-labelledby="path-title">
-  <h2 class="c-title" id="path-title">The path so far</h2>
+  <h2 class="c-title" id="path-title">Experience</h2>
   <ol class="c-path">${steps}<li><span class="years">Now</span> <span class="org">${esc(turtledove.name)}</span> <span class="what">${esc(person.building)}</span></li></ol>
 </section>`;
 }
@@ -283,8 +326,9 @@ function contactSection(): string {
 function classic(): string {
   return `<main class="classic" id="main" tabindex="-1">
   ${classicHero()}
-  <nav class="c-nav" aria-label="Sections"><ul><li><a href="#work">Work</a></li><li><a href="#labs">Labs</a></li><li><a href="#ask">Ask</a></li><li><a href="#path">Path</a></li><li><a href="#contact">Contact</a></li></ul></nav>
+  <nav class="c-nav" aria-label="Sections"><ul><li><a href="#work">Work</a></li><li><a href="#concepts">Concepts</a></li><li><a href="#labs">Labs</a></li><li><a href="#ask">Search</a></li><li><a href="#path">Experience</a></li><li><a href="#contact">Contact</a></li></ul></nav>
   ${work()}
+  ${conceptsSection()}
   ${labsSection()}
   ${askSection()}
   ${pathSection()}
@@ -294,7 +338,7 @@ function classic(): string {
 }
 
 export function renderBody(): string {
-  return `<a class="skip" href="#main" data-view-link="classic">Skip to the classic view</a>
+  return `<a class="skip" href="#main" data-view-link="classic">Skip to the one-page view</a>
 ${bar()}
 ${world()}
 ${intro()}

@@ -3,7 +3,7 @@
  * of the run, where the request becomes a response. This row runs right to left.
  */
 import { Color, CylinderGeometry, Group, InstancedMesh, Matrix4, MeshStandardMaterial, Vector3 } from 'three';
-import { PAL, back, boxGeo, clamp, floorText, inOut, lerp, part, pingpong, ss, wallText } from '../kit';
+import { PAL, back, boxGeo, clamp, inOut, lerp, part, pingpong, ss, wallText } from '../kit';
 import { ROW_Z, S } from '../track';
 import type { Ctx, Station } from '../types';
 
@@ -15,8 +15,8 @@ export function evaluation(ctx: Ctx): Station[] {
   const inst = new MeshStandardMaterial({ color: '#ffffff', roughness: 0.7, envMapIntensity: 0.1 });
   const M = new Matrix4();
   const ink = new Color(PAL.ink);
-  const accent = new Color(PAL.accent);
-  const grey = new Color('#a8a49b');
+  const accent = mats.accent.color.clone();
+  const grey = new Color('#aab0bc');
   const arch = (x: number, h: number) => {
     batch.box('balsa', 0.3, h, 0.3, x, Z - 1.2);
     batch.box('balsa', 0.3, h, 0.3, x, Z + 1.2);
@@ -24,6 +24,7 @@ export function evaluation(ctx: Ctx): Station[] {
   };
 
   // ---- agent-regression: 128 planted faults, a gate that opens only at 128 of 128 -------
+  ctx.begin('regression');
   const COLS = 16;
   const ROWS = 8;
   const cx = (c: number) => 20.2 - c * 0.6;
@@ -31,7 +32,6 @@ export function evaluation(ctx: Ctx): Station[] {
   batch.box('card', 10.4, 0.1, 5.6, 15.7, Z - 4.7);
   for (const dz of [-2.87, 2.87]) batch.box('balsa', 10.7, 0.2, 0.14, 15.7, Z - 4.7 + dz);
   for (const dx of [-5.27, 5.27]) batch.box('balsa', 0.14, 0.2, 5.88, 15.7 + dx, Z - 4.7);
-  dyn.add(floorText('128 PLANTED FAULTS, 8 TYPES', 15.7, Z - 1.75, { h: 0.28, weight: 700, track: 0.12, opacity: 0.6 }));
   const pins = new InstancedMesh(new CylinderGeometry(0.15, 0.15, 0.3, 14), inst, COLS * ROWS);
   pins.castShadow = pins.receiveShadow = true;
   dyn.add(pins);
@@ -42,10 +42,9 @@ export function evaluation(ctx: Ctx): Station[] {
   arch(gateX, 2.1);
   const boom = part(boxGeo(0.16, 0.2, 2.0), mats.ink, gateX, 0.75, Z);
   dyn.add(boom);
-  dyn.add(floorText('RELEASE GATE', gateX, Z + 1.75, { h: 0.3, weight: 700, track: 0.14, opacity: 0.6 }));
   const tagBar = new Vector3();
-  const count = ctx.tag('eval-plant', 'Caught: 0 of 128', tagBar, 'up');
-  ctx.tag('eval-gate', '128 of 128 caught', new Vector3(gateX, 2.9, Z), 'up');
+  const count = ctx.tag('eval-plant', 'Caught: 128 of 128', tagBar, 'up');
+  ctx.tag('eval-gate', '128 of 128 caught', new Vector3(gateX, 2.36, Z - 1.5), 'up', new Vector3(gateX, 0.4, Z - 7.7));
   let lastDone = -1;
   const regression: Station = {
     s0: S(4, 24) - 8,
@@ -71,11 +70,12 @@ export function evaluation(ctx: Ctx): Station[] {
         count.set(`Caught: ${done * ROWS} of 128`);
       }
       boom.position.y = lerp(0.75, 1.95, back(w(s, 10.9, 10.3)));
-      tagBar.set(bx, 1.4, Z - 3.2);
+      tagBar.set(bx, 1.1, Z - 7.4);
     },
   };
 
   // ---- Count Lineages: 1,151 models, 332 of them one family ------------------------------
+  ctx.begin('lineages');
   const TOTAL = 1151;
   const FAMILY = 332;
   const GC = 36;
@@ -87,8 +87,6 @@ export function evaluation(ctx: Ctx): Station[] {
   batch.box('card', 7.1, 0.06, 6.3, 1.58, Z - 5.47);
   for (const dz of [-3.22, 3.22]) batch.box('balsa', 7.38, 0.16, 0.14, 1.58, Z - 5.47 + dz);
   for (const dx of [-3.62, 3.62]) batch.box('balsa', 0.14, 0.16, 6.58, 1.58 + dx, Z - 5.47);
-  dyn.add(floorText('1,151 LEADERBOARD MODELS', 1.58, Z - 1.75, { h: 0.28, weight: 700, track: 0.12, opacity: 0.6 }));
-  dyn.add(floorText('ONE FAMILY', dishX, dishZ + 2.75, { h: 0.28, weight: 700, track: 0.12, opacity: 0.6 }));
   const pegs = new InstancedMesh(new CylinderGeometry(0.07, 0.07, 0.24, 8), inst, TOTAL);
   pegs.castShadow = true;
   dyn.add(pegs);
@@ -109,8 +107,8 @@ export function evaluation(ctx: Ctx): Station[] {
     pegs.setColorAt(i, grey);
   }
   const col = new Color();
-  ctx.tag('lineage', '1,151 models, counted as independent', new Vector3(1.58, 0.4, Z - 8.6), 'up');
-  ctx.tag('lineage', 'One family, 332 (29%): it moves as one', new Vector3(dishX, 0, dishZ + 3.1), 'down');
+  ctx.tag('lineage', 'One family: 332 (29%)', new Vector3(dishX, 0.5, dishZ - 2.3), 'up', new Vector3(dishX, 0.4, Z - 8.6));
+  ctx.tag('lineage', '1,151 leaderboard models', new Vector3(1.58, 0.4, Z - 8.6), 'up');
   let lastMix = -1;
   const lineages: Station = {
     s0: S(4, 8),
@@ -147,6 +145,7 @@ export function evaluation(ctx: Ctx): Station[] {
   };
 
   // ---- Turtledove: an assistant asks through MCP, the partner approves, both see the plan --
+  ctx.begin('turtledove');
   const px = -15.7;
   const pz = Z - 4.6;
   const phone = new Group();
@@ -169,17 +168,15 @@ export function evaluation(ctx: Ctx): Station[] {
   const planB = part(boxGeo(2.1, 0.42, 0.05), mats.cardDim, 0, 2.02, 0.2);
   const planNew = part(boxGeo(2.1, 0.42, 0.07), mats.accent, 0, 1.44, 0.21);
   for (const m of [line, planA, planB, planNew]) m.castShadow = false;
-  phone.add(body, screen, line, planA, planB, planNew);
+  // the app's name is in its own title bar, which leaves the table in front of it clear
+  phone.add(body, screen, line, planA, planB, planNew, wallText('TURTLEDOVE', 0, 4.99, 0.19, { h: 0.2, weight: 700, track: 0.12 }));
   dyn.add(phone);
   batch.box('balsa', 3.6, 0.22, 2.0, px, pz + 0.1);
-  dyn.add(floorText('TURTLEDOVE', px, pz + 1.9, { h: 0.3, weight: 700, track: 0.14, opacity: 0.6 }));
 
   const svX = -11.1;
   const svZ = Z - 4.3;
   batch.box('card', 2.0, 1.3, 1.6, svX, svZ);
-  dyn.add(wallText('MCP SERVER', svX, 0.75, svZ + 0.81, { h: 0.2, weight: 700, track: 0.1 }));
   for (let i = 0; i < 32; i++) batch.cyl('ink', 0.07, 0.05, svX - 0.77 + (i % 8) * 0.22, svZ - 0.33 + Math.floor(i / 8) * 0.22, 1.3, 8);
-  dyn.add(floorText('32 TOOLS', svX, svZ + 1.3, { h: 0.26, weight: 700, track: 0.14, opacity: 0.6 }));
   // the request comes off the lane into the server, then along the wire to the phone
   const wireZ = svZ - 0.2;
   batch.box('balsa', svX - px - 2.2, 0.08, 0.14, (svX + px) / 2, wireZ);
@@ -187,17 +184,13 @@ export function evaluation(ctx: Ctx): Station[] {
   batch.cyl('balsa', 0.16, 1.0, holdX, wireZ + 0.75, 0, 16);
   const lever = part(boxGeo(0.14, 0.9, 0.14).translate(0, 0.45, 0), mats.ink, holdX, 0.95, wireZ + 0.75);
   dyn.add(lever);
-  dyn.add(floorText('APPROVE', holdX, wireZ + 1.5, { h: 0.24, weight: 700, track: 0.14, opacity: 0.6 }));
   const ask = part(boxGeo(0.5, 0.3, 0.36), mats.accent, svX, 0.3, wireZ);
   dyn.add(ask);
   // how MCP works: the assistant holds a client, the app runs a server, and they talk in
   // three steps: list the tools, call one, get the result back
   const hostX = -8.75;
   batch.box('card', 1.4, 1.6, 1.5, hostX, svZ);
-  dyn.add(wallText('AI ASSISTANT', hostX, 1.05, svZ + 0.76, { h: 0.15, weight: 700, track: 0.08 }));
-  dyn.add(wallText('MCP client', hostX, 0.6, svZ + 0.76, { h: 0.15, opacity: 0.7 }));
   batch.box('balsa', svX - hostX + 1.7, 0.08, 0.14, (svX + hostX) / 2, wireZ);
-  dyn.add(floorText('MODEL SIDE', hostX, svZ + 1.3, { h: 0.24, weight: 700, track: 0.14, opacity: 0.6 }));
   const hop = (mat: typeof mats.accent, w2: number) => {
     const c = part(boxGeo(w2, 0.26, 0.34), mat, hostX, 0.3, wireZ);
     c.scale.setScalar(1e-3);
@@ -208,18 +201,24 @@ export function evaluation(ctx: Ctx): Station[] {
   const listBack = hop(mats.card, 0.7);
   const callOut = hop(mats.accent, 0.5);
   const result = hop(mats.accent, 0.5);
-  const sweepBar = part(boxGeo(0.06, 0.05, 0.95), mats.glow, svX, 1.37, svZ);
-  const chosen = part(new CylinderGeometry(0.09, 0.09, 0.09, 10), mats.glow, svX - 0.77 + 3 * 0.22, 1.38, svZ - 0.33 + 0.22);
+  const sweepBar = part(boxGeo(0.06, 0.05, 0.95), mats.live, svX, 1.37, svZ);
+  const chosen = part(new CylinderGeometry(0.09, 0.09, 0.09, 10), mats.live, svX - 0.77 + 3 * 0.22, 1.38, svZ - 0.33 + 0.22);
   sweepBar.castShadow = chosen.castShadow = false;
   dyn.add(sweepBar, chosen);
   const hx = hostX - 0.75;
   const sx2 = svX + 1.05;
-  ctx.tag('mcp', '1. What tools do you have?', new Vector3(hostX, 2.2, svZ), 'up');
-  ctx.tag('mcp', '2. The server lists them: name, inputs', new Vector3(svX, 0, svZ + 1.9), 'down');
-  ctx.tag('mcp', '3. The assistant calls one', new Vector3(svX, 2.9, svZ - 0.6), 'up');
-  ctx.tag('product', 'Waits for a person to approve', new Vector3(holdX, 0, wireZ + 2.0), 'down');
-  ctx.tag('product', 'The plan, shared with both', new Vector3(px, 4.2, pz - 1.2), 'up');
-  ctx.tag('product', 'The result goes back to the model', new Vector3(svX, 2.4, svZ), 'up');
+  // the three steps read down the screen in order: the question and the list above the two
+  // boxes, the call under the wire between them
+  // (the phone leans back: this is the top edge of it. The notes of both stops stand on one
+  // line above it, so nothing moves between the two but the request.)
+  const top = new Vector3(px, 5.1, pz - 1.8);
+  ctx.tag('mcp', 'Lists 32 tools', new Vector3(svX, 1.3, svZ - 0.8), 'up', top);
+  ctx.tag('mcp', 'Calls one', new Vector3(hostX, 1.6, svZ - 0.75), 'up', top);
+  // the two ends of the protocol are named in front of them, each on its own side
+  ctx.tag('mcp', 'MCP server', new Vector3(svX + 0.6, 0, svZ + 1.45), 'end');
+  ctx.tag('mcp', 'Assistant', new Vector3(hostX - 0.2, 0, svZ + 1.45), 'start');
+  ctx.tag('product', 'The plan, shared with both', top, 'up');
+  ctx.tag('product', 'Waits for a person to approve', new Vector3(holdX, 0, wireZ + 0.9), 'down', new Vector3(holdX, 0, Z + 1.05));
   const turtledove: Station = {
     s0: S(4, -6),
     s1: S(4, -21),
@@ -257,23 +256,25 @@ export function evaluation(ctx: Ctx): Station[] {
   };
 
   // ---- the end: the response, and the path that led here ---------------------------------
+  ctx.begin('end');
   batch.cyl('accent', 0.66, 0.02, -30, Z, 0.022, 40);
   batch.cyl('cardDim', 0.5, 0.024, -30, Z, 0.022, 40);
-  dyn.add(floorText('RESPONSE', -30, Z + 1.75, { h: 0.3, weight: 700, track: 0.14, opacity: 0.6 }));
+  ctx.tag('end', 'Response', new Vector3(-30, 0, Z + 1.9), 'name');
   const steps: [string, string, number][] = [
-    ['2019', 'COGNIZANT', 0.8],
-    ['2021', 'NORTHEASTERN', 1.3],
-    ['2022', 'AFFINIA', 1.8],
-    ['2023', 'FIDELITY', 2.4],
+    ['2019', 'Cognizant', 0.8],
+    ['2021', 'Northeastern', 1.3],
+    ['2022', 'Affinia', 1.8],
+    ['2023', 'Fidelity', 2.4],
   ];
   steps.forEach(([year, org, h], i) => {
-    const x = -22.6 - i * 2.9;
+    const x = -22.4 - i * 3.25;
     const z = Z - 4.4;
     batch.box('card', 2.3, h, 2.3, x, z);
     if (i === 3) batch.box('accent', 2.3, 0.1, 2.3, x, z, h);
     dyn.add(wallText(year, x, h - 0.38, z + 1.16, { h: 0.34, weight: 700 }));
-    dyn.add(floorText(org, x, z + 1.75, { h: 0.24, weight: 700, track: 0.1, opacity: 0.7 }));
+    ctx.tag('end', org, new Vector3(x, 0, z + 2.15), 'name');
   });
 
+  ctx.begin('base');
   return [regression, lineages, turtledove];
 }
