@@ -27,6 +27,7 @@ import {
   type Failure,
   type LabGroup,
 } from '../content';
+import plandeskCases from './plandesk-replay.json';
 
 export const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -170,6 +171,7 @@ function classicHero(): string {
     <p class="c-lede">${esc(person.lede)}</p>
     <ul class="c-actions">
       <li><a class="btn btn-primary" href="#work">View selected work</a></li>
+      <li><a class="btn" href="#plandesk-demo">Explore PlanDesk</a></li>
       <li><a class="btn" href="${mailto}">${esc(contact.emailCta)}</a></li>
       <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
       <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
@@ -179,19 +181,36 @@ function classicHero(): string {
   </section>`;
 }
 
+function plandeskReplay(): string {
+  const cases = plandeskCases.map((item) => {
+    const responses = item.responses.map((response) => {
+      const citations = response.citations.map((citation) => `
+        <figure class="ex-quote">
+          <blockquote><p><mark>${esc(citation.quote)}</mark></p></blockquote>
+          <figcaption><a href="${esc(citation.href)}">${esc(citation.source)}</a></figcaption>
+        </figure>`).join('');
+      return `<div class="exchange">
+        <p><span class="who">${esc(response.system)}</span> <strong>${esc(response.outcome)}</strong></p>
+        <p>${esc(response.answer)}</p>${citations}
+      </div>`;
+    }).join('');
+    return `<details class="replay-case" name="plandesk-cases" id="plandesk-${esc(item.id)}">
+      <summary>${esc(item.name)}</summary>
+      <p class="ex-q">${esc(item.question)}</p>
+      <div class="replay-comparison">${responses}</div>
+    </details>`;
+  }).join('');
+  return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
+    <h4 id="plandesk-demo-title">PlanDesk evaluation replay</h4>
+    <p class="muted">Recorded answers from the same GPT-5.4-mini model, with and without retrieval. Each case shows its original scoring outcome and any verified IRS quotations.</p>
+    ${cases}
+    <p class="replay-sources"><a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+  </section>`;
+}
+
 function work(): string {
   const results = plandesk.results.map((r) => `<li><span class="figure">${esc(r.figure)}</span> ${esc(r.text)}</li>`).join('');
   const points = plandesk.points.map((s) => `<li>${esc(s)}</li>`).join('');
-  const exchanges = plandesk.examples
-    .map(
-      (e) => `<div class="exchange${e.quote ? '' : ' is-refusal'}">
-        <p class="ex-q"><span class="who">Question</span> ${esc(e.question)}</p>
-        <p class="ex-a"><span class="who">Answer</span> ${esc(e.answer)}</p>
-        ${e.quote ? `<blockquote class="ex-quote"><p><mark>${esc(e.quote)}</mark></p></blockquote>` : ''}
-        <p class="ex-meta"><span class="verdict">${esc(e.verdict)}</span> <span>${esc(e.source)}</span></p>
-      </div>`,
-    )
-    .join('');
   const findings = lineages.findings.map((f) => `<li>${esc(f)}</li>`).join('');
   const td = turtledove.points.map((p) => `<li>${esc(p)}</li>`).join('');
   return `<section class="c-section" id="work" aria-labelledby="work-title">
@@ -202,7 +221,7 @@ function work(): string {
     <ul class="c-results">${results}</ul>
     <p class="muted">${esc(plandesk.contrast)}</p>
     <ul class="c-points">${points}</ul>
-    <figure class="c-figure">${exchanges}<figcaption>${esc(plandesk.examplesNote)} <a href="${plandesk.examplesSource}">evals/results/full__gpt-5.4-mini.json</a></figcaption></figure>
+    ${plandeskReplay()}
   </article>
   <article class="c-work" aria-labelledby="lineages-title">
     <h3 id="lineages-title"><a href="${lineages.href}">${esc(lineages.name)}</a> <span class="kind">${esc(lineages.kind)}</span></h3>
@@ -210,6 +229,7 @@ function work(): string {
     <ul class="c-points">${findings}</ul>
     <p class="muted">${esc(lineages.panelCaption)}</p>
     <p class="muted">${esc(lineages.status)} <a href="${lineages.paper}">Read the paper (PDF)</a></p>
+    <p><a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a></p>
   </article>
   <article class="c-work" aria-labelledby="turtledove-title">
     <h3 id="turtledove-title"><a href="${turtledove.href}">${esc(turtledove.name)}</a> <span class="kind">${esc(turtledove.kind)}</span></h3>

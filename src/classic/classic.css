@@ -827,16 +827,50 @@ main.classic:focus {
   height: 1.5px;
   background: var(--ink-2);
 }
-.c-figure {
-  margin: 18px 0 0;
+.replay {
+  margin-top: 28px;
+  scroll-margin-top: 90px;
 }
-/* a recorded exchange is set as a quotation is: a rule down its side, no box */
+.replay h4 {
+  margin: 0 0 8px;
+  font: 400 1.75rem/1.1 var(--font-display);
+}
+.replay-case {
+  border-top: 1px solid var(--rule);
+}
+.replay-case:last-of-type {
+  border-bottom: 1px solid var(--rule);
+}
+.replay-case summary {
+  padding: 11px 0;
+  font-weight: 650;
+  cursor: pointer;
+}
+.replay-case summary::marker {
+  color: var(--accent);
+}
+.replay-case .ex-q {
+  margin: 4px 0 16px;
+  font-weight: 600;
+}
+.replay-comparison {
+  display: grid;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+@media (min-width: 700px) {
+  .replay-comparison {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+/* A rule marks each archived response. */
 .exchange {
-  padding: 2px 0 2px 20px;
+  min-width: 0;
+  padding-left: 16px;
   border-left: 2px solid var(--accent);
 }
 .exchange + .exchange {
-  margin-top: 22px;
+  border-left-color: var(--rule-strong);
 }
 .exchange p {
   margin: 0 0 8px;
@@ -844,35 +878,26 @@ main.classic:focus {
 }
 .who {
   display: block;
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   font-weight: 600;
   color: var(--ink-2);
 }
-.ex-q {
-  font-weight: 600;
-}
 .ex-quote {
-  margin: 4px 0 8px;
+  margin: 12px 0 0;
+}
+.ex-quote blockquote {
+  margin: 0;
 }
 mark {
   background: linear-gradient(transparent 0.6em, rgba(184, 52, 28, 0.14) 0.6em);
   color: inherit;
 }
-.ex-meta {
-  font-size: 0.8125rem;
-  color: var(--ink-2);
-}
-.verdict {
-  font-weight: 700;
-  color: var(--accent);
-}
-.is-refusal {
-  border-left-color: var(--balsa);
-}
-.c-figure figcaption {
-  margin-top: 10px;
+.ex-quote figcaption,
+.replay-sources {
   font-size: 0.875rem;
-  color: var(--ink-2);
+}
+.replay-sources {
+  margin-top: 12px;
 }
 .c-layer {
   padding: 22px 0;
