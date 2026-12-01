@@ -626,9 +626,9 @@ main.classic {
   margin: 0 auto;
   padding: calc(var(--bar-h) + clamp(16px, 3vw, 32px)) var(--m) 40px;
 }
-/* the picture at the head of the page: the tabletop, as a drawing */
+/* The tabletop drawing and a way to open the tour after selected work. */
 .c-plate {
-  margin: 0 0 clamp(24px, 5vw, 48px);
+  margin: clamp(24px, 5vw, 48px) 0 0;
 }
 /* The drawing ends in bare paper on every side, and its paper is the page's colour exactly
    (see --paper), so it has no frame and no edge: it is on the page. */
@@ -751,6 +751,7 @@ main.classic:focus {
 }
 .c-section {
   padding-top: clamp(56px, 8vw, 96px);
+  scroll-margin-top: 24px;
 }
 .c-title {
   font: 400 clamp(2.3rem, 5.2vw, 3.5rem)/1 var(--font-display);

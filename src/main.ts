@@ -2,7 +2,7 @@
  * Entry (small; everything 3D is imported on demand).
  *
  * 1. perf.boot(): capability and device tier, before anything 3D.
- * 2. Decide the view: the classic page (always complete in the HTML) or the tabletop.
+ * 2. Open the one-page portfolio unless the URL requests the tabletop.
  * 3. Wire the always-present view toggle, the intro's Enter button, and the classic search.
  *
  * Markers for tests: html.world (tabletop chosen), html.world-ready (revealed),
@@ -21,25 +21,9 @@ const bus = new Bus();
 const params = new URLSearchParams(location.search);
 
 type View = 'world' | 'classic';
-const KEY = 'pavanmogili:view';
-const stored = (() => {
-  try {
-    return localStorage.getItem(KEY) as View | null;
-  } catch {
-    return null;
-  }
-})();
-const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const saveData = (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData === true;
-// crawlers and audits read the classic page, which is the SEO surface
-const bot = /bot|crawl|spider|slurp|bingpreview|lighthouse|facebookexternalhit|embedly|quora link preview/i.test(navigator.userAgent);
 const asked = params.get('view');
-
-let view: View =
-  asked === 'classic' || asked === 'world'
-    ? asked
-    : stored ?? (bot || reduceMotion || saveData ? 'classic' : 'world');
-if (!perf.world) view = 'classic';
+const asksForWorld = asked === 'world' || (asked !== 'classic' && params.has('at'));
+let view: View = perf.world && asksForWorld ? 'world' : 'classic';
 // a link to a classic section (#work, #contact, ...) opens the classic view
 if (location.hash && location.hash.length > 1 && document.querySelector(`#main ${CSS.escape(location.hash)}`)) view = 'classic';
 
@@ -94,7 +78,7 @@ function startWorld(): Promise<WorldHandle> {
       .catch((err) => {
         // a stale tab after a deploy, a failed WASM compile, a lost context: stay classic
         console.warn('[site] the tabletop could not start; showing the classic view', err);
-        setView('classic', false);
+        setView('classic');
         if (toggle) toggle.hidden = true;
         throw err;
       });
@@ -102,18 +86,11 @@ function startWorld(): Promise<WorldHandle> {
   return world;
 }
 
-function setView(next: View, persist = true) {
+function setView(next: View) {
   view = next;
   html.classList.toggle('world', next === 'world');
   html.classList.toggle('classic', next === 'classic');
   toggle?.setAttribute('aria-pressed', String(next === 'classic'));
-  if (persist) {
-    try {
-      localStorage.setItem(KEY, next);
-    } catch {
-      /* private mode */
-    }
-  }
   if (main) {
     main.inert = next === 'world';
     if (next === 'world') main.setAttribute('aria-hidden', 'true');
@@ -130,7 +107,7 @@ function setView(next: View, persist = true) {
   if (live) live.textContent = next === 'classic' ? 'One-page view.' : 'Tabletop view.';
 }
 
-setView(view, false);
+setView(view);
 
 toggle?.addEventListener('click', () => {
   const next = view === 'world' ? 'classic' : 'world';

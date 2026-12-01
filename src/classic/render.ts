@@ -1,8 +1,7 @@
 /**
  * Build-time renderer for the static HTML: the <head> metadata, the page shell (bar, world
- * layer, intro card) and the classic view, all from src/content.ts. Runs inside the Vite
- * config, never in the browser. The classic view is the SEO surface and what visitors get
- * with JavaScript off, without WebGL 2, or when they choose it.
+ * layer, intro card) and the one-page portfolio, all from src/content.ts. Runs inside the
+ * Vite config, never in the browser. The one-page portfolio is the default homepage.
  */
 import {
   ask,
@@ -165,16 +164,13 @@ function classicHero(): string {
     )
     .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
-    <figure class="c-plate">
-      <img src="./plate.webp" srcset="./plate-800.webp 800w, ./plate.webp 1600w" sizes="(min-width: 64rem) 60rem, 100vw" width="1600" height="747" alt="${esc(plate.alt)}" decoding="async">
-      <figcaption>${esc(plate.caption)} <button class="c-plate-open" type="button" data-view-link="world" hidden>${esc(plate.open)}</button></figcaption>
-    </figure>
     <h2 class="c-name" id="c-name">${esc(person.name)}</h2>
     <p class="c-role"><strong>${esc(person.role)}.</strong> ${esc(person.focus)} ${esc(person.languages)}</p>
     <p class="c-thesis">${esc(person.summary)}</p>
     <p class="c-lede">${esc(person.lede)}</p>
     <ul class="c-actions">
-      <li><a class="btn btn-primary" href="${mailto}">${esc(contact.emailCta)}</a></li>
+      <li><a class="btn btn-primary" href="#work">View selected work</a></li>
+      <li><a class="btn" href="${mailto}">${esc(contact.emailCta)}</a></li>
       <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
       <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
     </ul>
@@ -328,6 +324,10 @@ function classic(): string {
   ${classicHero()}
   <nav class="c-nav" aria-label="Sections"><ul><li><a href="#work">Work</a></li><li><a href="#concepts">Concepts</a></li><li><a href="#labs">Labs</a></li><li><a href="#ask">Search</a></li><li><a href="#path">Experience</a></li><li><a href="#contact">Contact</a></li></ul></nav>
   ${work()}
+  <figure class="c-plate">
+    <img src="./plate.webp" srcset="./plate-800.webp 800w, ./plate.webp 1600w" sizes="(min-width: 64rem) 60rem, 100vw" width="1600" height="747" alt="${esc(plate.alt)}" loading="lazy" decoding="async">
+    <figcaption>${esc(plate.caption)} <button class="c-plate-open" type="button" data-view-link="world" hidden>${esc(plate.open)}</button></figcaption>
+  </figure>
   ${conceptsSection()}
   ${labsSection()}
   ${askSection()}

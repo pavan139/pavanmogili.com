@@ -51,11 +51,10 @@ and runs in the browser only: no server, no trackers, no third-party requests.
   is outlined in a ruled graphite line and shaded with a soft wash. One low lamp throws long
   soft shadows across the paper and leans towards the pointer. Nothing glows and no edge
   wobbles.
-- **The one-page view** is static HTML with the same content, including the search and the
-  list of concepts, under a picture of the table. It is the default for crawlers, with
-  JavaScript off, without WebGL 2, and when the visitor asks for reduced motion. If the
-  tabletop is chosen under reduced motion, each stop is a still: no rolling, no camera moves
-  and no opening.
+- **The one-page view** is the default homepage. It starts with the role and selected work,
+  then offers the tabletop, concepts, labs, search, experience and contact as the visitor
+  scrolls. The tabletop also opens from the header. Under reduced motion each tabletop stop
+  is a still: no rolling, no camera moves and no opening.
 
 `ARCHITECTURE.md` explains how the code fits together.
 
@@ -108,7 +107,7 @@ tabletop.
 
 Outside `src/`: `scripts/` holds the corpus and post-build steps, `tests/` the gate, `public/`
 the files copied as they are (fonts, icons, `_headers`, and two pictures of the table: `og.png`
-for link previews and `plate.webp` for the head of the one-page view), and `sources/readmes/`
+for link previews and `plate.webp` for the one-page view), and `sources/readmes/`
 the READMEs the search reads. Both pictures are screenshots of the tabletop itself and need
 taking again when its look changes. The plate ends in bare paper on every side, in the page's
 own colour, so on the one-page view it has no frame either.
