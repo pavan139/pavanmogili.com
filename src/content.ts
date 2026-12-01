@@ -45,8 +45,8 @@ export const site = {
   ogImage: 'https://pavanmogili.com/og.png',
   ogImageAlt:
     'Pavan Reddy Mogili, Applied AI Engineer. A tabletop model of the systems he builds.',
-  updated: '2026-11-28',
-  updatedLabel: 'November 28, 2026',
+  updated: '2026-11-30',
+  updatedLabel: 'November 30, 2026',
   themeColor: '#f5efea',
 };
 
@@ -578,6 +578,7 @@ export const lineages = {
   href: 'https://github.com/pavan139/count-lineages',
   paper: 'https://github.com/pavan139/count-lineages/blob/main/rewrite/main.pdf',
   notebook: 'https://colab.research.google.com/github/pavan139/count-lineages/blob/main/notebooks/figure2-coverage.ipynb',
+  release: 'https://github.com/pavan139/count-lineages/releases/tag/modelkin-v0.1.0',
   tool: 'modelkin',
   summary:
     'Item-level analyses of LLM benchmarks treat every leaderboard model as an independent test-taker. Most share a base model with many others. This work measures what that does to uncertainty, and ships modelkin, a tool that accounts for model families.',

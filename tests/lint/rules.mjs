@@ -131,7 +131,7 @@ export const VOICE_EXEMPT = [
 
 /** Matches that are fine, with the reason. `context` must be a substring of the reported context. */
 export const ALLOW = [
-  // { rule: 'hype', context: '...', why: '...' },
+  { rule: 'game-copy', context: 'You won’t have to pay the 6% tax if any 2024 excess', why: 'Verbatim IRS quotation from a published PlanDesk evaluation.' },
 ];
 
 /**

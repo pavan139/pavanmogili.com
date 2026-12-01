@@ -40,8 +40,8 @@ function run(name, cmd, cmdArgs, opts = {}) {
 function htmlValidate() {
   if (only && only !== 'html') return;
   const t0 = Date.now();
-  console.log('\n=== html: html-validate dist/*.html');
-  const pages = readdirSync('dist').filter((f) => f.endsWith('.html')).map((f) => `dist/${f}`);
+  console.log('\n=== html: html-validate built pages');
+  const pages = readdirSync('dist', { recursive: true }).filter((f) => f.endsWith('.html')).map((f) => `dist/${f}`);
   const r = spawnSync('npx', ['html-validate', '--formatter', 'json', ...pages], { encoding: 'utf8' });
   const known = JSON.parse(readFileSync('tests/known-issues.json', 'utf8'))['html-validate'] ?? [];
   let report = [];

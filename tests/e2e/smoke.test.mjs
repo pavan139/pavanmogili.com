@@ -136,6 +136,29 @@ describe('classic view', () => {
     assert.deepEqual(await classicComplete(p.page), { main: true, name: true, email: true, linkedin: true, github: true, sections: true });
     await clean(p);
   });
+
+  it('loads the recorded PlanDesk comparison only when opened', async () => {
+    const p = await openPage(h, { viewport: PHONE, mobile: true });
+    const { page } = p;
+    const explorerRequests = [];
+    page.on('request', (request) => {
+      const path = new URL(request.url()).pathname;
+      if (path.startsWith('/plandesk/')) explorerRequests.push(path);
+    });
+    await page.goto(h.base, { waitUntil: 'load' });
+    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
+    assert.deepEqual(explorerRequests, []);
+
+    await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
+    const questions = page.getByLabel('Evaluation question');
+    await questions.waitFor({ state: 'visible' });
+    assert.equal(await questions.locator('option').count(), 42);
+    assert.equal(await page.getByLabel('First run').locator('option').count(), 4);
+    await questions.selectOption('abstain-hsa');
+    assert.deepEqual(await page.locator('.outcome').allTextContents(), ['Correctly refused', 'Answered outside the corpus']);
+    assert.equal(explorerRequests.filter((path) => path.endsWith('/recorded-evals.json')).length, 1);
+    await clean(p);
+  });
 });
 
 describe('tabletop view', () => {
@@ -145,7 +168,7 @@ describe('tabletop view', () => {
     await page.goto(`${h.base}?view=world&test`, { waitUntil: 'load' });
     await waitForWorld(page);
     // the name is type on the page, there from the first paint: nothing stands in for it
-    assert.equal(await page.textContent('h1.intro-name'), 'Pavan Reddy Mogili');
+    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
     const headline = await page.evaluate(() => {
       const el = document.querySelector('.intro-name');
       const s = getComputedStyle(el);
