@@ -56,7 +56,7 @@ export const person = {
   jobTitle: 'Senior Data Scientist',
   employer: 'Fidelity Investments',
   focus: 'Retrieval-augmented generation (RAG), LLM evaluation, and AI agents.',
-  languages: 'Python, Go, and Swift.',
+  language: 'Python',
   /** The head of the one-page view: one short statement, and what it covers. */
   summary: 'I build and test applications that use language models.',
   lede:
@@ -79,8 +79,6 @@ export const person = {
     'LLM inference',
     'Machine learning',
     'Python',
-    'Go',
-    'Swift',
   ],
 };
 
@@ -468,7 +466,7 @@ export const failures: Failure[] = [
     payload: '128 requests from 16 clients, all at once.',
     layer: 'serving',
     caught: 'The gateway accounts for deadlines and gives clients a fair turn as it groups the 128 requests into 16 backend calls.',
-    receipt: 'servegate (Go): batching reduced backend calls from 128 to 16 in this test. The result measures call counts.',
+    receipt: 'servegate: batching reduced backend calls from 128 to 16 in this test. The result measures call counts.',
     repo: 'https://github.com/pavan139/servegate',
     repoLabel: 'servegate',
     breach: 'Without batching, each of the 128 requests makes a separate backend call.',
@@ -480,7 +478,7 @@ export const failures: Failure[] = [
     payload: 'A minority leader accepts a write, then the network heals.',
     layer: 'serving',
     caught: 'A write that only reaches a minority of nodes never becomes a committed entry.',
-    receipt: 'quorum-lab (Go): tests Raft during network splits and restarts and checks the committed entries for consistency.',
+    receipt: 'quorum-lab: tests Raft during network splits and restarts and checks the committed entries for consistency.',
     repo: 'https://github.com/pavan139/quorum-lab',
     repoLabel: 'quorum-lab',
     breach: 'The application could report a write as committed even though most nodes never received it.',
@@ -598,7 +596,7 @@ export const turtledove = {
   hrefLabel: 'Visit Turtledove',
   summary: 'I’m building an iOS app for couples to make plans, track habits, organize trips, and keep a shared journal.',
   points: [
-    'The SwiftUI app supports widgets, Siri, App Intents, and on-device Apple Intelligence.',
+    'The iOS app supports widgets, Siri, App Intents, and on-device Apple Intelligence.',
     'Supabase Postgres uses row-level security to control access to shared data.',
     'A Model Context Protocol (MCP) server provides 32 tools. It uses OAuth and lets an AI assistant act for a partner with that partner’s approval.',
   ],
@@ -614,7 +612,6 @@ export interface Lab {
   what: string;
   /** A verified result, with its caveat. Empty when there is no number worth quoting. */
   result?: string;
-  lang?: 'Go';
 }
 
 export interface LabGroup {
@@ -683,13 +680,11 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'servegate',
-        lang: 'Go',
         what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
         result: 'Batching reduced backend calls from 128 to 16 in a call-count test.',
       },
       {
         repo: 'quorum-lab',
-        lang: 'Go',
         what: 'Tests Raft during network splits and restarts and checks the committed entries for consistency.',
       },
       {
@@ -876,7 +871,7 @@ export const exhibits: Exhibit[] = [
     id: 'quorum-lab',
     name: 'quorum-lab',
     plaque: 'Raft under partitions and restarts',
-    line: 'This Go implementation tests Raft during network splits and restarts and checks which entries commit.',
+    line: 'This project tests Raft during network splits and restarts and checks which entries commit.',
     model: 'Five towers and one leader. When the leader goes down, the others elect a new one; the old leader rejoins as a follower when it comes back.',
     figure: '24 of 24',
     figureText: 'seeded network-split scenarios completed the expected commands on three- and five-node clusters. No command copied only to a minority committed.',
@@ -900,7 +895,7 @@ export const exhibits: Exhibit[] = [
     id: 'servegate',
     name: 'servegate',
     plaque: 'Microbatching in front of a model server',
-    line: 'This Go gateway batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
+    line: 'The gateway batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
     model: 'A hopper of 128 requests drains through 16 client chutes into cups of eight, and the press stamps once per cup. With cups of one, it stamps 128 times.',
     figure: '128 to 16',
     figureText: 'backend calls for 128 requests from 16 clients. Batches of one took 128 calls. Batches of eight took 16.',
@@ -951,7 +946,7 @@ export const exhibits: Exhibit[] = [
     id: 'turtledove',
     name: 'Turtledove',
     plaque: 'An iOS planner for couples',
-    line: 'A SwiftUI app for couples to make plans, track habits, organize trips, and keep a shared journal.',
+    line: 'An iOS app for couples to make plans, track habits, organize trips, and keep a shared journal.',
     model: 'Two houses and one shared line.',
     figure: '32',
     figureText: 'tools on an MCP server that uses OAuth. An assistant can act for a partner with that partner’s approval.',

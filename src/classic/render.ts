@@ -172,23 +172,28 @@ function classicHero(): string {
     )
     .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
-    <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
-    <p class="c-role"><strong>${esc(person.role)}</strong><span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}</span></p>
-    <p class="c-thesis">${esc(person.summary)}</p>
-    <p class="c-lede">${esc(person.lede)}</p>
-    <div class="c-hero-links">
-      <ul class="c-actions" aria-label="Featured work">
-        <li><a class="btn btn-primary" href="#work">Selected work</a></li>
-        <li><a class="btn" href="#plandesk-demo">PlanDesk example</a></li>
-      </ul>
-      <ul class="c-profile-links" aria-label="Contact and profiles">
-        <li>${emailLink(contact.emailCta)}</li>
-        <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
-        <li><a href="${person.links.github}" rel="me">GitHub</a></li>
-      </ul>
+    <div>
+      <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
+      <p class="c-role"><strong>${esc(person.role)}</strong><span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}</span></p>
+      <p class="c-thesis">${esc(person.summary)}</p>
+      <p class="c-lede">${esc(person.lede)}</p>
+      <div class="c-hero-links">
+        <ul class="c-actions" aria-label="Featured work">
+          <li><a class="btn btn-primary" href="#work">Selected work</a></li>
+          <li><a class="btn" href="#plandesk-demo">PlanDesk example</a></li>
+        </ul>
+        <ul class="c-profile-links" aria-label="Contact and profiles">
+          <li>${emailLink(contact.emailCta)}</li>
+          <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
+          <li><a href="${person.links.github}" rel="me">GitHub</a></li>
+        </ul>
+      </div>
+      <p class="c-open">${esc(person.openTo)}</p>
     </div>
-    <p class="c-open">${esc(person.openTo)}</p>
-    <ul class="c-proof" aria-label="Project results">${receipts}</ul>
+    <aside class="c-hero-evidence" aria-labelledby="hero-results-title">
+      <h2 id="hero-results-title">Project results</h2>
+      <ul class="c-proof">${receipts}</ul>
+    </aside>
   </section>`;
 }
 
@@ -261,7 +266,7 @@ function labGroup(g: LabGroup): string {
   const catches = failures.filter((f) => f.layer === g.layer);
   const labs = g.labs
     .map(
-      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a>${l.lang ? ` <span class="muted">(${l.lang})</span>` : ''}. ${esc(l.what)}${
+      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a>. ${esc(l.what)}${
         l.result ? ` <span class="result">${esc(l.result)}</span>` : ''
       }</li>`,
     )
@@ -328,7 +333,7 @@ function pathSection(): string {
     .join('');
   return `<section class="c-section" id="path" aria-labelledby="path-title">
   <h2 class="c-title" id="path-title">Experience</h2>
-  <p class="c-intro">${esc(person.focus)} ${esc(person.languages)}</p>
+  <p class="c-intro">${esc(person.focus)} I use ${esc(person.language)} for AI work.</p>
   <ol class="c-path">${steps}<li><span class="years">Now</span> <span class="org">${esc(turtledove.name)}</span> <span class="what">${esc(person.building)}</span></li></ol>
 </section>`;
 }

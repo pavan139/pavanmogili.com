@@ -753,11 +753,17 @@ main.classic:focus {
   font-size: 0.9375rem;
   color: var(--ink-2);
 }
+.c-hero-evidence {
+  margin-top: 26px;
+  max-width: 44rem;
+}
+.c-hero-evidence h2 {
+  margin: 0 0 9px;
+  font: 650 0.9375rem/1.3 var(--font-ui);
+}
 .c-proof {
   display: grid;
   gap: 12px;
-  margin-top: 28px;
-  max-width: 44rem;
 }
 .c-proof li {
   display: grid;
@@ -767,6 +773,24 @@ main.classic:focus {
   border-top: 1px solid var(--rule);
   font-size: 0.9375rem;
   color: var(--ink-2);
+}
+@media (min-width: 960px) {
+  .c-hero {
+    display: grid;
+    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
+    column-gap: clamp(36px, 4vw, 60px);
+    align-items: center;
+  }
+  .c-hero .c-name {
+    font-size: clamp(4.35rem, 6.3vw, 5.65rem);
+  }
+  .c-hero-evidence {
+    margin-top: 0;
+  }
+  .c-proof li {
+    grid-template-columns: 5.1rem minmax(0, 1fr);
+    gap: 12px;
+  }
 }
 .figure {
   font: 400 1.75rem/1.1 var(--font-display);
