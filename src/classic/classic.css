@@ -728,10 +728,26 @@ main.classic:focus {
 .c-profile-links a {
   display: inline-flex;
   align-items: center;
+  min-width: 44px;
   min-height: 44px;
   color: var(--ink-2);
   font-size: 0.9375rem;
   font-weight: 600;
+}
+@media (max-width: 520px) {
+  .c-hero-links .c-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    width: min(100%, 22rem);
+    gap: 8px;
+  }
+  .c-hero-links .btn {
+    display: flex;
+    padding-inline: 8px;
+    line-height: 1.15;
+    text-align: center;
+    white-space: normal;
+  }
 }
 .c-open {
   font-size: 0.9375rem;
@@ -751,15 +767,6 @@ main.classic:focus {
   border-top: 1px solid var(--rule);
   font-size: 0.9375rem;
   color: var(--ink-2);
-}
-@media (max-width: 520px) {
-  .c-proof li {
-    grid-template-columns: 4.75rem minmax(0, 1fr);
-    gap: 10px;
-  }
-  .c-proof .figure {
-    font-size: 1.5rem;
-  }
 }
 .figure {
   font: 400 1.75rem/1.1 var(--font-display);
@@ -1090,7 +1097,11 @@ mark {
     grid-template-columns: 1fr;
   }
   .c-proof li {
-    grid-template-columns: 5.4rem 1fr;
+    grid-template-columns: 4.75rem minmax(0, 1fr);
+    gap: 10px;
+  }
+  .c-proof .figure {
+    font-size: 1.5rem;
   }
   .c-path li {
     grid-template-columns: 1fr;

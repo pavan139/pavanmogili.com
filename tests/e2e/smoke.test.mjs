@@ -116,6 +116,19 @@ describe('classic view', () => {
     await clean(p);
   });
 
+  it('keeps the two work actions together on a 320px-wide screen', async () => {
+    const p = await openPage(h, { viewport: { width: 320, height: 720 }, mobile: true, js: false });
+    const { page } = p;
+    await page.goto(h.base, { waitUntil: 'load' });
+    const top = await page.locator('.c-hero .c-actions a').evaluateAll((links) => (
+      links.map((link) => link.getBoundingClientRect().top)
+    ));
+    assert.equal(top.length, 2);
+    assert.equal(top[0], top[1]);
+    assert.ok(await noOverflow(page), 'horizontal overflow');
+    await clean(p);
+  });
+
   it('is the fallback without WebGL 2', async () => {
     const p = await openPage(h, {
       viewport: DESKTOP,
