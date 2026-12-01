@@ -90,7 +90,6 @@ function setView(next: View) {
   view = next;
   html.classList.toggle('world', next === 'world');
   html.classList.toggle('classic', next === 'classic');
-  toggle?.setAttribute('aria-pressed', String(next === 'classic'));
   if (main) {
     main.inert = next === 'world';
     if (next === 'world') main.setAttribute('aria-hidden', 'true');

@@ -35,6 +35,12 @@ export const esc = (s: string): string =>
 const gh = (repo: string) => `https://github.com/pavan139/${repo}`;
 const mailto = `mailto:${person.email}`;
 
+function emailLink(label: string, className?: string): string {
+  const classAttr = className ? ` class="${esc(className)}"` : '';
+  // Keep the public contact links usable when Cloudflare's email decoder cannot run.
+  return `<!--email_off--><a${classAttr} href="${esc(mailto)}">${esc(label)}</a><!--/email_off-->`;
+}
+
 // ---------------------------------------------------------------------------------------
 // <head> metadata (the head itself is owned by PERF; this is only the content part)
 // ---------------------------------------------------------------------------------------
@@ -71,7 +77,7 @@ export function renderMeta(): string {
         description: `${person.role} who builds the reliability layer around large language models: retrieval, evaluation, guardrails and agent runtimes.`,
         url: site.url,
         image: `${site.url}${person.photo}`,
-        email: `mailto:${person.email}`,
+        email: mailto,
         alumniOf: { '@type': 'CollegeOrUniversity', name: 'Northeastern University', url: 'https://www.northeastern.edu/' },
         knowsAbout: person.knowsAbout,
         sameAs: [person.links.github, person.links.linkedin],
@@ -114,10 +120,10 @@ function bar(): string {
   return `<header class="bar">
   <a class="bar-name" href="#main" data-view-link="classic">${esc(person.name)}</a>
   <nav class="bar-tools" aria-label="Contact and views">
-    <a class="bar-link when-world" href="mailto:${person.email}">Email</a>
+    ${emailLink('Email', 'bar-link when-world')}
     <a class="bar-link bar-wide when-world" href="${person.links.github}" rel="me noopener" target="_blank">GitHub</a>
     <a class="bar-link bar-wide when-world" href="${person.links.linkedin}" rel="me noopener" target="_blank">LinkedIn</a>
-    <button class="bar-button" type="button" data-view-toggle hidden aria-pressed="false">
+    <button class="bar-button" type="button" data-view-toggle hidden>
       <span class="when-world">${esc(pitch.pageView)}</span><span class="when-classic">Tabletop view</span>
     </button>
   </nav>
@@ -173,7 +179,7 @@ function classicHero(): string {
     <ul class="c-actions">
       <li><a class="btn btn-primary" href="#work">View selected work</a></li>
       <li><a class="btn" href="#plandesk-demo">Explore PlanDesk</a></li>
-      <li><a class="btn" href="${mailto}">${esc(contact.emailCta)}</a></li>
+      <li>${emailLink(contact.emailCta, 'btn')}</li>
       <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
       <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
     </ul>
@@ -330,9 +336,9 @@ function contactSection(): string {
   <div>
     <h2 class="c-title" id="contact-title">${esc(contact.title)}</h2>
     <p>${esc(contact.text)} ${esc(person.openTo)}</p>
-    <p class="c-email"><a href="${mailto}">${esc(person.email)}</a></p>
+    <p class="c-email">${emailLink(person.email)}</p>
     <ul class="c-actions">
-      <li><a class="btn btn-primary" href="${mailto}">${esc(contact.emailCta)}</a></li>
+      <li>${emailLink(contact.emailCta, 'btn btn-primary')}</li>
       <li><a class="btn" href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a></li>
       <li><a class="btn" href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></li>
     </ul>

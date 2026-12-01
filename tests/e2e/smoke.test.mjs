@@ -79,7 +79,9 @@ describe('classic view', () => {
       const { page } = p;
       await page.goto(h.base, { waitUntil: 'load' });
       assert.ok(await page.locator('html.classic #main').isVisible(), 'the portfolio is the landing view');
-      assert.ok(await page.getByRole('button', { name: 'Tabletop view', exact: true }).isVisible(), 'the tabletop is available');
+      const tabletop = page.getByRole('button', { name: 'Tabletop view', exact: true });
+      assert.ok(await tabletop.isVisible(), 'the tabletop is available');
+      assert.equal(await tabletop.getAttribute('aria-pressed'), null, 'the button names its destination');
       assert.equal(await page.locator('[data-world] canvas').count(), 0, 'the world should not load on the homepage');
       assert.ok(await page.locator('#main .c-name').evaluate((name) => name.getBoundingClientRect().bottom < innerHeight));
       await page.emulateMedia({ reducedMotion: 'reduce' });
@@ -196,11 +198,13 @@ describe('tabletop view', () => {
     }));
     assert.ok(sizes.body >= 16 && sizes.note >= 14, `text too small (paragraph ${sizes.body}px, notes ${sizes.note}px)`);
 
-    await page.click('[data-view-toggle]');
+    const onePage = page.getByRole('button', { name: 'One page', exact: true });
+    assert.equal(await onePage.getAttribute('aria-pressed'), null, 'the return button names its destination');
+    await onePage.press('Enter');
     await page.waitForTimeout(300);
     assert.ok(await page.evaluate(() => document.documentElement.classList.contains('classic')), 'the toggle shows the classic view');
     await page.screenshot({ path: `${SCREENS}/classic-js-1440x900.png` });
-    await page.click('[data-view-toggle]');
+    await page.getByRole('button', { name: 'Tabletop view', exact: true }).press('Space');
     await page.waitForTimeout(300);
     assert.ok(await reaches(page, 2, () => page.keyboard.press('ArrowRight')), 'the tabletop runs again after coming back');
     await clean(p);
