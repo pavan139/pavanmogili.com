@@ -150,7 +150,7 @@ describe('classic view', () => {
     assert.deepEqual(explorerRequests, []);
 
     await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
-    const questions = page.getByLabel('Evaluation question');
+    const questions = page.getByRole('combobox', { name: 'Evaluation question' });
     await questions.waitFor({ state: 'visible' });
     assert.equal(await questions.locator('option').count(), 42);
     assert.equal(await page.getByLabel('First run').locator('option').count(), 4);
