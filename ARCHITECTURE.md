@@ -5,12 +5,11 @@ tabletop that loads on demand. No server, no trackers, no third-party requests.
 
 ## The two views
 
-- **Classic** (`src/classic/`): complete HTML for crawlers, no-JS visitors, reduced motion,
-  and devices without WebGL 2. `render.ts` runs inside the Vite build and writes the page,
-  its metadata and JSON-LD. `search/` is a small in-browser search over the project READMEs.
-  It opens with a picture of the table (`public/plate.webp`, a screenshot of the whole-table
-  view that ends in bare paper on every side) and, where the tabletop can run, a button that
-  opens it.
+- **Classic** (`src/classic/`): the default, scrollable homepage. `render.ts` runs inside the
+  Vite build and writes the page, its metadata and JSON-LD. `search/` is a small in-browser
+  search over the project READMEs. Selected work is followed by a picture of the table
+  (`public/plate.webp`) and, where the tabletop can run, a button that opens it. The header
+  also offers that view switch.
 - **Tabletop** (`src/run/`): the request run. `src/main.ts` picks the view, and imports
   `src/app.ts` (and with it three.js) only when the tabletop is chosen, and only after the
   browser has painted the page once: the first paint belongs to the words.

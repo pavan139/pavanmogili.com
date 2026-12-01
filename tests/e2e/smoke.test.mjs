@@ -60,6 +60,40 @@ describe('classic view', () => {
     ['phone', PHONE, true],
     ['desktop', DESKTOP, false],
   ]) {
+    it(`lands on the scrollable portfolio on a tabletop-capable device (${label})`, async () => {
+      const p = await openPage(h, {
+        viewport,
+        mobile,
+        init: [() => {
+          // Exercise the tabletop-capable path even on a headless machine without a GPU.
+          const getContext = HTMLCanvasElement.prototype.getContext;
+          HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
+            if (kind === 'webgl2' && !this.isConnected) {
+              return { getExtension: () => null, getParameter: () => 'Test hardware renderer' };
+            }
+            return getContext.call(this, kind, ...options);
+          };
+          localStorage.setItem('pavanmogili:view', 'world');
+        }],
+      });
+      const { page } = p;
+      await page.goto(h.base, { waitUntil: 'load' });
+      assert.ok(await page.locator('html.classic #main').isVisible(), 'the portfolio is the landing view');
+      assert.ok(await page.getByRole('button', { name: 'Tabletop view', exact: true }).isVisible(), 'the tabletop is available');
+      assert.equal(await page.locator('[data-world] canvas').count(), 0, 'the world should not load on the homepage');
+      assert.ok(await page.locator('#main .c-name').evaluate((name) => name.getBoundingClientRect().bottom < innerHeight));
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.getByRole('link', { name: 'View selected work' }).click();
+      await page.waitForFunction(() => location.hash === '#work' && scrollY > 0);
+      const titleClearsNav = await page.locator('#work-title').evaluate((title) => (
+        title.getBoundingClientRect().top >= document.querySelector('.c-nav').getBoundingClientRect().bottom
+      ));
+      assert.ok(titleClearsNav, 'the selected work heading clears the sticky navigation');
+      assert.ok(await page.locator('#work #plandesk-title').isVisible());
+      assert.ok(await noOverflow(page), 'horizontal overflow');
+      await clean(p);
+    });
+
     it(`is complete with JavaScript off (${label})`, async () => {
       const p = await openPage(h, { viewport, mobile, js: false });
       await p.page.goto(h.base, { waitUntil: 'load' });
