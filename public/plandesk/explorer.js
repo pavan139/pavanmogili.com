@@ -19,13 +19,13 @@ function renderResponse(run, response) {
     const source = document.createElement('a');
     source.href = citation.href;
     source.textContent = citation.source;
-    caption.append('Verified quote · ', source);
+    caption.append('Verified IRS quote from ', source);
     figure.append(quote, caption);
     article.querySelector('.citations').append(figure);
   }
 
-  const year = response.year === null ? 'None' : response.year;
-  article.querySelector('.metadata').textContent = `Year filter · ${year} / Recorded latency · ${response.latency.toFixed(2)} s`;
+  const year = response.year === null ? 'No year filter' : `IRS edition filter: ${response.year}`;
+  article.querySelector('.metadata').textContent = `${year}. Recorded response time: ${response.latency.toFixed(2)} s.`;
   return article;
 }
 
@@ -69,5 +69,5 @@ async function start() {
 }
 
 start().catch(() => {
-  status.textContent = 'The recorded runs could not load. The evaluation report still contains the benchmark results.';
+  status.textContent = 'The saved runs couldn’t load. The evaluation report above has the full results.';
 });

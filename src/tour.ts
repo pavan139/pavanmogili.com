@@ -14,96 +14,96 @@
 export const stops: Record<string, { title: string; text: string }> = {
   start: {
     title: 'One request, start to finish',
-    text: 'The marble is one request to the system around a language model. The search below runs in the browser, with no model and no server.',
+    text: 'Follow the marble through an LLM app. At this first stop, the search quotes project READMEs directly in the browser.',
   },
   'rag-ask': {
     title: 'Look it up before answering',
-    text: 'A search finds the relevant pages first, and the model answers from them instead of from memory. A question outside the indexed years (gray) is refused before retrieval.',
+    text: 'PlanDesk finds relevant IRS passages before the model answers. A question about 2030 stops here because that year falls outside the source material.',
   },
   'rag-find': {
-    title: 'Find the pages',
-    text: 'Each page is stored as a point, and pages with similar meaning sit close together. The search returns the points nearest the question. Only the top pages fit in the context window.',
+    title: 'Find relevant passages',
+    text: 'Embeddings put passages with similar meanings close together. The search finds passages near the question and sends the best matches to the model.',
   },
   'rag-cite': {
-    title: 'Cite a source or refuse',
-    text: 'Each quote in the answer is checked word for word against the passage it cites. When no quote verifies, the answer is replaced by a refusal.',
+    title: 'Check the quote',
+    text: 'PlanDesk checks each quote against the cited passage. If none matches, it declines to answer.',
   },
   'time-then': {
-    title: 'Facts change over time',
-    text: 'The correct answer can depend on the date of the question, so each fact is stored with the dates it applies to. Asked on February 15 who owned Atlas, the record gives Ben.',
+    title: 'What was known then',
+    text: 'The records track when a fact applies and when it was recorded. On February 15, the best available record said Ben owned Atlas.',
   },
   'time-now': {
     title: 'Same question, asked later',
-    text: 'In March a correction is recorded: the owner was Cora. It is stored beside the old record, so the answer as known on February 15 can still be retrieved.',
+    text: 'A March correction says Cora owned Atlas. Keeping both records lets the search recover what was known on February 15.',
   },
   'batch-wait': {
-    title: 'Requests arrive one at a time',
-    text: 'A model is shared by many users at once. A gateway in front of it holds each request briefly while others arrive. Here the request takes the eighth place in the queue.',
+    title: 'Queue requests for a batch',
+    text: 'A gateway briefly holds requests arriving at a shared model so it can send them together. This request is eighth in the queue.',
   },
   'batch-go': {
     title: 'Eight requests, one call',
-    text: 'The gateway sends all eight requests to the model as one batch: one model call in place of eight.',
+    text: 'The gateway sends the eight queued requests to the model in a single call.',
   },
   model: {
     title: 'The model',
-    text: 'A language model predicts the next word, repeatedly. On its own it has no access to private data and cannot take actions. The rest of the table is the system around it.',
+    text: 'A language model generates text one token at a time. The app supplies any documents or tool results the model needs.',
   },
   'spec-draft': {
     title: 'Draft the next tokens',
-    text: 'Text is produced in small pieces called tokens, and each one normally costs a pass of the large model. A small, fast model drafts the next four tokens in advance.',
+    text: 'A large model usually needs one pass per token. Here, a smaller model drafts the next four tokens for the large model to check.',
   },
   'spec-verify': {
-    title: 'Verify in order',
-    text: 'The large model checks all four drafted tokens in a single pass. It keeps those it accepts and replaces the first one it rejects. Here three are kept and the fourth is replaced.',
+    title: 'Check the draft',
+    text: 'The large model checks the draft in one pass. It accepts the first three tokens here and replaces the fourth.',
   },
   'spec-bonus': {
-    title: 'Same output, fewer passes',
-    text: 'When all four drafted tokens are kept, the large model adds one more. The output follows its distribution exactly; only the passes are fewer.',
+    title: 'Same distribution, fewer passes',
+    text: 'If all four tokens pass, the large model adds one more. The output follows the same probability distribution as ordinary decoding.',
   },
   'cap-issue': {
-    title: 'Issue a capability',
-    text: 'A model acts by requesting tools. Text it reads can hide instructions (prompt injection), so permission is decided outside the model: an issuer signs a capability for one resource and one use.',
+    title: 'Grant limited tool access',
+    text: 'Text the model reads can hide instructions. The app controls tool access by signing a token for one resource and one use.',
   },
   'cap-door': {
     title: 'One resource, one use',
-    text: 'The capability opens only the door it was issued for, one time, and is then spent. A copy presented at a different door (gray) is rejected.',
+    text: 'A tool accepts the token once for the resource it names. A copy presented at a different door is rejected.',
   },
   'agent-loop': {
-    title: 'An agent is a loop',
-    text: 'A chain runs a fixed sequence of steps. An agent lets the model choose each next step, in a loop, until the task is done. Frameworks such as LangChain provide the parts for either.',
+    title: 'Choosing the next step',
+    text: 'A chain follows a fixed sequence. An agent lets the model use each tool result to choose what to do next.',
   },
   'crash-commit': {
-    title: 'A tool call that moves money',
-    text: 'Some actions cannot be undone, such as moving money. The sender posts a credit and the receiver commits it. The sender then crashes before recording the acknowledgment.',
+    title: 'Credit posted, sender crashes',
+    text: 'The receiver records the credit in the ledger. The sender crashes before it can save the acknowledgment.',
   },
   'crash-retry': {
     title: 'Retry without a duplicate',
-    text: 'After restarting, the sender resends the message. The receiver recognizes it as already applied, so the ledger still holds one entry.',
+    text: 'The sender restarts and retries the same message. The receiver recognizes it and leaves the ledger with one entry.',
   },
   'eval-plant': {
-    title: 'Inject known faults',
-    text: 'Evals are tests of AI behavior. To test a release gate itself, 128 faults of eight types are injected into a deterministic fixture agent. The bar counts the faults the gate catches.',
+    title: 'Test the release checks',
+    text: 'Agent Regression introduces 128 faults across eight categories in a deterministic test agent. The bar shows how many the checks catch.',
   },
   'eval-gate': {
-    title: 'All injected faults caught',
-    text: 'A change reaches users only if it passes the release gate. Here the gate catches all 128 injected faults.',
+    title: 'Block a failing release',
+    text: 'The release check catches all 128 injected faults in this test agent. A candidate that fails the check stays out of production.',
   },
   lineage: {
-    title: 'Count lineages, not checkpoints',
-    text: 'Many leaderboard models share a base model. Of 1,151 archived models, 332 (29%) belong to one family, so counting each as independent overstates certainty.',
+    title: 'Account for model families',
+    text: 'One family accounts for 332 of 1,151 archived leaderboard models (29%). Treating related models as independent can overstate certainty.',
   },
   mcp: {
-    title: 'How a model reaches an app',
-    text: 'A standard protocol between assistants and apps. The assistant’s client asks the app’s MCP server which tools it offers, receives the list and calls one. The model has no direct access to the app.',
+    title: 'Finding an app’s tools',
+    text: 'MCP gives the assistant a standard way to ask an app which tools it offers and request one of them.',
   },
   product: {
-    title: 'A person approves',
-    text: 'An assistant has called a tool to add a plan. No change is made until the partner approves; the plan then appears for both.',
+    title: 'The partner approves the plan',
+    text: 'The assistant proposes a plan. Once the partner approves, it appears in Turtledove for both people.',
   },
   // (the last stop's title is the name, and its text begins with the role and ends with
   // what roles are sought: those are in src/content.ts. This is the sentence between.)
   end: {
     title: '',
-    text: 'Builds the system around the model: retrieval, serving, permissions, crash recovery and evals.',
+    text: 'Builds and tests the software that lets language models use sources and tools reliably.',
   },
 };

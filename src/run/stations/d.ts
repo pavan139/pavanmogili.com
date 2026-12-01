@@ -213,12 +213,12 @@ export function evaluation(ctx: Ctx): Station[] {
   // line above it, so nothing moves between the two but the request.)
   const top = new Vector3(px, 5.1, pz - 1.8);
   ctx.tag('mcp', 'Lists 32 tools', new Vector3(svX, 1.3, svZ - 0.8), 'up', top);
-  ctx.tag('mcp', 'Calls one', new Vector3(hostX, 1.6, svZ - 0.75), 'up', top);
+  ctx.tag('mcp', 'Requests a tool', new Vector3(hostX, 1.6, svZ - 0.75), 'up', top);
   // the two ends of the protocol are named in front of them, each on its own side
   ctx.tag('mcp', 'MCP server', new Vector3(svX + 0.6, 0, svZ + 1.45), 'end');
   ctx.tag('mcp', 'Assistant', new Vector3(hostX - 0.2, 0, svZ + 1.45), 'start');
-  ctx.tag('product', 'The plan, shared with both', top, 'up');
-  ctx.tag('product', 'Waits for a person to approve', new Vector3(holdX, 0, wireZ + 0.9), 'down', new Vector3(holdX, 0, Z + 1.05));
+  ctx.tag('product', 'Both partners see the plan', top, 'up');
+  ctx.tag('product', 'Waits for approval', new Vector3(holdX, 0, wireZ + 0.9), 'down', new Vector3(holdX, 0, Z + 1.05));
   const turtledove: Station = {
     s0: S(4, -6),
     s1: S(4, -21),

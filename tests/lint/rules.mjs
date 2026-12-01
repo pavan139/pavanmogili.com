@@ -85,15 +85,17 @@ export const TRUTH_RULES = [
 ];
 
 /**
- * The voice of the site's own copy (every string in src/content.ts and src/tour.ts): plain and impersonal.
- * It says what a part does and what the model shows. It does not address the reader, speak
- * in the first person, ask questions, exclaim, or put a figure of speech where an
- * explanation should be. tests/lint/content.mjs applies these to each string of the content
- * module, by the path of the string (so `stops.start.body` can be named in a report).
+ * Keep explanations plain. Personal introductions, project descriptions, and contact copy
+ * can use the first person. The lint identifies each field by its path in the content module.
  */
 export const VOICE_RULES = [
   { id: 'second-person', re: /\byou(?:r|rs|rself)?\b/i, why: 'the reader is not addressed' },
-  { id: 'first-person', re: /\b(?:I|me|my|mine|we|our|ours)\b|\bus\b/, why: 'nothing is in the first person' },
+  {
+    id: 'first-person',
+    re: /\b(?:I|me|my|mine|we|our|ours)\b|\bus\b/,
+    except: /^(?:person\.(?:summary|lede|openTo|building)|pitch\.line|(?:plandesk|lineages|turtledove)\.summary|labsIntro\.text|contact\.text)$/,
+    why: 'use the first person in personal introductions, project summaries, or contact copy',
+  },
   { id: 'question', re: /\?/, why: 'no questions put to the reader' },
   { id: 'exclamation', re: /!/, why: 'no exclamations' },
   {
