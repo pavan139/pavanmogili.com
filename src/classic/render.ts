@@ -178,7 +178,7 @@ function classicHero(): string {
     <p class="c-lede">${esc(person.lede)}</p>
     <ul class="c-actions">
       <li><a class="btn btn-primary" href="#work">View selected work</a></li>
-      <li><a class="btn" href="#plandesk-demo">Explore PlanDesk</a></li>
+      <li><a class="btn" href="#plandesk-demo">See a PlanDesk example</a></li>
       <li>${emailLink(contact.emailCta, 'btn')}</li>
       <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
       <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
@@ -189,7 +189,8 @@ function classicHero(): string {
 }
 
 function plandeskReplay(): string {
-  const cases = plandeskCases.map((item) => {
+  const cases = plandeskCases.map((item, index) => {
+    const open = index === 0 ? ' open' : '';
     const responses = item.responses.map((response) => {
       const citations = response.citations.map((citation) => `
         <figure class="ex-quote">
@@ -201,7 +202,7 @@ function plandeskReplay(): string {
         <p>${esc(response.answer)}</p>${citations}
       </div>`;
     }).join('');
-    return `<details class="replay-case" name="plandesk-cases" id="plandesk-${esc(item.id)}">
+    return `<details class="replay-case" name="plandesk-cases" id="plandesk-${esc(item.id)}"${open}>
       <summary>${esc(item.name)}</summary>
       <p class="ex-q">${esc(item.question)}</p>
       <div class="replay-comparison">${responses}</div>

@@ -151,6 +151,13 @@ describe('classic view', () => {
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
     assert.deepEqual(explorerRequests, []);
 
+    await page.getByRole('link', { name: 'See a PlanDesk example' }).click();
+    const example = page.locator('#plandesk-demo details[open]');
+    assert.equal(await example.count(), 1);
+    assert.equal(await example.locator('.exchange').count(), 2);
+    assert.ok(await example.locator('blockquote').first().isVisible(), 'the homepage immediately shows a sourced comparison');
+    assert.deepEqual(explorerRequests, []);
+
     await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
     const questions = page.getByRole('combobox', { name: 'Evaluation question' });
     await questions.waitFor({ state: 'visible' });
