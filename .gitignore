@@ -8,3 +8,8 @@ review/frames/
 .build/
 tests/.out/
 .preview-ready
+
+# Local environment variables can contain API credentials.
+.env
+.env.*
+!.env.example
