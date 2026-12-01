@@ -104,7 +104,7 @@ export function retrieval(ctx: Ctx): Station[] {
   });
   const rays = hitAt.map(() => link(mats.live));
   dyn.add(query, ...rays);
-  ctx.tag('rag-find', 'Vector search: the nearest pages', new Vector3(VC.x, VC.y + VH[1], VC.z), 'up');
+  ctx.tag('rag-find', 'Vector search', new Vector3(VC.x, VC.y + VH[1], VC.z), 'up');
 
   // the search itself: a line from the question to the shelf while it looks
   const beam = link(mats.live);
@@ -135,14 +135,14 @@ export function retrieval(ctx: Ctx): Station[] {
   batch.box('balsa', 0.7, 0.26, 3.0, gx, Z, 2.1);
   const boom = part(boxGeo(0.16, 0.2, 2.0), mats.ink, gx, 0.75, Z);
   dyn.add(boom);
-  ctx.tag('rag-cite', 'Source check', new Vector3(gx, 0, Z + 2.25), 'name');
+  ctx.tag('rag-cite', 'Quote check', new Vector3(gx, 0, Z + 2.25), 'name');
 
   const tagT = new Vector3();
-  ctx.tag('rag-ask', 'A 2024 question: in scope', tagT, 'down');
-  ctx.tag('rag-ask', 'A 2030 question: refused', new Vector3(-22.95, 1.0, gz - 0.81), 'up');
-  ctx.tag('rag-find', 'Context window: the top pages only', tagT, 'down');
+  ctx.tag('rag-ask', '2024 is in scope', tagT, 'down');
+  ctx.tag('rag-ask', '2030 is out of scope', new Vector3(-22.95, 1.0, gz - 0.81), 'up');
+  ctx.tag('rag-find', 'Best matches go to the model', tagT, 'down');
   
-  ctx.tag('rag-cite', 'Answer returned with its citations', new Vector3(gx, 2.45, Z - 1.5), 'up');
+  ctx.tag('rag-cite', 'Answer with citations', new Vector3(gx, 2.45, Z - 1.5), 'up');
 
   const plandesk: Station = {
     s0: S(1, -32),

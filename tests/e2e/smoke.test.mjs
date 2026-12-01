@@ -85,7 +85,7 @@ describe('classic view', () => {
       assert.equal(await page.locator('[data-world] canvas').count(), 0, 'the world should not load on the homepage');
       assert.ok(await page.locator('#main .c-name').evaluate((name) => name.getBoundingClientRect().bottom < innerHeight));
       await page.emulateMedia({ reducedMotion: 'reduce' });
-      await page.getByRole('link', { name: 'View selected work' }).click();
+      await page.getByRole('link', { name: 'Selected work', exact: true }).click();
       await page.waitForFunction(() => location.hash === '#work' && scrollY > 0);
       const titleClearsNav = await page.locator('#work-title').evaluate((title) => (
         title.getBoundingClientRect().top >= document.querySelector('.c-nav').getBoundingClientRect().bottom
@@ -113,6 +113,19 @@ describe('classic view', () => {
     await p.page.waitForTimeout(500);
     assert.ok(await p.page.evaluate(() => document.documentElement.classList.contains('classic')), 'html.classic expected');
     assert.equal(await p.page.evaluate(() => !!document.querySelector('[data-world] canvas')), false, 'the world should not load');
+    await clean(p);
+  });
+
+  it('keeps the two work actions together on a 320px-wide screen', async () => {
+    const p = await openPage(h, { viewport: { width: 320, height: 720 }, mobile: true, js: false });
+    const { page } = p;
+    await page.goto(h.base, { waitUntil: 'load' });
+    const top = await page.locator('.c-hero .c-actions a').evaluateAll((links) => (
+      links.map((link) => link.getBoundingClientRect().top)
+    ));
+    assert.equal(top.length, 2);
+    assert.equal(top[0], top[1]);
+    assert.ok(await noOverflow(page), 'horizontal overflow');
     await clean(p);
   });
 
@@ -149,6 +162,13 @@ describe('classic view', () => {
     });
     await page.goto(h.base, { waitUntil: 'load' });
     assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
+    assert.deepEqual(explorerRequests, []);
+
+    await page.getByRole('link', { name: 'PlanDesk example', exact: true }).click();
+    const example = page.locator('#plandesk-demo details[open]');
+    assert.equal(await example.count(), 1);
+    assert.equal(await example.locator('.exchange').count(), 2);
+    assert.ok(await example.locator('blockquote').first().isVisible(), 'the homepage immediately shows a sourced comparison');
     assert.deepEqual(explorerRequests, []);
 
     await page.getByRole('link', { name: 'Compare all 42 cases' }).click();

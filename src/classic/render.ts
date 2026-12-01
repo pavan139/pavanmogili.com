@@ -74,7 +74,7 @@ export function renderMeta(): string {
         alternateName: person.alternateName,
         jobTitle: person.jobTitle,
         worksFor: { '@type': 'Organization', name: person.employer, url: 'https://www.fidelity.com/' },
-        description: `${person.role} who builds the reliability layer around large language models: retrieval, evaluation, guardrails and agent runtimes.`,
+        description: `${person.role} working on retrieval-augmented generation, LLM evaluation, AI agents, and inference.`,
         url: site.url,
         image: `${site.url}${person.photo}`,
         email: mailto,
@@ -172,24 +172,34 @@ function classicHero(): string {
     )
     .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
-    <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
-    <p class="c-role"><strong>${esc(person.role)}.</strong> ${esc(person.focus)} ${esc(person.languages)}<span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}.</span></p>
-    <p class="c-thesis">${esc(person.summary)}</p>
-    <p class="c-lede">${esc(person.lede)}</p>
-    <ul class="c-actions">
-      <li><a class="btn btn-primary" href="#work">View selected work</a></li>
-      <li><a class="btn" href="#plandesk-demo">Explore PlanDesk</a></li>
-      <li>${emailLink(contact.emailCta, 'btn')}</li>
-      <li><a class="btn" href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
-      <li><a class="btn" href="${person.links.github}" rel="me">GitHub</a></li>
-    </ul>
-    <p class="c-open">${esc(person.openTo)} ${esc(person.building)}</p>
-    <ul class="c-proof" aria-label="Proof, with denominators">${receipts}</ul>
+    <div>
+      <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
+      <p class="c-role"><strong>${esc(person.role)}</strong><span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}</span></p>
+      <p class="c-thesis">${esc(person.summary)}</p>
+      <p class="c-lede">${esc(person.lede)}</p>
+      <div class="c-hero-links">
+        <ul class="c-actions" aria-label="Featured work">
+          <li><a class="btn btn-primary" href="#work">Selected work</a></li>
+          <li><a class="btn" href="#plandesk-demo">PlanDesk example</a></li>
+        </ul>
+        <ul class="c-profile-links" aria-label="Contact and profiles">
+          <li>${emailLink(contact.emailCta)}</li>
+          <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
+          <li><a href="${person.links.github}" rel="me">GitHub</a></li>
+        </ul>
+      </div>
+      <p class="c-open">${esc(person.openTo)}</p>
+    </div>
+    <aside class="c-hero-evidence" aria-labelledby="hero-results-title">
+      <h2 id="hero-results-title">Project results</h2>
+      <ul class="c-proof">${receipts}</ul>
+    </aside>
   </section>`;
 }
 
 function plandeskReplay(): string {
-  const cases = plandeskCases.map((item) => {
+  const cases = plandeskCases.map((item, index) => {
+    const open = index === 0 ? ' open' : '';
     const responses = item.responses.map((response) => {
       const citations = response.citations.map((citation) => `
         <figure class="ex-quote">
@@ -201,15 +211,15 @@ function plandeskReplay(): string {
         <p>${esc(response.answer)}</p>${citations}
       </div>`;
     }).join('');
-    return `<details class="replay-case" name="plandesk-cases" id="plandesk-${esc(item.id)}">
+    return `<details class="replay-case" name="plandesk-cases" id="plandesk-${esc(item.id)}"${open}>
       <summary>${esc(item.name)}</summary>
       <p class="ex-q">${esc(item.question)}</p>
       <div class="replay-comparison">${responses}</div>
     </details>`;
   }).join('');
   return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
-    <h4 id="plandesk-demo-title">PlanDesk evaluation replay</h4>
-    <p class="muted">Recorded answers from the same GPT-5.4-mini model, with and without retrieval. Each case shows its original scoring outcome and any verified IRS quotations.</p>
+    <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
+    <p class="muted">Compare GPT-5.4-mini’s answers with and without access to the IRS passages. These are the saved answers, with their original scores and links to any verified quotes.</p>
     ${cases}
     <p class="replay-sources"><a href="./plandesk/">Compare all 42 cases</a> · <a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
   </section>`;
@@ -256,7 +266,7 @@ function labGroup(g: LabGroup): string {
   const catches = failures.filter((f) => f.layer === g.layer);
   const labs = g.labs
     .map(
-      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a>${l.lang ? ` <span class="muted">(${l.lang})</span>` : ''}. ${esc(l.what)}${
+      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a>. ${esc(l.what)}${
         l.result ? ` <span class="result">${esc(l.result)}</span>` : ''
       }</li>`,
     )
@@ -312,7 +322,7 @@ function askSection(): string {
   </form>
   <ul class="ask-examples" aria-label="Example questions">${examples}</ul>
   <div class="ask-results" data-ask-results aria-live="polite"></div>
-  <noscript><p class="muted">The search runs in the browser and needs JavaScript.</p></noscript>
+  <noscript><p class="muted">Turn on JavaScript to search the project READMEs.</p></noscript>
 </section>`;
 }
 
@@ -323,6 +333,7 @@ function pathSection(): string {
     .join('');
   return `<section class="c-section" id="path" aria-labelledby="path-title">
   <h2 class="c-title" id="path-title">Experience</h2>
+  <p class="c-intro">${esc(person.focus)} I use ${esc(person.language)} for AI work.</p>
   <ol class="c-path">${steps}<li><span class="years">Now</span> <span class="org">${esc(turtledove.name)}</span> <span class="what">${esc(person.building)}</span></li></ol>
 </section>`;
 }
@@ -379,7 +390,7 @@ export function render404(): string {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Not found – ${esc(person.name)}</title>
+<title>Page not found | ${esc(person.name)}</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="/404.css">
@@ -387,9 +398,9 @@ export function render404(): string {
 <body>
 <main>
   <p class="code">404</p>
-  <h1>There is no page at this address.</h1>
-  <p>The link may be out of date, or mistyped.</p>
-  <p><a href="/">Go to ${esc(person.name)}’s home page</a></p>
+  <h1>Page not found</h1>
+  <p>The link may be old or the address may have changed.</p>
+  <p><a href="/">Back to the portfolio</a></p>
 </main>
 </body>
 </html>

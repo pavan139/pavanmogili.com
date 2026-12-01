@@ -64,9 +64,9 @@ export function inference(ctx: Ctx): Station[] {
   ctx.tag('batch-go', 'One at a time: 8 calls', new Vector3(14.6, 1.25, tz - 0.25), 'up');
   ctx.tag('batch-go', 'As one batch: 1 call', new Vector3(17.6, 0, tz + 1.7), 'down');
 
-  ctx.tag('batch-wait', '7 other requests, waiting', new Vector3(slot(3), 1.0, Z), 'up', new Vector3(slot(3), 1.3, tz - 0.4));
+  ctx.tag('batch-wait', '7 requests waiting', new Vector3(slot(3), 1.0, Z), 'up', new Vector3(slot(3), 1.3, tz - 0.4));
   const tagM2 = new Vector3();
-  ctx.tag('batch-wait', 'This request: the 8th', tagM2, 'down');
+  ctx.tag('batch-wait', '8th in the queue', tagM2, 'down');
   ctx.tag('batch-go', '8 requests, 1 model call', new Vector3(gateX, 2.56, Z - 1.5), 'up');
 
   const servegate: Station = {
@@ -182,9 +182,9 @@ export function inference(ctx: Ctx): Station[] {
   dyn.add(gantry);
 
   const tagD = new Vector3();
-  ctx.tag('spec-draft', 'Draft: 4 tokens proposed', tagD, 'up');
+  ctx.tag('spec-draft', '4 draft tokens', tagD, 'up');
   ctx.tag('spec-verify', 'Kept', new Vector3(tx(1), 0.37, rowZ - 0.52), 'up');
-  ctx.tag('spec-verify', 'Rejected, replaced', new Vector3(tx(3), 0.4, rowZ - 0.52), 'up', new Vector3(tx(3), 1.6, rowZ - 1.05));
+  ctx.tag('spec-verify', 'Replaced', new Vector3(tx(3), 0.4, rowZ - 0.52), 'up', new Vector3(tx(3), 1.6, rowZ - 1.05));
   ctx.tag('spec-bonus', 'All 4 kept: 1 extra token', new Vector3(tx(8), 0.4, rowZ - 0.52), 'up', new Vector3(tx(8), 1.6, rowZ - 1.05));
   ctx.tag('spec-bonus', '9 tokens from 2 large-model passes', new Vector3(tx(4), 0, rowZ + 0.75), 'down', new Vector3(tx(4), 0, Z + 1.05));
 

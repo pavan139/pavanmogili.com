@@ -52,8 +52,8 @@ export function agents(ctx: Ctx): Station[] {
 
   const tagR = new Vector3();
   ctx.tag('cap-issue', 'Signed capability: one resource, one use', tagR, 'up', new Vector3(issueX, 3.5, Z - 1.2));
-  ctx.tag('cap-door', 'Granted: opened once, now spent', new Vector3(doorX, 0, Z + 1.35), 'down');
-  ctx.tag('cap-door', 'Not granted: stays shut', new Vector3(doorBX, 2.36, zB - 1.5), 'up');
+  ctx.tag('cap-door', 'Token accepted and used', new Vector3(doorX, 0, Z + 1.35), 'down');
+  ctx.tag('cap-door', 'Wrong resource', new Vector3(doorBX, 2.36, zB - 1.5), 'up');
 
   const capability: Station = {
     s0: S(3, -24) - 6,
@@ -97,10 +97,10 @@ export function agents(ctx: Ctx): Station[] {
   for (let k = 0; k < 4; k++) batch.cyl('card', 0.4, 0.42, node(k)[0], node(k)[1], 0, 28);
   // the four steps of the loop are named beside their nodes: in front, to the right, behind
   // (well behind: the node would otherwise stand in front of the words), and to the left
-  ctx.tag('agent-loop', 'Model asks', new Vector3(node(0)[0], 0, node(0)[1] + 0.95), 'name');
+  ctx.tag('agent-loop', 'Request tool', new Vector3(node(0)[0], 0, node(0)[1] + 0.95), 'name');
   ctx.tag('agent-loop', 'Permission', new Vector3(node(1)[0] + 0.95, 0.2, node(1)[1]), 'start');
   ctx.tag('agent-loop', 'Tool runs', new Vector3(node(2)[0], 0, node(2)[1] - 1.35), 'name');
-  ctx.tag('agent-loop', 'Result back', new Vector3(node(3)[0] - 0.75, 0.2, node(3)[1]), 'end');
+  ctx.tag('agent-loop', 'Tool result', new Vector3(node(3)[0] - 0.75, 0.2, node(3)[1]), 'end');
   const turn = part(ctx.sphere, mats.marble, LX, 0.66, LZ);
   turn.scale.setScalar(0.5);
   const lit = part(new CylinderGeometry(0.4, 0.4, 0.035, 28), mats.live, LX, 0.438, LZ);
@@ -152,8 +152,8 @@ export function agents(ctx: Ctx): Station[] {
   for (const [name, x] of [['Sender', sx], ['Receiver', rx0], ['Ledger', lx]] as const) ctx.tag(['crash-commit', 'crash-retry'], name, new Vector3(x, 0, bz + 1.95), 'name');
   ctx.tag('crash-commit', 'Credit committed', new Vector3(lx, 0.36, bz - 0.58), 'up');
   // (by this stop the sender has gone over on its side: this is the far top edge of it, lying)
-  ctx.tag('crash-commit', 'Crashed before recording it', new Vector3(sx - 2.05, 2.45, bz - 0.95), 'up');
-  ctx.tag('crash-retry', 'Seen before: not applied again', new Vector3(rx0, 1.7, bz - 0.95), 'up');
+  ctx.tag('crash-commit', 'Sender crashes before logging', new Vector3(sx - 2.05, 2.45, bz - 0.95), 'up');
+  ctx.tag('crash-retry', 'Duplicate skipped', new Vector3(rx0, 1.7, bz - 0.95), 'up');
 
   const a = sx + 1.5;
   const b = rx0 - 1.5;

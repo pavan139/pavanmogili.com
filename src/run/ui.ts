@@ -57,8 +57,8 @@ const STEM = 18;
 /** the least gap between two notes on one line */
 const GAP = 10;
 
-const HINT = 'Arrow keys step through the stops. Scroll or drag to move. Click the model to replay a stop.';
-const HINT_WIDE = 'Drag to turn the table. Click a part to go to its stop.';
+const HINT = 'Use the arrow keys, scroll, or drag to move through the tour. Click the model to replay a stop.';
+const HINT_WIDE = 'Drag to turn the table. Select a part to jump to it.';
 
 export class UI {
   panel = el('aside', 'run-panel');
@@ -119,7 +119,7 @@ export class UI {
     this.still = still;
     root.removeAttribute('aria-hidden');
     this.panel.setAttribute('role', 'region');
-    this.panel.setAttribute('aria-label', 'What this part of the model shows');
+    this.panel.setAttribute('aria-label', 'Current tour stop');
     const prog = el('div', 'run-progress');
     prog.append(this.bar);
 
@@ -191,7 +191,7 @@ export class UI {
 
     // wide screens: every stop on one line under the picture, grouped by part of the system
     const rail = this.rail;
-    rail.setAttribute('aria-label', 'All stops');
+    rail.setAttribute('aria-label', 'Tour stops');
     const line = el('div', 'run-rail-line');
     let dots: HTMLElement | null = null;
     let last = -1;
@@ -436,8 +436,8 @@ export class UI {
     this.wide = on;
     this.root.classList.toggle('is-wide', on);
     for (const b of [this.map, this.mapSmall]) b.setAttribute('aria-pressed', String(on));
-    this.map.textContent = on ? 'Back to the stop' : 'Whole table';
-    this.mapSmall.setAttribute('aria-label', on ? 'Back to the stop' : 'Whole table');
+    this.map.textContent = on ? 'Back to the tour' : 'Whole table';
+    this.mapSmall.setAttribute('aria-label', on ? 'Back to the tour' : 'Whole table');
     this.hint.textContent = on ? HINT_WIDE : HINT;
     if (on) this.setOpen(false);
   }

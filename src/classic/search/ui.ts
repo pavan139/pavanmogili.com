@@ -1,4 +1,3 @@
-import { ask } from '../../content';
 import { highlight, search, type Answer } from './search';
 
 const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -6,7 +5,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function renderAnswer(a: Answer): string {
   if (!a.query.trim()) return '';
   if (a.refused) {
-    return `<div class="answer-refusal"><p><strong>Nothing found.</strong> ${esc(ask.refusal)}</p><p class="answer-summary">Searched ${a.searched} sentences from ${a.readmes} READMEs for “${esc(a.query)}”.</p></div>`;
+    return `<div class="answer-refusal"><p><strong>No matching passage in the project READMEs.</strong></p><p class="answer-summary">Searched ${a.searched} sentences across ${a.readmes} READMEs for “${esc(a.query)}”.</p></div>`;
   }
   const items = a.hits
     .map(
@@ -16,7 +15,7 @@ export function renderAnswer(a: Answer): string {
       </div>`,
     )
     .join('');
-  return `<p class="answer-summary">${a.hits.length} quote${a.hits.length > 1 ? 's' : ''} from ${a.searched} sentences in ${a.readmes} READMEs. Matched words are highlighted.</p>${items}`;
+  return `<p class="answer-summary">${a.hits.length} matching quote${a.hits.length > 1 ? 's' : ''} across ${a.readmes} READMEs.</p>${items}`;
 }
 
 export function run(query: string): void {

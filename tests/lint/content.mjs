@@ -154,6 +154,7 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
       if (typeof value === 'string') {
         if (VOICE_EXEMPT.some((re) => re.test(path)) || /^(?:https?:|mailto:|#|\.?\/)/.test(value)) return;
         for (const rule of VOICE_RULES) {
+          if (rule.except?.test(path)) continue;
           const m = value.match(rule.re);
           if (m && !allowed(rule.id, value)) err(`voice:${rule.id}`, `${path}: "${clip(value, m.index, m[0].length, 60)}" (${rule.why})`);
         }
