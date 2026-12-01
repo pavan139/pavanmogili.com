@@ -59,8 +59,7 @@ export const person = {
   language: 'Python',
   /** The head of the one-page view: one short statement, and what it covers. */
   summary: 'I build and test applications that use language models.',
-  lede:
-    'My projects explore how an LLM finds the right sources, how to catch mistakes before release, and how an agent can recover after a tool call fails.',
+  lede: 'I work on retrieval, LLM evaluation, and what happens when an agent’s tool call fails.',
   openTo: 'I’m open to roles in applied AI, LLM platforms, and ML infrastructure.',
   building: 'Building the iOS app.',
   email: 'pavanreddy139@gmail.com',

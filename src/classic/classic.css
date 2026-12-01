@@ -780,6 +780,7 @@ main.classic:focus {
     grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
     column-gap: clamp(36px, 4vw, 60px);
     align-items: center;
+    padding-bottom: 20px;
   }
   .c-hero .c-name {
     font-size: clamp(4.35rem, 6.3vw, 5.65rem);
@@ -823,6 +824,12 @@ main.classic:focus {
 .c-section {
   padding-top: clamp(56px, 8vw, 96px);
   scroll-margin-top: 24px;
+}
+@media (min-width: 960px) {
+  #work {
+    padding-top: 48px;
+    scroll-margin-top: 72px;
+  }
 }
 .c-title {
   font: 400 clamp(2.3rem, 5.2vw, 3.5rem)/1 var(--font-display);
