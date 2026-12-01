@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Compare 42 recorded PlanDesk benchmark cases across four evaluation runs, with links to verified IRS quotations.">
+  <meta name="theme-color" content="#f5efea">
+  <title>PlanDesk evaluation explorer · Pavan Reddy Mogili</title>
+  <link rel="icon" href="../favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="./explorer.css">
+  <script type="module" src="./explorer.js"></script>
+</head>
+<body>
+  <header><a href="../#plandesk-demo">← Pavan Reddy Mogili</a></header>
+  <main>
+    <h1>PlanDesk evaluation explorer</h1>
+    <p>Compare 42 recorded cases across four runs. The benchmark uses archived 2024 and 2025 IRS publications.</p>
+    <p class="sources"><a href="https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md">Evaluation report</a> · <a href="https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results">Recorded run files</a></p>
+    <p id="status" role="status">The interactive comparison requires JavaScript. The evaluation report includes the run summaries and every miss.</p>
+    <div id="comparison" hidden>
+      <label>Evaluation question <select name="question"></select></label>
+      <div class="columns">
+        <label>First run <select name="first"></select></label>
+        <label>Second run <select name="second"></select></label>
+      </div>
+    </div>
+    <section id="case" hidden aria-labelledby="case-title">
+      <h2 id="case-title">Evaluation question</h2>
+      <div class="columns responses" id="responses" aria-live="polite"></div>
+    </section>
+    <section id="benchmark" hidden>
+      <h2>Benchmark by run</h2>
+      <section class="table-scroll" tabindex="0" aria-label="Scrollable benchmark table">
+        <table aria-label="Results across all 42 cases">
+          <thead><tr><th scope="col">Recorded run</th><th scope="col">Answerable correct</th><th scope="col">Quote support</th><th scope="col">Out-of-scope refused</th><th scope="col">Median latency</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </section>
+    </section>
+  </main>
+  <template id="response">
+    <article class="response">
+      <h3>Recorded run</h3>
+      <p class="outcome"></p>
+      <p class="answer"></p>
+      <div class="citations"></div>
+      <p class="metadata"></p>
+    </article>
+  </template>
+</body>
+</html>

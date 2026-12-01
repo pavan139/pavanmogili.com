@@ -685,6 +685,11 @@ main.classic:focus {
   color: var(--ink);
   font-weight: 650;
 }
+.c-current {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.9375rem;
+}
 .c-thesis {
   font-weight: 650;
   font-size: clamp(1.35rem, 3vw, 1.75rem);

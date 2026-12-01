@@ -137,7 +137,8 @@ function intro(): string {
   <div class="intro-copy">
     <div class="intro-top">
       <p class="intro-kicker">${esc(person.role)}</p>
-      <h1 class="intro-name" id="intro-name">${esc(person.name)}</h1>
+      <!-- [html-validate-disable-next prefer-native-element: Each mutually exclusive view needs a level-one heading.] -->
+      <div class="intro-name" id="intro-name" role="heading" aria-level="1">${esc(person.name)}</div>
       <p class="intro-lede">${esc(pitch.line)}</p>
     </div>
     <div class="intro-foot">
@@ -165,8 +166,8 @@ function classicHero(): string {
     )
     .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
-    <h2 class="c-name" id="c-name">${esc(person.name)}</h2>
-    <p class="c-role"><strong>${esc(person.role)}.</strong> ${esc(person.focus)} ${esc(person.languages)}</p>
+    <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
+    <p class="c-role"><strong>${esc(person.role)}.</strong> ${esc(person.focus)} ${esc(person.languages)}<span class="c-current">${esc(person.jobTitle)} at ${esc(person.employer)}.</span></p>
     <p class="c-thesis">${esc(person.summary)}</p>
     <p class="c-lede">${esc(person.lede)}</p>
     <ul class="c-actions">
@@ -204,7 +205,7 @@ function plandeskReplay(): string {
     <h4 id="plandesk-demo-title">PlanDesk evaluation replay</h4>
     <p class="muted">Recorded answers from the same GPT-5.4-mini model, with and without retrieval. Each case shows its original scoring outcome and any verified IRS quotations.</p>
     ${cases}
-    <p class="replay-sources"><a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+    <p class="replay-sources"><a href="./plandesk/">Compare all 42 cases</a> · <a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
   </section>`;
 }
 
@@ -229,7 +230,7 @@ function work(): string {
     <ul class="c-points">${findings}</ul>
     <p class="muted">${esc(lineages.panelCaption)}</p>
     <p class="muted">${esc(lineages.status)} <a href="${lineages.paper}">Read the paper (PDF)</a></p>
-    <p><a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a></p>
+    <p><a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> · <a href="${lineages.release}">modelkin release</a></p>
   </article>
   <article class="c-work" aria-labelledby="turtledove-title">
     <h3 id="turtledove-title"><a href="${turtledove.href}">${esc(turtledove.name)}</a> <span class="kind">${esc(turtledove.kind)}</span></h3>
