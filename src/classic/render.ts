@@ -28,6 +28,7 @@ import {
   type LabGroup,
 } from '../content';
 import plandeskCases from './plandesk-replay.json';
+import plandeskRecorded from '../../public/plandesk/recorded-evals.json';
 
 export const esc = (s: string): string =>
   s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
@@ -219,9 +220,9 @@ function plandeskReplay(): string {
   }).join('');
   return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
     <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
-    <p class="muted">Compare GPT-5.4-mini’s answers with and without access to the IRS passages. These are the saved answers, with their original scores and links to any verified quotes.</p>
+    <p class="muted">Saved answers from the recorded runs: PlanDesk with GPT-5.4-mini next to a baseline on the same question, with their scores and links to the cited pages of the NIST PDFs.</p>
     ${cases}
-    <p class="replay-sources"><a href="./plandesk/">Compare all 42 cases</a> · <a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+    <p class="replay-sources"><a href="./plandesk/">Compare all ${plandeskRecorded.cases.length} cases</a> · <a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
   </section>`;
 }
 

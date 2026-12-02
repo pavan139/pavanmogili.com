@@ -8,9 +8,13 @@
  * still has to land; turn them hard when it does.
  */
 import assert from 'node:assert/strict';
-import { mkdirSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { after, before, describe, it } from 'node:test';
 import { decodePng, diffFraction, imageStats, openPage, OUT, reaches, startHarness, waitForWorld } from './harness.mjs';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 
 const SCREENS = `${OUT}/screens`;
 mkdirSync(SCREENS, { recursive: true });
@@ -171,13 +175,17 @@ describe('classic view', () => {
     assert.ok(await example.locator('blockquote').first().isVisible(), 'the homepage immediately shows a sourced comparison');
     assert.deepEqual(explorerRequests, []);
 
-    await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
+    // expectations come from the recorded data itself, so they cannot drift from it
+    const data = JSON.parse(readFileSync(join(ROOT, 'public', 'plandesk', 'recorded-evals.json'), 'utf8'));
+    await page.getByRole('link', { name: `Compare all ${data.cases.length} cases` }).click();
     const questions = page.getByRole('combobox', { name: 'Evaluation question' });
     await questions.waitFor({ state: 'visible' });
-    assert.equal(await questions.locator('option').count(), 42);
-    assert.equal(await page.getByLabel('First run').locator('option').count(), 4);
-    await questions.selectOption('abstain-hsa');
-    assert.deepEqual(await page.locator('.outcome').allTextContents(), ['Correctly refused', 'Answered outside the corpus']);
+    assert.equal(await questions.locator('option').count(), data.cases.length);
+    assert.equal(await page.getByLabel('First run').locator('option').count(), data.runs.length);
+    const refusal = data.cases.find((c) => c.responses[0].outcome === 'Correctly refused' && c.responses[1].outcome !== 'Correctly refused')
+      ?? data.cases.find((c) => c.responses[0].outcome === 'Correctly refused');
+    await questions.selectOption(refusal.id);
+    assert.deepEqual(await page.locator('.outcome').allTextContents(), [refusal.responses[0].outcome, refusal.responses[1].outcome]);
     assert.equal(explorerRequests.filter((path) => path.endsWith('/recorded-evals.json')).length, 1);
     await clean(p);
   });
