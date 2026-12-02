@@ -18,7 +18,7 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   'rag-ask': {
     title: 'Look it up before answering',
-    text: 'PlanDesk finds relevant IRS passages before the model answers. A question about 2030 stops here because that year falls outside the source material.',
+    text: 'PlanDesk finds the NIST edition a question asks about before the model answers. A question about SP 800-63B Rev. 5 stops here: that revision is not in its sources.',
   },
   'rag-find': {
     title: 'Find relevant passages',
@@ -26,7 +26,7 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   'rag-cite': {
     title: 'Check the quote',
-    text: 'PlanDesk checks each quote against the cited passage. If none matches, it declines to answer.',
+    text: 'PlanDesk checks each quote, and each number in the answer, against the cited passage. If they do not match, it declines to answer.',
   },
   'time-then': {
     title: 'What was known then',

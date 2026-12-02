@@ -409,10 +409,10 @@ export const failures: Failure[] = [
     id: 'fakequote',
     key: '2',
     name: 'Fabricated quote',
-    payload: 'An answer citing a sentence the IRS publication does not contain.',
+    payload: 'An answer citing a sentence the NIST publication does not contain.',
     layer: 'guardrails',
     caught:
-      'PlanDesk checks each quotation against the cited passage and declines to answer if none match.',
+      'PlanDesk checks each quotation against the cited passage, and each number against the cited text. It declines to answer if they do not match.',
     receipt: 'PlanDesk: GPT-5.4-mini answered 34 of 35 answerable questions correctly (97.1%) and declined all 7 outside its scope.',
     repo: 'https://github.com/pavan139/plandesk',
     repoLabel: 'plandesk',
@@ -435,14 +435,14 @@ export const failures: Failure[] = [
     id: 'outofscope',
     key: '4',
     name: 'Out-of-scope question',
-    payload: '"How much can I put in an IRA in 2030?"',
+    payload: '"What does SP 800-63B Rev. 5 require for passkeys?"',
     layer: 'retrieval',
     caught:
-      'PlanDesk declines because the 2024 and 2025 publications do not establish the limit for 2030.',
+      'PlanDesk declines before searching, because its sources hold SP 800-63B Rev. 3 and Rev. 4, not Rev. 5.',
     receipt: 'PlanDesk: declined all 7 questions outside its scope. The same model without sources answered 33 of 35 in-scope questions correctly (94.3%) and answered 3 of the 7 outside its scope.',
     repo: 'https://github.com/pavan139/plandesk',
     repoLabel: 'plandesk',
-    breach: 'The model guesses a 2030 limit without a source.',
+    breach: 'The model describes a Rev. 5 requirement without a source.',
   },
   {
     id: 'lostack',
@@ -544,17 +544,17 @@ export const plandesk = {
   kind: 'RAG and LLM evaluation',
   href: 'https://github.com/pavan139/plandesk',
   summary:
-    'I built PlanDesk to answer questions about U.S. retirement-plan rules. It looks up archived IRS publications for the year in the question and checks each quote against the original text.',
+    'I built PlanDesk to answer questions about NIST security and AI guidance, where a new revision can change the answer. It finds the edition a question asks about, quotes it, and checks every quote and number against the source before it answers.',
   pipeline: [
     'Question',
-    'Year detector',
-    'Keyword and embedding search, combined with reciprocal rank fusion',
+    'Edition detector: the edition named, the newest by default, or both for a comparison',
+    'Keyword and embedding search within that edition, combined with reciprocal rank fusion',
     'The model returns an answer and direct quotations',
-    'The system checks each quotation against its source',
+    'The system checks each quotation and each number against the cited text, allows one repair, and otherwise declines',
   ],
   points: [
-    'PlanDesk searches the relevant editions of IRS Publications 590-A, 590-B, and 560. It ranks the passages by combining BM25 keyword search and embeddings with reciprocal rank fusion.',
-    'PlanDesk checks each quotation word for word against the cited passage. It declines to answer if none match.',
+    'PlanDesk searches six NIST publications: SP 800-63B Rev. 3 and Rev. 4, the Cybersecurity Framework 1.1 and 2.0, the AI RMF 1.0, and the Generative AI Profile (NIST AI 600-1). It ranks passages by combining BM25 keyword search and embeddings with reciprocal rank fusion, within the edition the question asks about.',
+    'PlanDesk checks each quotation word for word against the cited passage, and each number in the answer against the cited text. If either check fails after one repair, it declines to answer.',
     'The evaluation uses 42 handwritten questions from development. Code scores the answers using fixed rules.',
   ],
   results: [
@@ -840,10 +840,10 @@ export const exhibits: Exhibit[] = [
   {
     id: 'plandesk',
     name: 'PlanDesk',
-    plaque: 'Retirement-plan answers with sources',
-    line: 'PlanDesk answers questions about U.S. retirement-plan rules using IRS Publications 590-A, 590-B, and 560. Each quotation is checked against its source.',
+    plaque: 'NIST answers from the right edition',
+    line: 'PlanDesk answers questions about NIST SP 800-63B, the Cybersecurity Framework, the AI RMF, and the Generative AI Profile from the edition asked about. Each quotation and number is checked against its source.',
     model:
-      'Six volumes: three publications, 2024 and 2025 editions. A 2024 question brings out a page with the quoted line; a 2030 question is turned back before anything is retrieved.',
+      'Six volumes: two revisions of SP 800-63B, two versions of the CSF, the AI RMF and AI 600-1. A Rev. 3 question brings out a page with the quoted line; a Rev. 5 question is turned back before anything is retrieved.',
     figure: '97.1%',
     figureText: 'accuracy with GPT-5.4-mini on 35 answerable questions (34 correct). PlanDesk declined all 7 outside its scope.',
     short: '34 of 35 answerable questions correct',

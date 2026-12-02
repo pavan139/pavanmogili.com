@@ -15,7 +15,7 @@ export function retrieval(ctx: Ctx): Station[] {
 
   // ---- PlanDesk ------------------------------------------------------------------------
   ctx.begin('plandesk');
-  // the scope check: the marble's lane is open, the 2030 lane ends at a block
+  // the scope check: the marble's lane is open, the Rev. 5 lane ends at a block
   batch.cyl('accent', 0.66, 0.02, -23, Z, 0.022, 40);
   batch.cyl('cardDim', 0.5, 0.024, -23, Z, 0.022, 40);
   const gz = Z - 2.1;
@@ -29,25 +29,27 @@ export function retrieval(ctx: Ctx): Station[] {
   // The bookcase and the space of points above it are a section of their own: they stand for
   // the search and fold away once the pages have left, so the source check has the view to itself.
   ctx.begin('shelf');
-  // six volumes: three publications, 2024 and 2025 editions
+  // six volumes: two revisions of SP 800-63B, two versions of the CSF, the AI RMF and AI 600-1
   const shelfZ = Z - 4.6;
   batch.box('balsa', 12.6, 0.35, 2.3, -15, shelfZ);
   // a bookcase round the volumes: back board and two ends
   batch.box('balsa', 12.6, 3.0, 0.16, -15, shelfZ - 1.07, 0.35);
   batch.box('balsa', 0.18, 3.0, 2.3, -21.39, shelfZ, 0.35);
   batch.box('balsa', 0.18, 3.0, 2.3, -8.61, shelfZ, 0.35);
-  const names = ['590-A', '590-A', '590-B', '590-B', '560', '560'];
+  const names = ['63B', '63B', 'CSF', 'CSF', 'AI RMF', '600-1'];
+  const editions = ['Rev 3', 'Rev 4', '1.1', '2.0', '1.0', '2024'];
   const volX = (i: number) => -20 + i * 2;
   for (let i = 0; i < 6; i++) {
     batch.box('card', 1.5, 2.7, 1.7, volX(i), shelfZ, 0.35);
     batch.box('cardDim', 1.5, 0.08, 1.7, volX(i), shelfZ, 3.05);
-    dyn.add(wallText(`${names[i]}\n${i % 2 ? 2025 : 2024}`, volX(i), 2.0, shelfZ + 0.86, { h: 0.33, weight: 700 }));
+    dyn.add(wallText(`${names[i]}\n${editions[i]}`, volX(i), 2.0, shelfZ + 0.86, { h: 0.33, weight: 700 }));
   }
   const scan = part(boxGeo(0.07, 2.7, 0.07), mats.live, 0, 1.7, shelfZ + 0.9);
   scan.castShadow = scan.receiveShadow = false;
   dyn.add(scan);
   // how well each volume matches the question: a bar that rises as the search passes it
-  const score = [0.95, 0.22, 0.72, 0.18, 0.3, 0.1];
+  // (the Rev 4 volume is filtered out: the question names Rev 3)
+  const score = [0.95, 0.12, 0.34, 0.28, 0.18, 0.1];
   const bars = score.map((_, i) => {
     const b = part(boxGeo(1.1, 1.3, 0.2).translate(0, 0.65, 0), mats.accent, volX(i), 3.14, shelfZ + 0.6);
     b.castShadow = false;
@@ -114,10 +116,11 @@ export function retrieval(ctx: Ctx): Station[] {
   const cites = [0, 1, 2].map(() => link(mats.live));
   dyn.add(...cites);
 
-  // three retrieved pages: out of the 2024 volumes, along with the marble, onto the gate
-  const from = [0, 0, 2];
+  // three retrieved pages: out of the Rev 3 volume, along with the marble, onto the gate
+  const from = [0, 0, 0];
+  const off = [-0.3, 0.3, 0];
   const pages = from.map((v, i) => {
-    const m = part(boxGeo(1.0, 0.05, 1.3), mats.accent, volX(v) + (i === 1 ? 0.3 : -0.15), 1.7, shelfZ);
+    const m = part(boxGeo(1.0, 0.05, 1.3), mats.accent, volX(v) + off[i], 1.7, shelfZ);
     m.rotation.x = Math.PI / 2;
     dyn.add(m);
     return m;
@@ -138,8 +141,8 @@ export function retrieval(ctx: Ctx): Station[] {
   ctx.tag('rag-cite', 'Quote check', new Vector3(gx, 0, Z + 2.25), 'name');
 
   const tagT = new Vector3();
-  ctx.tag('rag-ask', '2024 is in scope', tagT, 'down');
-  ctx.tag('rag-ask', '2030 is out of scope', new Vector3(-22.95, 1.0, gz - 0.81), 'up');
+  ctx.tag('rag-ask', 'Rev. 3 is in scope', tagT, 'down');
+  ctx.tag('rag-ask', 'Rev. 5 is out of scope', new Vector3(-22.95, 1.0, gz - 0.81), 'up');
   ctx.tag('rag-find', 'Best matches go to the model', tagT, 'down');
   
   ctx.tag('rag-cite', 'Answer with citations', new Vector3(gx, 2.45, Z - 1.5), 'up');
@@ -148,7 +151,7 @@ export function retrieval(ctx: Ctx): Station[] {
     s0: S(1, -32),
     s1: S(1, 0),
     update(s, t, m) {
-      // the 2030 question rolls up to the block, stops, and is cleared away
+      // the Rev. 5 question rolls up to the block, stops, and is cleared away
       const g = (t * 0.22) % 1;
       ghost.position.x = lerp(-29, -23.6, ss(0, 0.45, g)) - 0.25 * Math.sin(Math.PI * clamp((g - 0.45) / 0.12));
       ghost.rotation.z = -ghost.position.x * 2;
@@ -186,7 +189,7 @@ export function retrieval(ctx: Ctx): Station[] {
         const a = w(s, -18.6 + i * 0.7, -15.4 + i * 0.7);
         const out = ss(0, 0.45, a);
         const fly = ss(0.35, 1, a);
-        const vx = volX(from[i]) + (i === 1 ? 0.3 : -0.15);
+        const vx = volX(from[i]) + off[i];
         const fx = m.x - 1.05 - i * 0.5;
         const fy = 1.35 + i * 0.17 + Math.sin(t * 1.7 + i) * 0.04;
         const fz = Z - 0.25 * i + 0.2;

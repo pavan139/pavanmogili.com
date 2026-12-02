@@ -19,13 +19,14 @@ function renderResponse(run, response) {
     const source = document.createElement('a');
     source.href = citation.href;
     source.textContent = citation.source;
-    caption.append('Verified IRS quote from ', source);
+    caption.append('Verified quote from ', source);
     figure.append(quote, caption);
     article.querySelector('.citations').append(figure);
   }
 
-  const year = response.year === null ? 'No year filter' : `IRS edition filter: ${response.year}`;
-  article.querySelector('.metadata').textContent = `${year}. Recorded response time: ${response.latency.toFixed(2)} s.`;
+  const editions = response.editions ? `Editions searched: ${response.editions.join(', ')}` : 'No edition filter';
+  const repaired = response.repaired ? ' Passed after one repair turn.' : '';
+  article.querySelector('.metadata').textContent = `${editions}.${repaired} Recorded response time: ${response.latency.toFixed(2)} s.`;
   return article;
 }
 
@@ -42,7 +43,7 @@ async function start() {
     select.append(...runs.map(({ label }, index) => new Option(label, `${index}`)));
   }
   second.selectedIndex = 1;
-  question.value = 'ira-limit-2025-50plus';
+  question.value = cases.find((c) => c.featured)?.id ?? cases[0].id;
 
   function render() {
     const item = cases[question.selectedIndex];
@@ -55,7 +56,7 @@ async function start() {
   const table = document.querySelector('#benchmark tbody');
   for (const run of runs) {
     const row = table.insertRow();
-    for (const text of [run.label, run.accuracy, run.support, run.refusals, run.latency]) {
+    for (const text of [run.label, run.accuracy, run.support, run.wrongEdition, run.refusals, run.latency]) {
       row.insertCell().textContent = text;
     }
   }

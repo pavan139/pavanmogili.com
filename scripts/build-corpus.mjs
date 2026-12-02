@@ -23,8 +23,6 @@ const SKIP = new Set(['pavan139']);
 
 /** Sentences matching any of these are never indexed. */
 const EXCLUDE = [
-  /82\.9%/, // plandesk "first run" number, not committed (did not reproduce)
-  /2024-edition page for a 2025 question/, // plandesk, only partly reproduced
   /9\.4288|13\.7142|batched run was slower/i, // servegate single-run timing, direction unstable
   /292\.9|204\.3|109\.8/, // speculative-decoding absolute timings, machine-specific
   /times faster/i,
