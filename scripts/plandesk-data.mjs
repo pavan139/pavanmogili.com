@@ -33,6 +33,7 @@ const EDITIONS = {
 };
 const RUNS = [
   ['full__gpt-5.4-mini', 'PlanDesk · gpt-5.4-mini'],
+  ['full__gpt-5.4', 'PlanDesk · gpt-5.4'],
   ['naive_rag__gpt-5.4-mini', 'Naive RAG · gpt-5.4-mini'],
   ['edition_only__gpt-5.4-mini', 'Edition filter, no checks · gpt-5.4-mini'],
   ['closed_book__gpt-5.4-mini', 'Closed book · gpt-5.4-mini'],
@@ -59,6 +60,22 @@ if (!runs.length || runs[0].name !== 'full__gpt-5.4-mini') throw new Error('full
 
 const pct = (m) => (m && m.pct !== null ? `${m.pct.toFixed(1)}%` : 'Unavailable');
 const frac = (m) => `${m.k}/${m.n}`;
+/** Rates on the blind test split, computed from the scored rows. */
+function testRates(run) {
+  const rows = Object.values(run.byId).map(([row]) => row).filter((row) => row.split === 'test');
+  const ans = rows.filter((x) => !x.should_abstain);
+  const una = rows.filter((x) => x.should_abstain);
+  const answered = rows.filter((x) => !x.abstained);
+  const r = (xs, f) => ({ k: xs.filter(f).length, n: xs.length, pct: xs.length ? (100 * xs.filter(f).length) / xs.length : null });
+  return {
+    accuracy: r(ans, (x) => x.correct),
+    supported: r(ans, (x) => x.supported === true),
+    wrongEdition: r(answered, (x) => x.wrong_edition),
+    forbidden: r(ans, (x) => x.forbidden_hit),
+    refused: r(una, (x) => x.abstained),
+    wronglyRefused: r(ans, (x) => x.abstained),
+  };
+}
 
 function outcome(row) {
   if (row.should_abstain) return row.abstained ? 'Correctly refused' : 'Answered outside the sources';
@@ -95,7 +112,7 @@ const featuredIds = new Set();
 const featured = FEATURE.map(([category, name, otherRun, otherLabel]) => {
   const other = runs.find((r) => r.name === otherRun);
   const pick = questions.find((q) => {
-    if (q.category !== category) return false;
+    if (q.category !== category || q.split !== 'test') return false;
     const [fr] = full.byId[q.id];
     const ok = q.abstain ? fr.abstained : fr.correct && fr.supported && !fr.wrong_edition;
     const [or] = other ? other.byId[q.id] : [{ correct: true }];
@@ -119,41 +136,36 @@ const featured = FEATURE.map(([category, name, otherRun, otherLabel]) => {
 const explorer = {
   sourceCommit: sha,
   n: questions.length,
-  runs: runs.map(({ label, summary }) => ({
-    label,
-    accuracy: pct(summary.answer_accuracy),
-    support: summary.mode === 'closed_book' ? 'Unavailable' : pct(summary.supported_by_gold_citation),
-    wrongEdition: summary.mode === 'closed_book' ? 'Unavailable' : frac(summary.wrong_edition_citation),
-    refusals: pct(summary.abstention_recall),
-    latency: `${summary.latency_p50_s.toFixed(2)} s`,
-  })),
+  runs: runs.map((run) => {
+    const t = testRates(run);
+    const cb = run.summary.mode === 'closed_book';
+    return {
+      label: run.label,
+      accuracy: pct(t.accuracy),
+      support: cb ? 'Unavailable' : pct(t.supported),
+      wrongEdition: cb ? 'Unavailable' : frac(t.wrongEdition),
+      refusals: pct(t.refused),
+      latency: `${run.summary.latency_p50_s.toFixed(2)} s`,
+    };
+  }),
   cases: questions.map((q) => ({
     id: q.id,
     question: q.question,
+    split: q.split,
     ...(featuredIds.has(q.id) ? { featured: true } : {}),
     responses: runs.map((run) => response(...run.byId[q.id])),
   })),
 };
 
 // --- figures content.ts quotes -----------------------------------------------------------------
-const s = full.summary;
-const nb = runs.find((r) => r.name === 'naive_rag__gpt-5.4-mini')?.summary;
-const cb = runs.find((r) => r.name === 'closed_book__gpt-5.4-mini')?.summary;
+const byName = Object.fromEntries(runs.map((r) => [r.name, r]));
 const figures = {
   sourceCommit: sha,
   questions: questions.length,
-  answerable: s.answer_accuracy.n,
-  outOfScope: s.abstention_recall.n,
-  test: s.by_split.test,
-  full: {
-    accuracy: s.answer_accuracy,
-    supported: s.supported_by_gold_citation,
-    wrongEdition: s.wrong_edition_citation,
-    refused: s.abstention_recall,
-    forbidden: s.forbidden_value_in_answer,
-  },
-  naive: nb && { accuracy: nb.answer_accuracy, wrongEdition: nb.wrong_edition_citation, forbidden: nb.forbidden_value_in_answer, refused: nb.abstention_recall },
-  closedBook: cb && { accuracy: cb.answer_accuracy, refused: cb.abstention_recall, forbidden: cb.forbidden_value_in_answer },
+  test: questions.filter((q) => q.split === 'test').length,
+  dev: questions.filter((q) => q.split !== 'test').length,
+  blindTest: Object.fromEntries(runs.map((r) => [r.name, testRates(r)])),
+  dev_full_mini: full.summary.by_split.dev,
 };
 
 writeFileSync(join(ROOT, 'public', 'plandesk', 'recorded-evals.json'), JSON.stringify(explorer));

@@ -38,7 +38,7 @@ async function start() {
   const question = controls.querySelector('[name="question"]');
   const first = controls.querySelector('[name="first"]');
   const second = controls.querySelector('[name="second"]');
-  question.append(...cases.map(({ question, id }) => new Option(question, id)));
+  question.append(...cases.map(({ question, id, split }) => new Option(`${split === 'test' ? 'Blind test' : 'Development'} · ${question}`, id)));
   for (const select of [first, second]) {
     select.append(...runs.map(({ label }, index) => new Option(label, `${index}`)));
   }
