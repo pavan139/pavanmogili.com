@@ -13,39 +13,38 @@ and runs in the browser only: no server, no trackers, no third-party requests.
   and its figure with the denominator; what the project is, the full figure, its caveat and
   its links open under that line. The last stop is the response, and from there the lane runs
   back to the first: the tour is a circuit.
-- **The first stop is a search of the project READMEs.** It runs in the browser over the READMEs of the projects
-  on the site, with no model and no server. It answers by quoting those READMEs, or refuses
+- **Search.** The first stop searches the project READMEs. It runs in the browser over the
+  READMEs of the projects on the site, with no model and no server. It answers by quoting those READMEs, or refuses
   when there is nothing to quote.
-- **The first screen** is type and one picture: the name, one line on the work, one button,
+- **First screen.** Text and one picture: the name, one line on the work, one button,
   the current job, and the model of the whole system. All of the type is in the first paint,
   and the picture appears as soon as it is ready. The request sets off round the circuit and
   every mechanism works as it passes. A drag turns the table.
-- **One margin.** The bar, the first screen, the tour and the one-page view share one page
+- **Layout.** The bar, the first screen, the tour and the one-page view share one page
   margin, and every line of words begins on it. On a phone the picture is above and the words
   are in a sheet of one height below it, so nothing jumps from stop to stop. On a wide screen
   the words are one column on the left margin, the picture is beside it, and the line of
   stops runs under the picture, level with Back and Next. Every stop's words fit a phone
   without scrolling, and a browser test measures that at every stop.
-- **Every word is type.** Nothing a visitor has to read is lettered into the 3D scene. Words
+- **Labels.** Nothing a visitor has to read is drawn into the 3D scene. Words
   on the model are HTML pinned to points in it. A note is a few words joined to its point by
   a fine leader, and all the notes on one side of a mechanism stand on one line. A name sits
-  on the part it names. At a stop the view is square to the page and still, so the words do
-  not move; only the lamp does.
-- **The table is a plan, and its parts are pop-ups.** A part that is folded away leaves its
-  outline on the table, so a stop shows one mechanism standing in a drawing of all the
-  others. It stands up the way folded card does when a book opens, swinging on a hinge at
-  its own foot.
-- **Hands-free.** Play walks the tour on its own, holding each stop for as long as its
+  on the part it names. At a stop the view is square to the page and still, so the words stay
+  put while the lamp moves.
+- **Folding parts.** A part that is folded away leaves its outline on the table, so a stop
+  shows one mechanism standing in a drawing of all the others. A part stands up by swinging
+  on a hinge at its own foot.
+- **Autoplay.** Play walks the tour on its own, holding each stop for as long as its
   paragraph takes to read. On a phone a swipe steps to the next stop or back. A click or tap
   on the model plays the current stop again.
 - **Whole table** raises everything again and names the five parts of the system on it. A
   name goes to the first stop of its part; a drag turns the table. The tour ends there: a
   moment after the request reaches the last stop, the view draws back to the whole table.
-- **One flat page.** The page is a plain light gray (`#f3f3f3`). There are no cards. The
+- **Page.** The page is a plain light gray (`#f3f3f3`). There are no cards. The
   model has no frame and no ground of its own: the table top is the page's own color, and the
   picture fades evenly into the page at its edges. All type is one sans (Instrument Sans),
   with hairline rules and one accent color.
-- **Plain shading, under a low lamp.** A neutral ground, white forms, charcoal for the heavy
+- **Shading and light.** A neutral ground, white forms, charcoal for the heavy
   parts, and one accent, vermilion, for the request and whatever it sets to work. Every form
   has a thin gray outline. One low lamp throws long soft shadows across the table and leans
   towards the pointer. There is no grain, dither or noise in the picture, and nothing pulses.
