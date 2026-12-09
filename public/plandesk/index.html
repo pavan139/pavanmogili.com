@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Compare 42 PlanDesk test cases across four evaluation runs, with saved model answers and links to verified IRS quotes.">
   <meta name="author" content="Pavan Reddy Mogili">
-  <meta name="theme-color" content="#f5efea">
+  <meta name="theme-color" content="#f3f3f3">
   <title>PlanDesk RAG evaluation results | Pavan Reddy Mogili</title>
   <link rel="canonical" href="https://pavanmogili.com/plandesk/">
   <meta property="og:type" content="website">
@@ -21,14 +21,14 @@
   <script type="module" src="./explorer.js"></script>
 </head>
 <body>
-  <header><a href="../#plandesk-demo">← Pavan Reddy Mogili’s portfolio</a></header>
+  <header><a href="../#plandesk-demo">Back to Pavan Reddy Mogili’s portfolio</a></header>
   <main>
     <h1>PlanDesk evaluation results</h1>
     <p>PlanDesk looks up archived IRS publications before it answers a U.S. retirement-plan question. I tested this retrieval-augmented generation (RAG) setup on 42 questions based on the 2024 and 2025 editions. Compare any two of the four recorded runs below.</p>
     <p>With GPT-5.4-mini, PlanDesk got 34 of 35 in-scope questions right. A cited IRS quote directly supported the answer in 33 of 35 cases. PlanDesk declined all seven questions outside the sources.</p>
     <p class="sources">
-      <a href="https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md">Read the evaluation report</a> ·
-      <a href="https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results">Browse the saved run files</a> ·
+      <a href="https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md">Read the evaluation report</a>
+      <a href="https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results">Browse the saved run files</a>
       <a href="https://plandesk-evals.streamlit.app/">Explore on Streamlit</a>
     </p>
     <p id="status" role="status">Turn on JavaScript to compare individual answers, or read the evaluation report linked above.</p>

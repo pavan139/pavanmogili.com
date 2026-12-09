@@ -67,7 +67,6 @@ export function inference(ctx: Ctx): Station[] {
   ctx.tag('batch-wait', '7 requests waiting', new Vector3(slot(3), 1.0, Z), 'up', new Vector3(slot(3), 1.3, tz - 0.4));
   const tagM2 = new Vector3();
   ctx.tag('batch-wait', '8th in the queue', tagM2, 'down');
-  ctx.tag('batch-go', '8 requests, 1 model call', new Vector3(gateX, 2.56, Z - 1.5), 'up');
 
   const servegate: Station = {
     s0: S(2, 24) - 12,
@@ -116,7 +115,7 @@ export function inference(ctx: Ctx): Station[] {
   batch.box('ink', 8, BASE, 3.1, 0, Z + 2.45);
   batch.box('ink', 8, BASE - 1.5, 1.8, 0, Z, 1.5);
   for (const sx of [-1, 1]) for (const sz of [-1, 1]) batch.box('ink', 0.3, TOP - BASE, 0.3, sx * 3.8, Z + sz * 3.8, BASE);
-  dyn.add(wallText('THE MODEL', 0, 1.05, Z + 4.02, { h: 0.5, weight: 700, track: 0.24, color: '#f4f2ec' }));
+  dyn.add(wallText('The model', 0, 1.05, Z + 4.02, { h: 0.5, weight: 700, color: '#f3f3f3' }));
   const LAYERS = 9;
   const layerY = (i: number) => BASE + 0.4 + i * 0.5;
   const sheets: Mesh[] = [];
@@ -133,17 +132,16 @@ export function inference(ctx: Ctx): Station[] {
   shell.renderOrder = 3;
   dyn.add(shell);
   const model: Station = {
-    // always animated: it idles with a slow breath and is visible from most of the table
+    // (visible from most of the table: it is kept up to date everywhere)
     s0: -1e9,
     s1: 1e9,
     update(s, t) {
       const inside = w(s, 4.6, 3.2) * (1 - w(s, -3.2, -4.6));
-      // a wave climbs the layers, each one swelling as the signal passes through it:
-      // slow and slight at rest, quicker and fuller during a forward pass
-      const rate = lerp(0.9, 4.2, inside);
+      // during a forward pass a wave climbs the layers, each one swelling as the signal passes
+      // through it; at rest the layers are still
       for (let i = 0; i < sheets.length; i++) {
-        const pulse = Math.max(0, Math.sin(t * rate - i * 0.75)) ** 3;
-        sheets[i].scale.y = lerp(0.4 + 0.3 * pulse, 0.45 + 1.2 * pulse, inside);
+        const pulse = Math.max(0, Math.sin(t * 4.2 - i * 0.75)) ** 3;
+        sheets[i].scale.y = lerp(0.45, 0.45 + 1.2 * pulse, inside);
       }
     },
   };
@@ -219,7 +217,7 @@ export function inference(ctx: Ctx): Station[] {
         } else if (d) {
           d.scale.setScalar(laid * (1 - ss(0.3, 0.6, v)) + 1e-4);
           f.scale.set(1, lerp(0.02, 1, back(v)), 1);
-          f.position.y = 0.19 * lerp(0.15, 1, v) + (v >= 1 ? 0.05 * Math.max(0, Math.sin(t * 2.4 + k * 0.7)) ** 4 : 0);
+          f.position.y = 0.19 * lerp(0.15, 1, v);
           f.visible = v > 0.02;
         } else {
           f.position.y = lerp(1.6, 0.19, v);

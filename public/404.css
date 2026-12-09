@@ -1,10 +1,8 @@
 @font-face { font-family: 'Instrument Sans'; src: url('/fonts/instrument-sans-v2.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
-@font-face { font-family: 'Instrument Serif'; src: url('/fonts/instrument-serif-v1.woff2') format('woff2'); font-weight: 400; font-display: swap; }
-html { background: #f5efea; color: #23262d; color-scheme: light; }
+html { background: #f3f3f3; color: #17191d; color-scheme: light; }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 400 1.0625rem/1.6 'Instrument Sans', system-ui, sans-serif; }
 main { padding: 32px; max-width: 32rem; }
-.code { font: 400 clamp(5rem, 20vw, 9rem)/0.9 'Instrument Serif', 'Times New Roman', serif; color: #b8341c; margin: 0 0 12px; }
-h1 { font: 400 clamp(2rem, 5vw, 2.8rem)/1.05 'Instrument Serif', 'Times New Roman', serif; margin: 0 0 12px; }
-p { color: #4b4f58; }
+h1 { font: 600 clamp(1.75rem, 5vw, 2.5rem)/1.1 'Instrument Sans', system-ui, sans-serif; letter-spacing: -0.025em; margin: 0 0 12px; }
+p { color: #454850; }
 a { color: #b8341c; font-weight: 600; }
 a:focus-visible { outline: 2px solid #b8341c; outline-offset: 3px; }

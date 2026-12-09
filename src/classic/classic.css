@@ -3,9 +3,9 @@
    everything the first screen needs is here; the tour's own styles (src/run/run.css) arrive
    with the tabletop.
 
-   One sheet of paper, ink, one accent. A display serif for what is said large, a sans for
-   everything that is read. One margin (--m) is shared by the bar, the first screen, the tour
-   and the one-page view, so every left edge on the site is the same edge.
+   A plain light grey page, near-black type, one accent. One typeface (Instrument Sans) for
+   headings and text. One margin (--m) is shared by the bar, the first screen, the tour and
+   the one-page view, so every left edge on the site is the same edge.
    ========================================================================== */
 
 @font-face {
@@ -14,21 +14,7 @@
   font-weight: 400 700;
   font-display: swap;
 }
-@font-face {
-  font-family: 'Instrument Serif';
-  src: url('/fonts/instrument-serif-v1.woff2') format('woff2');
-  font-weight: 400;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: 'Instrument Serif';
-  src: url('/fonts/instrument-serif-italic-v1.woff2') format('woff2');
-  font-weight: 400;
-  font-style: italic;
-  font-display: swap;
-}
-/* local faces tuned to the two above, so nothing moves when they arrive */
+/* a local face tuned to the one above, so nothing moves when it arrives */
 @font-face {
   font-family: 'Instrument Fallback';
   src: local('Arial'), local('Helvetica'), local('Liberation Sans');
@@ -36,30 +22,19 @@
   ascent-override: 98%;
   descent-override: 24%;
 }
-@font-face {
-  font-family: 'Instrument Serif Fallback';
-  src: local('Times New Roman'), local('Times'), local('Liberation Serif');
-  size-adjust: 83%;
-  ascent-override: 119%;
-  descent-override: 37%;
-  line-gap-override: 0%;
-}
 
 :root {
-  /* the paper: the page, and the bare paper the tabletop's picture fades into (uPaper in
-     run/stage.ts is the same colour). This exact value is one a compressed picture can hold
-     to the last digit, so the paper of the plate on the one-page view is the page's too. */
-  --paper: #f5efea;
-  --paper-raised: #fbf8f4;
+  /* the page, and the bare ground the tabletop's picture fades into (uPaper in run/stage.ts
+     is the same colour). A neutral grey (R = G = B) survives a compressed picture exactly, so
+     the ground of the plate on the one-page view is the page's too. */
+  --paper: #f3f3f3;
   /* ink, in three strengths: what is read, what supports it, and what only labels */
   --ink: #17191d;
   --ink-2: #454850;
   --ink-3: #62656c;
   --rule: rgba(23, 25, 29, 0.14);
   --rule-strong: rgba(23, 25, 29, 0.3);
-  --balsa: #dedbd5;
   --accent: #b8341c;
-  --font-display: 'Instrument Serif', 'Instrument Serif Fallback', 'Times New Roman', serif;
   --font-ui: 'Instrument Sans', 'Instrument Fallback', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   /* the page margin */
   --m: clamp(20px, 6.15vw, 24px);
@@ -174,7 +149,7 @@ button {
   min-height: 48px;
   padding: 0 22px;
   border: 1px solid var(--rule-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   color: var(--ink);
   font: 600 0.9375rem/1 var(--font-ui);
@@ -224,8 +199,8 @@ button {
   pointer-events: auto;
 }
 .bar-name {
-  font: 400 1.375rem/1 var(--font-display);
-  letter-spacing: -0.005em;
+  font: 600 1.0625rem/1 var(--font-ui);
+  letter-spacing: -0.01em;
   color: var(--ink);
   text-decoration: none;
   white-space: nowrap;
@@ -249,32 +224,29 @@ button {
   text-decoration-thickness: 1px;
   text-underline-offset: 0.3em;
 }
+/* the view switch is a link-like button, the same as its neighbours */
 .bar-button {
   position: relative;
-  height: 34px;
-  padding: 0 14px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 999px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
   background: none;
   font: 600 0.875rem/1 var(--font-ui);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-decoration-color: var(--rule-strong);
+  text-underline-offset: 0.3em;
   white-space: nowrap;
   cursor: pointer;
-  transition: border-color 0.16s;
-}
-/* (a finger gets the full height of the bar) */
-.bar-button::after {
-  content: '';
-  position: absolute;
-  inset: -7px -4px;
 }
 .bar-button:hover {
-  border-color: var(--ink);
+  text-decoration-color: currentColor;
 }
 /* (on the one-page view it has a ground, and its two ends are on the page's own column: the
    name stands over the left edge of the text below it) */
 html:not(.world) .bar {
   padding-inline: max(var(--m), calc(50% - 32rem + var(--m)));
-  background: rgba(245, 239, 234, 0.95);
+  background: var(--paper);
   box-shadow: 0 1px 0 var(--rule);
 }
 html:not(.world) .when-world,
@@ -362,23 +334,9 @@ html.world .intro {
   height: 100dvh;
   pointer-events: none;
 }
-/* entering the tour: the first screen's words go, and the tour's come in (src/run/run.css) */
+/* entering the tour: the first screen's words go, and the tour's take their place */
 html.world.is-entered .intro {
-  animation: intro-out 0.26s ease forwards;
-}
-html.world.is-entered .intro * {
-  pointer-events: none;
-}
-@keyframes intro-out {
-  to {
-    opacity: 0;
-    visibility: hidden;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  html.world.is-entered .intro {
-    display: none;
-  }
+  display: none;
 }
 .intro-copy {
   display: flex;
@@ -391,17 +349,10 @@ html.world.is-entered .intro * {
 .intro-foot {
   pointer-events: auto;
 }
-.intro-kicker {
-  margin: 0 0 8px;
-  font: 600 0.75rem/1.4 var(--font-ui);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent);
-}
 .intro-name {
   margin: 0 0 12px;
-  font: 400 min(11.8vw, 5rem) / 1 var(--font-display);
-  letter-spacing: -0.015em;
+  font: 600 min(9.2vw, 3.5rem) / 1.04 var(--font-ui);
+  letter-spacing: -0.025em;
   white-space: nowrap;
 }
 .intro-lede {
@@ -423,19 +374,6 @@ html.world.is-entered .intro * {
   background: none;
   border-color: var(--rule-strong);
   color: var(--ink-2);
-}
-.intro-enter:not([disabled])::after {
-  content: '';
-  width: 0.45em;
-  height: 0.45em;
-  margin-left: 2px;
-  border: solid currentColor;
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-  transition: transform 0.2s var(--ease);
-}
-.intro-enter:not([disabled]):hover::after {
-  transform: translateX(3px) rotate(45deg);
 }
 .intro-progress {
   position: absolute;
@@ -465,31 +403,8 @@ html.world.is-entered .intro * {
 html.world-ready .intro-progress {
   opacity: 0;
 }
-/* three results, each with its denominator: one row, three equal columns */
-.intro-proof {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 18px 0 0;
-  padding: 14px 0 0;
-  border-top: 1px solid var(--rule);
-}
-.intro-proof li {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font: 400 0.78125rem/1.3 var(--font-ui);
-  color: var(--ink-2);
-  text-wrap: balance;
-}
-.intro-proof strong {
-  font: 400 1.625rem/1 var(--font-display);
-  letter-spacing: -0.01em;
-  color: var(--ink);
-  white-space: nowrap;
-}
 .intro-now {
-  margin: 12px 0 0;
+  margin: 16px 0 0;
   font: 400 0.8125rem/1.4 var(--font-ui);
   color: var(--ink-2);
   text-wrap: pretty;
@@ -497,20 +412,17 @@ html.world-ready .intro-progress {
 .intro-open {
   display: none;
 }
-/* an upright screen with room to spare (a tablet): the button and the results keep a measure */
+/* an upright screen with room to spare (a tablet): the button keeps a measure */
 @media (min-width: 600px) {
   .intro-enter {
     width: auto;
     min-width: 16rem;
   }
-  .intro-proof {
-    max-width: 34rem;
-  }
   .intro-lede {
     font-size: 1.1875rem;
   }
 }
-/* a short phone: the results keep their figures and lose nothing else */
+/* a short phone: the line under the button goes */
 @media (max-height: 620px) {
   .intro-now {
     display: none;
@@ -529,18 +441,14 @@ html.world-ready .intro-progress {
     padding-right: 0;
     padding-bottom: calc(var(--m) * 0.6);
   }
-  .intro-kicker {
-    margin-bottom: clamp(10px, 2vh, 18px);
-    font-size: 0.8125rem;
-  }
   .intro-name {
     margin-bottom: clamp(16px, 3.2vh, 30px);
-    font-size: clamp(3rem, min(8.1vw, 15.5vh), 7.5rem);
-    line-height: 0.94;
-    letter-spacing: -0.02em;
+    font-size: clamp(2.25rem, min(5.8vw, 11vh), 5.25rem);
+    line-height: 1;
+    letter-spacing: -0.03em;
     white-space: normal;
     /* two lines: the given names, then the family name */
-    max-width: 5.6em;
+    max-width: 6.4em;
   }
   .intro-lede {
     max-width: 23em;
@@ -552,21 +460,9 @@ html.world-ready .intro-progress {
     min-width: 13rem;
     padding: 0 30px;
   }
-  .intro-proof {
-    gap: clamp(16px, 2.4vw, 36px);
-    max-width: 31rem;
-    margin-top: clamp(18px, 3.4vh, 30px);
-    padding-top: clamp(14px, 2.4vh, 22px);
-  }
-  .intro-proof li {
-    font-size: 0.8125rem;
-  }
-  .intro-proof strong {
-    font-size: clamp(1.75rem, 2.5vw, 2.25rem);
-  }
   .intro-now {
     max-width: 31rem;
-    margin-top: clamp(12px, 2vh, 18px);
+    margin-top: clamp(14px, 2.4vh, 22px);
   }
   .intro-open {
     display: inline;
@@ -583,13 +479,9 @@ html.world-ready .intro-progress {
     padding-top: calc(var(--bar-h) + env(safe-area-inset-top));
     padding-bottom: 12px;
   }
-  .intro-kicker {
-    margin-bottom: 6px;
-    font-size: 0.71875rem;
-  }
   .intro-name {
     margin-bottom: 10px;
-    font-size: clamp(2.25rem, 12vh, 3.25rem);
+    font-size: clamp(1.75rem, 9vh, 2.5rem);
   }
   .intro-lede {
     font-size: 0.9375rem;
@@ -598,18 +490,6 @@ html.world-ready .intro-progress {
   .intro-enter {
     min-height: 42px;
     min-width: 11rem;
-  }
-  .intro-proof {
-    gap: 14px;
-    margin-top: 10px;
-    padding-top: 8px;
-  }
-  .intro-proof li {
-    font-size: 0.75rem;
-    gap: 2px;
-  }
-  .intro-proof strong {
-    font-size: 1.25rem;
   }
   .intro-now {
     display: none;
@@ -648,8 +528,8 @@ main.classic {
 }
 .c-plate-open {
   padding: 6px 14px;
-  border: 1px solid var(--rule);
-  border-radius: 999px;
+  border: 1px solid var(--rule-strong);
+  border-radius: 6px;
   background: none;
   color: var(--ink);
   font: 600 0.875rem/1.2 var(--font-ui);
@@ -672,8 +552,8 @@ main.classic:focus {
   padding-bottom: 32px;
 }
 .c-name {
-  font: 400 clamp(3.4rem, 11vw, 6.5rem)/0.92 var(--font-display);
-  letter-spacing: -0.015em;
+  font: 600 clamp(2.5rem, 8vw, 4.5rem)/1 var(--font-ui);
+  letter-spacing: -0.03em;
   margin-bottom: 18px;
 }
 .c-role {
@@ -753,57 +633,13 @@ main.classic:focus {
   font-size: 0.9375rem;
   color: var(--ink-2);
 }
-.c-hero-evidence {
-  margin-top: 26px;
-  max-width: 44rem;
-}
-.c-hero-evidence h2 {
-  margin: 0 0 9px;
-  font: 650 0.9375rem/1.3 var(--font-ui);
-}
-.c-proof {
-  display: grid;
-  gap: 12px;
-}
-.c-proof li {
-  display: grid;
-  grid-template-columns: 6.6rem 1fr;
-  gap: 14px;
-  padding-top: 12px;
-  border-top: 1px solid var(--rule);
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-}
-@media (min-width: 960px) {
-  .c-hero {
-    display: grid;
-    grid-template-columns: minmax(0, 5fr) minmax(0, 4fr);
-    column-gap: clamp(36px, 4vw, 60px);
-    align-items: center;
-    padding-bottom: 20px;
-  }
-  .c-hero .c-name {
-    font-size: clamp(4.35rem, 6.3vw, 5.65rem);
-  }
-  .c-hero-evidence {
-    margin-top: 0;
-  }
-  .c-proof li {
-    grid-template-columns: 5.1rem minmax(0, 1fr);
-    gap: 12px;
-  }
-}
-.figure {
-  font: 400 1.75rem/1.1 var(--font-display);
-  color: var(--ink);
-}
 .c-nav {
   position: sticky;
   top: var(--bar-h);
   z-index: 5;
   margin: 24px calc(-1 * var(--m)) 0;
   padding: 12px var(--m);
-  background: rgba(245, 239, 234, 0.95);
+  background: var(--paper);
   border-top: 1px solid var(--rule);
   border-bottom: 1px solid var(--rule);
 }
@@ -832,9 +668,9 @@ main.classic:focus {
   }
 }
 .c-title {
-  font: 400 clamp(2.3rem, 5.2vw, 3.5rem)/1 var(--font-display);
-  letter-spacing: -0.01em;
-  margin-bottom: 18px;
+  font: 600 clamp(1.75rem, 3.8vw, 2.5rem)/1.1 var(--font-ui);
+  letter-spacing: -0.025em;
+  margin-bottom: 16px;
 }
 .c-intro {
   max-width: var(--measure);
@@ -847,7 +683,8 @@ main.classic:focus {
 }
 .c-work h3,
 .c-layer h3 {
-  font: 400 2rem/1.08 var(--font-display);
+  font: 600 1.5rem/1.2 var(--font-ui);
+  letter-spacing: -0.015em;
   margin-bottom: 12px;
 }
 .c-work h3 a {
@@ -864,21 +701,6 @@ main.classic:focus {
   margin-top: 6px;
   font: 500 0.9375rem/1.3 var(--font-ui);
   color: var(--ink-2);
-}
-.c-results {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 28px;
-  margin: 16px 0 10px;
-}
-.c-results li {
-  font-size: 0.9375rem;
-  color: var(--ink-2);
-}
-.c-results .figure {
-  display: block;
-  font-size: 2rem;
-  color: var(--accent);
 }
 .c-points,
 .c-handles,
@@ -911,7 +733,8 @@ main.classic:focus {
 }
 .replay h4 {
   margin: 0 0 8px;
-  font: 400 1.75rem/1.1 var(--font-display);
+  font: 600 1.25rem/1.2 var(--font-ui);
+  letter-spacing: -0.01em;
 }
 .replay-case {
   border-top: 1px solid var(--rule);
@@ -923,9 +746,6 @@ main.classic:focus {
   padding: 11px 0;
   font-weight: 650;
   cursor: pointer;
-}
-.replay-case summary::marker {
-  color: var(--accent);
 }
 .replay-case .ex-q {
   margin: 4px 0 16px;
@@ -941,14 +761,11 @@ main.classic:focus {
     grid-template-columns: 1fr 1fr;
   }
 }
-/* A rule marks each archived response. */
+/* each archived response sits under a hairline */
 .exchange {
   min-width: 0;
-  padding-left: 16px;
-  border-left: 2px solid var(--accent);
-}
-.exchange + .exchange {
-  border-left-color: var(--rule-strong);
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
 }
 .exchange p {
   margin: 0 0 8px;
@@ -970,12 +787,16 @@ mark {
   background: linear-gradient(transparent 0.6em, rgba(184, 52, 28, 0.14) 0.6em);
   color: inherit;
 }
-.ex-quote figcaption,
-.replay-sources {
+.ex-quote figcaption {
   font-size: 0.875rem;
 }
-.replay-sources {
-  margin-top: 12px;
+/* a row of links, spaced apart instead of joined by dots */
+.c-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 20px;
+  margin: 12px 0 1em;
+  font-size: 0.9375rem;
 }
 .c-layer {
   padding: 22px 0;
@@ -985,10 +806,12 @@ mark {
 .c-handles li {
   color: var(--ink-2);
 }
-.c-handles strong {
-  color: var(--ink);
-}
+/* the name of a failure, or of a lab, on its own line above what it says */
+.c-handles strong,
 .lab {
+  display: block;
+  width: fit-content;
+  color: var(--ink);
   font-weight: 650;
 }
 .result {
@@ -1005,9 +828,9 @@ mark {
   flex: 1;
   min-width: 0;
   min-height: 50px;
-  padding: 0 22px;
+  padding: 0 16px;
   border: 1px solid var(--rule-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   color: var(--ink);
   font: 500 1.0625rem/1.2 var(--font-ui);
@@ -1029,7 +852,7 @@ mark {
   min-height: 34px;
   padding: 0 12px;
   border: 1px solid var(--rule);
-  border-radius: 17px;
+  border-radius: 6px;
   background: none;
   font-size: 0.875rem;
   color: var(--ink-2);
@@ -1057,14 +880,8 @@ mark {
   font-size: 0.8125rem;
   color: var(--ink-2);
 }
-.answer-verified {
-  font-weight: 700;
-  color: var(--accent);
-  margin-right: 10px;
-}
 .answer-refusal {
-  padding: 2px 0 2px 20px;
-  border-left: 2px solid var(--balsa);
+  padding: 0;
 }
 .answer-summary {
   font-size: 0.875rem;
@@ -1113,7 +930,8 @@ mark {
   border: 1px solid var(--rule);
 }
 .c-email {
-  font: 400 clamp(1.7rem, 4.4vw, 2.6rem)/1.1 var(--font-display);
+  font: 600 clamp(1.375rem, 3.4vw, 2rem)/1.2 var(--font-ui);
+  letter-spacing: -0.015em;
   overflow-wrap: anywhere;
 }
 .c-footer {
@@ -1126,13 +944,6 @@ mark {
 @media (max-width: 640px) {
   .c-contact {
     grid-template-columns: 1fr;
-  }
-  .c-proof li {
-    grid-template-columns: 4.75rem minmax(0, 1fr);
-    gap: 10px;
-  }
-  .c-proof .figure {
-    font-size: 1.5rem;
   }
   .c-path li {
     grid-template-columns: 1fr;
@@ -1154,12 +965,9 @@ mark {
   margin-top: 20px;
 }
 .c-concepts-name {
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-  color: var(--accent);
   margin-bottom: 8px;
+  font: 600 1.125rem/1.3 var(--font-ui);
+  color: var(--ink);
 }
 .c-concepts-list {
   margin: 0;

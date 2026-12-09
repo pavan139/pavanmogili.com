@@ -46,8 +46,9 @@ export function retrieval(ctx: Ctx): Station[] {
   const scan = part(boxGeo(0.07, 2.7, 0.07), mats.live, 0, 1.7, shelfZ + 0.9);
   scan.castShadow = scan.receiveShadow = false;
   dyn.add(scan);
-  // how well each volume matches the question: a bar that rises as the search passes it
-  const score = [0.95, 0.22, 0.72, 0.18, 0.3, 0.1];
+  // a bar rises over each volume that a passage is taken from (see `from`, below), as the
+  // search passes it; the others have none
+  const score = [0.9, 0, 0.9, 0, 0, 0];
   const bars = score.map((_, i) => {
     const b = part(boxGeo(1.1, 1.3, 0.2).translate(0, 0.65, 0), mats.accent, volX(i), 3.14, shelfZ + 0.6);
     b.castShadow = false;
@@ -163,15 +164,15 @@ export function retrieval(ctx: Ctx): Station[] {
       scan.visible = searching || idle >= 0;
       for (let i = 0; i < 6; i++) {
         const seen = sweep >= 0.999 ? 1 : ss(volX(i) - 0.7, volX(i) + 0.5, sx);
-        const near = idle >= 0 ? Math.max(0, 1 - Math.abs(sx - volX(i)) / 1.2) : 0;
-        bars[i].scale.y = Math.max(1e-3, back(seen) * score[i] * (1 + 0.18 * near));
+        bars[i].scale.y = Math.max(1e-3, back(seen) * score[i]);
+        bars[i].visible = score[i] > 0;
       }
       setLink(beam, m.x, 0.9, m.z - 0.4, sx, 1.9, shelfZ + 0.9, searching ? 0.035 : 0);
       // the question rises into the space and finds its neighbours
       const live = ss(0, 0.08, sweep) * (1 - w(s, -10.6, -8.6));
       const rise = ss(0, 0.6, sweep);
       query.position.set(lerp(m.x, qEnd.x, rise), lerp(0.9, qEnd.y, rise), lerp(m.z, qEnd.z, rise));
-      query.scale.setScalar(Math.max(1e-3, live * (0.26 + 0.03 * Math.sin(t * 4))));
+      query.scale.setScalar(Math.max(1e-3, live * 0.26));
       const found = back(ss(0.62, 0.9, sweep)) * live;
       for (let i = 0; i < 3; i++) {
         hits[i].scale.setScalar(Math.max(1e-3, found * 0.19));
@@ -188,7 +189,7 @@ export function retrieval(ctx: Ctx): Station[] {
         const fly = ss(0.35, 1, a);
         const vx = volX(from[i]) + (i === 1 ? 0.3 : -0.15);
         const fx = m.x - 1.05 - i * 0.5;
-        const fy = 1.35 + i * 0.17 + Math.sin(t * 1.7 + i) * 0.04;
+        const fy = 1.35 + i * 0.17;
         const fz = Z - 0.25 * i + 0.2;
         let x = lerp(vx, fx, fly);
         let y = lerp(1.7, fy, fly);
@@ -205,7 +206,7 @@ export function retrieval(ctx: Ctx): Station[] {
       }
       boom.position.y = lerp(0.75, 1.95, back(w(s, -8.9, -8.0)));
       const tie = w(s, gx + 0.5, gx + 1.3) * (1 - w(s, gx + 5.5, gx + 8));
-      for (let i = 0; i < 3; i++) setLink(cites[i], gx, 2.46, Z + (i - 1) * 0.86, m.x, 0.95, m.z, tie * (0.028 + 0.008 * Math.sin(t * 5 + i * 2)));
+      for (let i = 0; i < 3; i++) setLink(cites[i], gx, 2.46, Z + (i - 1) * 0.86, m.x, 0.95, m.z, tie * 0.028);
       const lift = w(s, -18.4, -17.2) * (1 - w(s, -10.2, -9));
       tagT.set(m.x - 1.2 * lift, 0.1, m.z + 0.95);
     },
@@ -251,7 +252,7 @@ export function retrieval(ctx: Ctx): Station[] {
     update(s, _t, m) {
       const px = clamp(m.z > Z - 0.1 ? m.x : s < S(1, 0) ? 2.6 : 17.4, 2.6, 17.4);
       pointer.position.x = px;
-      pointer.position.y = 0.6 + 0.05 * Math.sin(_t * 3);
+      pointer.position.y = 0.6;
       now.position.x = px;
       const rec = w(s, 12.2, 13.4); // the correction is recorded in March
       cora.position.y = lerp(-1.2, 1.5, back(rec));

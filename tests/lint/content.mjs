@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
- * Content lint for dist/: banned copy and emoji, the truth rules, JSON-LD, head and Open
- * Graph, in-page anchors, CSP hazards in the HTML, and files that must not ship.
+ * Content lint for dist/: banned copy and emoji, the truth rules, the voice of the copy, the
+ * marks of a generated page (slop), JSON-LD, head and Open Graph, in-page anchors, CSP
+ * hazards in the HTML, and files that must not ship.
  *
  *   node tests/lint/content.mjs [--dist dist] [--strict]
  *   import { lintContent } from './content.mjs'; const { errors, warnings } = await lintContent();
@@ -13,7 +14,20 @@
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
-import { ALLOW, BANNED_COPY, EMOJI, TRUTH_RULES, TYPOGRAPHIC_OK, VOICE_EXEMPT, VOICE_RULES } from './rules.mjs';
+import {
+  ALLOW,
+  BANNED_COPY,
+  EMOJI,
+  SHORTEST_SENTENCE,
+  SLOP_COPY,
+  SLOP_STYLE,
+  SLOP_TEXT,
+  TRUTH_RULES,
+  TYPOGRAPHIC_OK,
+  VOICE_EXEMPT,
+  VOICE_RULES,
+  isCream,
+} from './rules.mjs';
 
 const TEXT = new Set(['.html', '.js', '.mjs', '.css', '.json', '.webmanifest', '.txt', '.xml', '.svg']);
 
@@ -34,6 +48,125 @@ const clip = (s, i, len, pad = 50) =>
 
 /** Sentences and string literals: the unit within which "anchor near term" is judged. */
 const segments = (text) => text.split(/(?<=[.!?])\s+|["'`{};<>]|\\n|\\"/);
+
+/** Every #rgb, #rrggbb, #rrggbbaa and rgb()/rgba() color in a text, as [r, g, b] with where it was. */
+export function* colors(text) {
+  for (const m of text.matchAll(/#([0-9a-f]{8}|[0-9a-f]{6}|[0-9a-f]{3,4})(?![0-9a-z_-])/gi)) {
+    let h = m[1];
+    if (h.length <= 4) h = [...h.slice(0, 3)].map((c) => c + c).join('');
+    yield { rgb: [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16)), index: m.index, text: m[0] };
+  }
+  for (const m of text.matchAll(/rgba?\(\s*(\d{1,3})[\s,]+(\d{1,3})[\s,]+(\d{1,3})/gi)) yield { rgb: m.slice(1, 4).map(Number), index: m.index, text: m[0] };
+}
+
+/**
+ * Sentences with fewer than SHORTEST_SENTENCE words. Only text that ends a sentence counts,
+ * so labels and headings (no closing stop) are left alone, as are abbreviations.
+ */
+const ABBREVIATION = /(?:^|\s)(?:e\.g|i\.e|etc|vs|al|approx|Inc|Ltd|Co|Dr|Mr|Ms|Mrs|St|No|Fig|U\.S|a\.m|p\.m)\.$/i;
+export function shortSentences(text) {
+  const out = [];
+  const parts = [];
+  for (const piece of text.split(/(?<=[.!?][’”"')\]]?)\s+(?=[\p{Lu}\d“"‘'(])/u)) {
+    if (parts.length && ABBREVIATION.test(parts[parts.length - 1])) parts[parts.length - 1] += ` ${piece}`;
+    else parts.push(piece);
+  }
+  for (const part of parts) {
+    const bare = part.trim().replace(/[’”"')\]]+$/, '');
+    if (!/[.!?]$/.test(bare) || ABBREVIATION.test(bare)) continue;
+    const words = bare.match(/[\p{L}\p{N}$][\p{L}\p{N}'’.,%$\-]*/gu) ?? [];
+    if (words.length && words.length < SHORTEST_SENTENCE) out.push(part.trim());
+  }
+  return out;
+}
+
+/** The string literals of a TypeScript or JavaScript module, interpolations removed and escapes decoded. */
+export function literals(src) {
+  const out = [];
+  let i = 0;
+  let prev = '';
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '/' && src[i + 1] === '/') {
+      i = src.indexOf('\n', i);
+      if (i < 0) break;
+      continue;
+    }
+    if (c === '/' && src[i + 1] === '*') {
+      i = src.indexOf('*/', i + 2);
+      if (i < 0) break;
+      i += 2;
+      continue;
+    }
+    // a regular expression literal: after an operator or an opening bracket, never after a value
+    if (c === '/' && /[(,=:[!&|?{};]|^$/.test(prev)) {
+      let j = i + 1;
+      let cls = false;
+      while (j < src.length && src[j] !== '\n') {
+        if (src[j] === '\\') j++;
+        else if (src[j] === '[') cls = true;
+        else if (src[j] === ']') cls = false;
+        else if (src[j] === '/' && !cls) break;
+        j++;
+      }
+      i = j + 1;
+      prev = 'r';
+      continue;
+    }
+    if (c === "'" || c === '"' || c === '`') {
+      let j = i + 1;
+      let text = '';
+      while (j < src.length) {
+        const d = src[j];
+        if (d === '\\') {
+          text += src.slice(j, j + 2);
+          j += 2;
+          continue;
+        }
+        if (c === '`' && d === '$' && src[j + 1] === '{') {
+          let k = j + 2;
+          for (let depth = 1; k < src.length && depth; k++) depth += src[k] === '{' ? 1 : src[k] === '}' ? -1 : 0;
+          text += ' ';
+          j = k;
+          continue;
+        }
+        if (d === c || (c !== '`' && d === '\n')) break;
+        text += d;
+        j++;
+      }
+      out.push({
+        index: i,
+        text: text
+          .replace(/\\u\{([0-9a-f]+)\}|\\u([0-9a-f]{4})/gi, (_, a, b) => String.fromCodePoint(parseInt(a ?? b, 16)))
+          .replace(/\\n/g, '\n')
+          .replace(/\\(.)/g, '$1'),
+      });
+      i = j + 1;
+      prev = 'v';
+      continue;
+    }
+    if (!/\s/.test(c)) prev = c;
+    i++;
+  }
+  return out;
+}
+
+const ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', rsquo: '’', lsquo: '‘', ldquo: '“', rdquo: '”', mdash: '—', ndash: '–', hellip: '…' };
+/** The visible words of a page, a run of text between tags at a time; quotations are left out. */
+export function visibleRuns(html) {
+  return html
+    .replace(/<!--[\s\S]*?-->/g, ' ')
+    .replace(/<(script|style|template|blockquote)\b[\s\S]*?<\/\1>/gi, ' ')
+    .replace(/<div class="exchange">[\s\S]*?<\/div>/gi, ' ')
+    .split(/<[^>]+>/)
+    .map((t) =>
+      t
+        .replace(/&(#x[0-9a-f]+|#\d+|[a-z]+);/gi, (m, e) => (e[0] === '#' ? String.fromCodePoint(e[1] === 'x' ? parseInt(e.slice(2), 16) : Number(e.slice(1))) : (ENTITIES[e] ?? m)))
+        .replace(/\s+/g, ' ')
+        .trim(),
+    )
+    .filter(Boolean);
+}
 
 export function imageSize(file) {
   const b = readFileSync(file);
@@ -102,6 +235,15 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
     err(rule, `${rel}: "${ctx}"${why ? ` (${why})` : ''}`);
   };
 
+  /** The site's own words: SLOP_COPY, and no sentence shorter than SHORTEST_SENTENCE words. */
+  const copyCheck = (where, text) => {
+    for (const rule of SLOP_COPY) {
+      const m = text.match(rule.re);
+      if (m) report(rule.id, where, clip(text, m.index, m[0].length, 60), rule.why);
+    }
+    for (const short of shortSentences(text)) report('slop-short-sentence', where, short, `a sentence needs at least ${SHORTEST_SENTENCE} words`);
+  };
+
   for (const f of files) {
     const ext = extname(f).toLowerCase();
     if (!TEXT.has(ext)) continue;
@@ -134,6 +276,40 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
       }
     }
 
+    // the marks of a generated page
+    for (const rule of SLOP_TEXT) {
+      const re = new RegExp(rule.re.source, rule.re.flags.includes('g') ? rule.re.flags : rule.re.flags + 'g');
+      for (const m of raw.matchAll(re)) report(rule.id, rel, clip(raw, m.index, m[0].length), rule.why);
+    }
+    if (ext === '.css') {
+      for (const rule of SLOP_STYLE) {
+        const re = new RegExp(rule.re.source, rule.re.flags.includes('g') ? rule.re.flags : rule.re.flags + 'g');
+        for (const m of raw.matchAll(re)) report(rule.id, rel, clip(raw, m.index, m[0].length, 40), rule.why);
+      }
+    }
+    // colors: every file but the scripts, whose library code is full of hex that is not color
+    if (ext !== '.js' && ext !== '.mjs') {
+      for (const c of colors(raw)) if (isCream(c.rgb)) report('slop-cream', rel, clip(raw, c.index, c.text.length, 30), `${c.text} is cream; the paper is a neutral gray`);
+    }
+    if (ext === '.html') {
+      for (const m of raw.matchAll(/<h[1-6]\b[^>]*>(?:(?!<\/h[1-6]>)[\s\S])*?<(?:em|i)\b/gi)) report('slop-italic', rel, clip(raw, m.index, m[0].length, 10), 'no italic word in a heading');
+      for (const t of visibleRuns(raw)) copyCheck(rel, t);
+    }
+    if (ext === '.json') {
+      // labels and titles in data files are copy too (the PlanDesk explorer's run names)
+      let data = null;
+      try {
+        data = JSON.parse(raw);
+      } catch {
+        // not every .json is data
+      }
+      (function walkLabels(v, key) {
+        if (typeof v === 'string' && /^(?:label|title|heading|name|caption)$/.test(key)) copyCheck(rel, v);
+        else if (Array.isArray(v)) v.forEach((x) => walkLabels(x, key));
+        else if (v && typeof v === 'object') for (const [k, x] of Object.entries(v)) walkLabels(x, k);
+      })(data, '');
+    }
+
     if (content && content.toggles && !content.toggles.showDoctorate && /Cumberlands|doctoral/i.test(raw)) {
       const m = raw.match(/Cumberlands|doctoral/i);
       report('doctorate', rel, clip(raw, m.index, m[0].length), 'toggles.showDoctorate is off');
@@ -158,11 +334,51 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
           const m = value.match(rule.re);
           if (m && !allowed(rule.id, value)) err(`voice:${rule.id}`, `${path}: "${clip(value, m.index, m[0].length, 60)}" (${rule.why})`);
         }
+        for (const rule of SLOP_TEXT) {
+          const m = value.match(rule.re);
+          if (m) report(rule.id, path, clip(value, m.index, m[0].length, 60), rule.why);
+        }
+        copyCheck(path, value);
+        for (const c of colors(value)) if (isCream(c.rgb)) report('slop-cream', path, c.text, 'cream; the paper is a neutral gray');
       } else if (Array.isArray(value)) value.forEach((v, i) => walkCopy(v, `${path}.${i}`));
       else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walkCopy(v, path ? `${path}.${k}` : k);
     };
     for (const [name, value] of Object.entries(content)) walkCopy(value, name);
     for (const [name, value] of Object.entries(tour ?? {})) walkCopy(value, `tour.${name}`);
+  }
+
+  // ------------------------------------------------------------------------------------
+  // The words and colors in the rest of the source (the tabletop's cards, labels and
+  // shader, the search's messages), which ship inside the scripts
+  // ------------------------------------------------------------------------------------
+  const SRC = resolve(root, 'src');
+  if (existsSync(SRC)) {
+    for (const f of walk(SRC)) {
+      const rel = relative(resolve(root), f);
+      if (!/\.(?:ts|mjs|js)$/.test(f) || /(?:^|\/)generated\//.test(rel) || /src\/(?:content|tour)\.ts$/.test(rel)) continue;
+      const src = readFileSync(f, 'utf8');
+      for (const { index, text } of literals(src)) {
+        const line = src.slice(0, index).split('\n').length;
+        const where = `${rel}:${line}`;
+        for (const rule of SLOP_TEXT) {
+          const m = text.match(rule.re);
+          if (m) report(rule.id, where, clip(text, m.index, m[0].length, 60), rule.why);
+        }
+        for (const c of colors(text)) if (isCream(c.rgb)) report('slop-cream', where, c.text, 'cream; the paper is a neutral gray');
+        // copy only: a literal with a space in it and a letter to start (not a selector, a path or code)
+        if (/^[\p{L}\d“"‘'(]/u.test(text.trim()) && /\s/.test(text.trim()) && !/[{};=<>]|=>/.test(text)) copyCheck(where, text);
+      }
+      for (const m of src.matchAll(/\bdither/gi)) report('slop-dither', `${rel}:${src.slice(0, m.index).split('\n').length}`, clip(src, m.index, m[0].length, 40), 'no dithering, in code or comments');
+    }
+    for (const f of walk(SRC).filter((x) => x.endsWith('.css'))) {
+      const rel = relative(resolve(root), f);
+      const css = readFileSync(f, 'utf8');
+      for (const rule of SLOP_STYLE) {
+        const re = new RegExp(rule.re.source, rule.re.flags.includes('g') ? rule.re.flags : rule.re.flags + 'g');
+        for (const m of css.matchAll(re)) report(rule.id, `${rel}:${css.slice(0, m.index).split('\n').length}`, clip(css, m.index, m[0].length, 40), rule.why);
+      }
+      for (const c of colors(css)) if (isCream(c.rgb)) report('slop-cream', `${rel}:${css.slice(0, c.index).split('\n').length}`, c.text, 'cream; the paper is a neutral gray');
+    }
   }
 
   // ------------------------------------------------------------------------------------

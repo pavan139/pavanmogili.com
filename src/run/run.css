@@ -55,16 +55,6 @@ html.world-ready .world-layer.is-cut canvas {
   padding: 0 var(--m) calc(14px + env(safe-area-inset-bottom));
   color: var(--ink);
 }
-/* (they come in as the first screen's words have gone: the two are never on the page at once) */
-html.is-entered .run-panel {
-  animation: run-in 0.5s 0.28s var(--ease) both;
-}
-@keyframes run-in {
-  from {
-    opacity: 0;
-    transform: translateY(10px);
-  }
-}
 /* how far along: a hairline on the margins, filled in the accent */
 .run-progress {
   position: absolute;
@@ -92,27 +82,13 @@ html.is-entered .run-panel {
   display: none;
 }
 
-/* the head: which part of the system, and how far along */
+/* the head of the sheet on a phone: the button that shows the whole table, on the right */
 .run-head {
   display: flex;
   align-items: center;
-  gap: 10px;
+  justify-content: flex-end;
   height: 24px;
   margin-bottom: 8px;
-}
-.run-kicker {
-  margin: 0;
-  font: 600 0.71875rem/1 var(--font-ui);
-  letter-spacing: 0.09em;
-  text-transform: uppercase;
-  color: var(--ink-3);
-}
-.run-count {
-  margin-left: auto;
-  font: 500 0.75rem/1 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
-  color: var(--ink-3);
 }
 /* (a phone) the whole table: four squares, the plan of it */
 .run-map {
@@ -125,7 +101,7 @@ html.is-entered .run-panel {
   height: 28px;
   padding: 0;
   border: 1px solid var(--rule-strong);
-  border-radius: 8px;
+  border-radius: 6px;
   background: none;
   cursor: pointer;
 }
@@ -151,14 +127,14 @@ html.is-entered .run-panel {
 /* the words of a stop: a title, the engineer's term for it, one paragraph */
 .run-title {
   margin: 0 0 6px;
-  font: 400 1.875rem/1.12 var(--font-display);
-  letter-spacing: -0.012em;
+  font: 600 1.625rem/1.15 var(--font-ui);
+  letter-spacing: -0.02em;
   text-wrap: balance;
 }
 .run-term {
   margin: 0 0 10px;
-  font: 600 0.8125rem/1.35 var(--font-ui);
-  color: var(--accent);
+  font: 500 0.875rem/1.35 var(--font-ui);
+  color: var(--ink-2);
 }
 .run-body {
   margin: 0;
@@ -166,11 +142,12 @@ html.is-entered .run-panel {
   text-wrap: pretty;
 }
 
-/* one project, with its figure: a line that is always there, and the rest behind it */
+/* one project, with its figure: a line that is always there, and the rest behind it, between
+   two hairlines */
 .run-built {
   margin-top: 12px;
-  border: 1px solid var(--rule);
-  border-radius: 14px;
+  border-top: 1px solid var(--rule);
+  border-bottom: 1px solid var(--rule);
 }
 .run-built-row {
   display: flex;
@@ -178,9 +155,8 @@ html.is-entered .run-panel {
   gap: 12px;
   width: 100%;
   min-height: 56px;
-  padding: 8px 12px 8px 14px;
+  padding: 8px 0;
   border: 0;
-  border-radius: 13px;
   background: none;
   text-align: left;
   cursor: pointer;
@@ -205,9 +181,6 @@ html.is-entered .run-panel {
   flex: none;
   width: 24px;
   height: 24px;
-  border: 1px solid var(--rule-strong);
-  border-radius: 50%;
-  transition: border-color 0.16s;
 }
 .run-built-icon::before,
 .run-built-icon::after {
@@ -227,17 +200,12 @@ html.is-entered .run-panel {
 .run-built-row[aria-expanded='true'] .run-built-icon::after {
   transform: rotate(0deg);
 }
-.run-built-row:hover .run-built-icon {
-  border-color: var(--ink);
-}
 .run-built-more {
   display: none;
-  padding: 4px 14px 14px;
-  border-top: 1px solid var(--rule);
+  padding: 0 0 14px;
 }
 .is-open .run-built-more {
   display: block;
-  animation: run-rise 0.4s var(--ease) both;
 }
 .run-line,
 .run-figure,
@@ -251,8 +219,7 @@ html.is-entered .run-panel {
   color: var(--ink);
 }
 .run-figure strong {
-  margin-right: 2px;
-  font: 400 1.3125rem/1 var(--font-display);
+  font-weight: 650;
   color: var(--ink);
 }
 .run-caveat {
@@ -287,9 +254,9 @@ html.is-entered .run-panel {
   flex: 1;
   min-width: 0;
   height: 46px;
-  padding: 0 18px;
+  padding: 0 14px;
   border: 1px solid var(--rule-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   color: var(--ink);
   /* (16px: a phone does not zoom the page when the field is touched) */
@@ -324,7 +291,7 @@ html.is-entered .run-panel {
   height: 32px;
   padding: 0 12px;
   border: 1px solid var(--rule);
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   font: 500 0.8125rem/1 var(--font-ui);
   color: var(--ink-2);
@@ -338,7 +305,7 @@ html.is-entered .run-panel {
   border-color: var(--ink);
   color: var(--ink);
 }
-/* answers are quotations: a rule down the side, the source under each */
+/* answers are quotations, each under a hairline, with its source under it */
 .run-ask-out:empty {
   display: none;
 }
@@ -346,12 +313,12 @@ html.is-entered .run-panel {
   margin-top: 14px;
 }
 .run-ask-out .answer {
-  padding: 0 0 0 14px;
+  padding: 10px 0 0;
   border: 0;
-  border-left: 2px solid var(--accent);
+  border-top: 1px solid var(--rule);
 }
 .run-ask-out .answer + .answer {
-  margin-top: 14px;
+  margin-top: 12px;
 }
 .run-ask-out blockquote {
   margin: 0 0 4px;
@@ -375,8 +342,7 @@ html.is-entered .run-panel {
   color: var(--ink-2);
 }
 .run-ask-out .answer-refusal {
-  padding: 0 0 0 14px;
-  border-left: 2px solid var(--balsa);
+  padding: 0;
   color: var(--ink);
 }
 
@@ -413,7 +379,7 @@ html.is-entered .run-panel {
   height: 48px;
   padding: 0 20px;
   border: 1px solid var(--rule-strong);
-  border-radius: 999px;
+  border-radius: 6px;
   background: none;
   color: var(--ink);
   font: 600 0.9375rem/1 var(--font-ui);
@@ -474,26 +440,12 @@ html.is-entered .run-panel {
 .run-next:hover {
   background: #000;
 }
-/* an arrow, drawn: it leans forward under the pointer */
-.run-next::after {
-  content: '';
-  width: 0.45em;
-  height: 0.45em;
-  margin-left: 2px;
-  border: solid currentColor;
-  border-width: 1.5px 1.5px 0 0;
-  transform: rotate(45deg);
-  transition: transform 0.2s var(--ease);
-}
-.run-next:hover::after {
-  transform: translateX(3px) rotate(45deg);
-}
 /* while the tour plays, the button fills as the stop's reading time passes */
 .run-next::before {
   content: '';
   position: absolute;
   inset: 0;
-  background: rgba(245, 239, 234, 0.2);
+  background: rgb(243 243 243 / 0.2);
   transform-origin: 0 50%;
   transform: scaleX(var(--wait, 0));
 }
@@ -516,7 +468,7 @@ html.is-entered .run-panel {
   height: 36px;
   padding: 0;
   border: 0;
-  border-radius: 50%;
+  border-radius: 6px;
   background: none;
   cursor: pointer;
 }
@@ -540,14 +492,10 @@ html.is-entered .run-panel {
   min-height: var(--sheet);
   max-height: calc(100vh - var(--bar-h) - env(safe-area-inset-top) - 10px);
   max-height: calc(100dvh - var(--bar-h) - env(safe-area-inset-top) - 10px);
-  border-radius: 20px 20px 0 0;
   background: var(--paper);
-  box-shadow:
-    0 0 0 1px var(--rule),
-    0 -20px 50px -24px rgba(23, 25, 29, 0.28);
+  box-shadow: 0 -1px 0 var(--rule);
 }
 .run-panel.is-open .run-progress,
-.run-panel.is-open .run-count,
 .run-panel.is-open .run-map {
   visibility: hidden;
 }
@@ -634,26 +582,16 @@ html.is-entered .run-panel {
   letter-spacing: 0.005em;
   color: var(--ink-2);
 }
-/* On the whole table a part's name is also the way to it. (On a phone the table is small:
-   the part's number stands for its name, as it does at the head of the panel.) */
+/* on the whole table a part's name is also the way to it */
 .run-part {
-  min-width: 28px;
   height: 28px;
-  padding: 0 7px;
+  padding: 0 9px;
   border: 1px solid var(--rule-strong);
-  border-radius: 999px;
-  font: 600 0.71875rem/1 var(--font-ui);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.04em;
+  border-radius: 6px;
+  font: 600 0.75rem/1 var(--font-ui);
   color: var(--ink);
   cursor: pointer;
   transition: border-color 0.16s;
-}
-.run-part b {
-  font-weight: inherit;
-}
-.run-part span {
-  display: none;
 }
 /* (the measure of the sheet: see UI.insets) */
 .run-sheet-probe {
@@ -677,37 +615,6 @@ html.is-entered .run-panel {
   display: none;
 }
 
-/* the words of the stop being left go out first, quickly */
-@keyframes run-fall {
-  to {
-    opacity: 0;
-  }
-}
-.run-text.is-out > * {
-  animation: run-fall 0.12s ease-out both;
-}
-/* the words of a stop come in together, a line at a time */
-@keyframes run-rise {
-  from {
-    opacity: 0;
-    transform: translateY(8px);
-  }
-}
-.run-text.is-in > * {
-  animation: run-rise 0.5s var(--ease) both;
-}
-.run-text.is-in > :nth-child(2) {
-  animation-delay: 0.04s;
-}
-.run-text.is-in > :nth-child(3) {
-  animation-delay: 0.08s;
-}
-.run-text.is-in > :nth-child(4) {
-  animation-delay: 0.12s;
-}
-.run-text.is-in > :nth-child(n + 5) {
-  animation-delay: 0.17s;
-}
 
 /* an upright screen with room to spare (a tablet): the words keep a measure */
 @media (min-width: 600px) {
@@ -752,29 +659,16 @@ html.is-entered .run-panel {
   .run-panel.is-open {
     min-height: 0;
     max-height: none;
-    border-radius: 0;
     background: none;
     box-shadow: none;
   }
-  .run-panel.is-open .run-count {
-    visibility: visible;
-  }
   .run-panel.is-open .run-close,
   .run-progress,
-  .run-map {
+  .run-head {
     display: none;
   }
   .run-text {
     padding-top: 0;
-  }
-  .run-head {
-    margin-bottom: clamp(10px, 2.4vh, 20px);
-  }
-  .run-kicker {
-    font-size: 0.75rem;
-  }
-  .run-count {
-    font-size: 0.8125rem;
   }
   .run-title {
     margin-bottom: clamp(8px, 1.6vh, 14px);
@@ -869,15 +763,7 @@ html.is-entered .run-panel {
   }
   .run-part {
     height: 30px;
-    padding: 0 14px;
-    font-size: 0.75rem;
-    letter-spacing: 0.01em;
-  }
-  .run-part span {
-    display: inline;
-  }
-  .run-part b {
-    color: var(--ink-3);
+    padding: 0 12px;
   }
 
   /* The line of stops: one segment to a stop, grouped by part of the system, each part
@@ -892,7 +778,6 @@ html.is-entered .run-panel {
     align-items: center;
     gap: clamp(16px, 2.4vw, 32px);
     height: 48px;
-    animation: run-in 0.5s 0.34s var(--ease) both;
   }
   .run-rail-line {
     display: flex;
@@ -1013,7 +898,7 @@ html.is-entered .run-panel {
     height: 36px;
     padding: 0;
     border: 1px solid var(--rule-strong);
-    border-radius: 999px;
+    border-radius: 6px;
     background: none;
     font: 600 0.8125rem/1 var(--font-ui);
     color: var(--ink);
@@ -1041,10 +926,7 @@ html.is-entered .run-panel {
     --mb: 12px;
   }
   .run-panel {
-    padding-top: calc(var(--bar-h) + 2px);
-  }
-  .run-head {
-    margin-bottom: 4px;
+    padding-top: calc(var(--bar-h) + 14px);
   }
   .run-title {
     margin-bottom: 4px;
@@ -1097,15 +979,6 @@ html.is-entered .run-panel {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  html.is-entered .run-panel,
-  .run-rail,
-  .run-text.is-in > *,
-  .is-open .run-built-more {
-    animation: none;
-  }
-  .run-text.is-out > * {
-    animation: none;
-  }
   .run-progress-fill,
   .run-tag,
   .run-tag.is-on {

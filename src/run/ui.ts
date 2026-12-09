@@ -62,9 +62,7 @@ const HINT_WIDE = 'Drag to turn the table. Select a part to jump to it.';
 
 export class UI {
   panel = el('aside', 'run-panel');
-  private kicker = el('p', 'run-kicker');
-  private count = el('span', 'run-count');
-  /** the count in words, for a screen reader: "Stop 3 of 23" */
+  /** where the reader is, for a screen reader: "Stop 3 of 23" */
   private stop = el('span', 'visually-hidden');
   private title = el('h2', 'run-title');
   private term = el('p', 'run-term');
@@ -102,9 +100,6 @@ export class UI {
   private barH = 52;
   private margin = 24;
   private opened = false;
-  /** the words of a stop change after a moment (see setBeat): the wait, and whether to skip it */
-  private swap = 0;
-  private still = false;
   /** (a wide screen) a project's details, once asked for, are shown at every stop that has them */
   private keep = false;
   private wide = false;
@@ -113,30 +108,25 @@ export class UI {
     private root: HTMLElement,
     private beats: Beat[],
     private act: { next(): void; back(): void; jump(i: number): void; classic(): void; overview(): void; ask(q: string): string; play(): void; hold(): void },
-    /** nothing eases: reduced motion, or stills for a picture */
-    still = false,
   ) {
-    this.still = still;
     root.removeAttribute('aria-hidden');
     this.panel.setAttribute('role', 'region');
     this.panel.setAttribute('aria-label', 'Current tour stop');
     const prog = el('div', 'run-progress');
     prog.append(this.bar);
 
-    // the head: which part of the system, and how far along
+    // (a phone) the head of the sheet: the button for the whole table
     const head = el('div', 'run-head');
-    // "3 / 23" is for the eye; the live text reads the same count out as "Stop 3 of 23"
-    this.count.setAttribute('aria-hidden', 'true');
     this.mapSmall.type = 'button';
     this.mapSmall.setAttribute('aria-label', 'Whole table');
     this.mapSmall.setAttribute('aria-pressed', 'false');
     this.mapSmall.append(el('i'), el('i'), el('i'), el('i'));
     this.mapSmall.addEventListener('click', () => act.overview());
-    head.append(this.kicker, this.stop, this.count, this.mapSmall);
+    head.append(this.mapSmall);
     // one live region for the whole stop: a second one for the count would be read twice
     this.text.setAttribute('aria-live', 'polite');
 
-    // the first stop's search box: a real search, answered in the panel and in the model
+    // the first stop's search box: it searches the READMEs, and answers in the panel and in the model
     const q = el('input', 'run-ask-q');
     q.type = 'search';
     q.name = 'q';
@@ -174,7 +164,7 @@ export class UI {
       run(q.value);
     });
     this.askOut.setAttribute('aria-live', 'polite');
-    this.text.append(head, this.title, this.term, this.body, this.askBox, this.askTries, this.askOut, this.built, this.endBox, this.pathBox);
+    this.text.append(head, this.stop, this.title, this.term, this.body, this.askBox, this.askTries, this.askOut, this.built, this.endBox, this.pathBox);
 
     const nav = el('div', 'run-nav');
     this.back.type = this.next.type = this.play.type = 'button';
@@ -239,9 +229,6 @@ export class UI {
       (e as HTMLButtonElement).type = 'button';
       e.tabIndex = -1;
       e.addEventListener('click', act);
-      // "03 Agents and tools": where there is no room for the name, the number stands for it
-      const m = /^(\d+)\s+(.+)$/.exec(text);
-      if (m) e.replaceChildren(el('b', '', m[1]), el('span', '', ` ${m[2]}`));
     }
     this.tagLayer.append(e);
     const rec: TagRec = { beats: ([] as string[]).concat(beat), el: e, pos, clear, place, w: 0, h: 0, on: false, until: 0, ax: 0, ay: 0, cy: 0, ok: false, nx: 0, x: NaN, y: NaN, stem: NaN, len: NaN, z: 0, shown: false };
@@ -308,15 +295,12 @@ export class UI {
   /** returns true when the stop changed */
   setBeat(i: number): boolean {
     if (i === this.current) return false;
-    const first = this.current < 0;
     this.current = i;
     const b = this.beats[i];
     // the controls and the line of stops answer at once
     this.back.disabled = i === 0;
     const go = b.end ? 'Start over' : i === 0 ? 'Start' : 'Next';
     this.next.textContent = go;
-    // the name is the visible text, without the arrow the stylesheet draws after it
-    this.next.setAttribute('aria-label', go);
     this.bar.style.transform = `scaleX(${i / (this.beats.length - 1)})`;
     this.chips.forEach((c, k) => {
       c.classList.toggle('is-on', k === i);
@@ -325,28 +309,17 @@ export class UI {
       else c.removeAttribute('aria-current');
     });
     this.groups.forEach((g, k) => g.classList.toggle('is-on', k === b.district));
-    // The words: those of the stop being left go first, quickly, and then the new ones come
-    // in, so one stop's words are never cut to the next's. (Moving fast through several
-    // stops, the words wait until the last of them.)
-    clearTimeout(this.swap);
-    if (first || this.still) this.fill(i);
-    else {
-      this.text.classList.remove('is-in');
-      this.text.classList.add('is-out');
-      this.swap = window.setTimeout(() => this.fill(this.current), 130);
-    }
+    // the words change at once
+    this.fill(i);
     return true;
   }
 
   /** set the words of a stop */
   private fill(i: number) {
     const b = this.beats[i];
-    this.text.classList.remove('is-out');
     // a new stop starts closed on a phone; on a wide screen details once asked for stay on
     const open = this.keep && !!b.built && matchMedia(SIDE).matches;
     if (open !== this.opened) this.setOpen(open);
-    this.kicker.textContent = b.kicker;
-    this.count.textContent = `${i + 1} / ${this.beats.length}`;
     this.stop.textContent = `Stop ${i + 1} of ${this.beats.length}`;
     this.title.textContent = b.title;
     this.term.textContent = b.term ?? '';
@@ -397,7 +370,7 @@ export class UI {
         return a;
       };
       this.endBox.append(mk('Email', `mailto:${person.email}`, true), mk('GitHub', person.links.github), mk('LinkedIn', person.links.linkedin));
-      // most recent first: the tallest block, nearest the request
+      // most recent first: the block nearest the request
       const list = el('ol', 'run-path-list');
       for (const p of [...path].reverse()) {
         const li = el('li', 'run-path-step');
@@ -409,9 +382,6 @@ export class UI {
       all.addEventListener('click', () => this.act.classic());
       this.pathBox.append(list, all);
     }
-    this.text.classList.remove('is-in');
-    void this.text.offsetWidth;
-    this.text.classList.add('is-in');
     this.text.scrollTop = 0;
   }
 

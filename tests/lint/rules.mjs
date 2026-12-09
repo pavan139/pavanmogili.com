@@ -116,20 +116,84 @@ export const VOICE_RULES = [
 ];
 /**
  * Strings the voice rules do not apply to, by path: things that are quoted as they were
- * said (recorded exchanges, example queries, what an attacker types), names, links, and
- * the parts of the content module that the site no longer shows.
+ * said (recorded exchanges, example queries), names and links.
  */
 export const VOICE_EXEMPT = [
   /^plandesk\.examples\./, // recorded answers, verbatim
   /^ask\.examples\./, // example queries
   /^ask\.tries\.\d+\.q$/, // the same queries, behind their short labels
-  /^failures\.\d+\.payload$/, // what is thrown at the system, quoted
   /\.(?:href|url|repo|paper|photo|email|examplesSource|ogImage)$/,
   /^site\.url$/,
-  /^exhibits\.\d+\.model$/, // not shown
-  /^(?:worldCopy|system|core)\./, // not shown
-  /^layers\.\d+\.inscription$/, // not shown
 ];
+
+/**
+ * The marks of a page that was generated rather than written: arrows on every button, dots
+ * between words, eyebrows and pills over headlines, cream backgrounds, one italic word in the
+ * headline, sparkles, the words "quiet" and "real", numbered sections, pulsing dots, glows
+ * behind the hero, Instrument Serif, colored left borders, two-word sentences, sections that
+ * fade in on scroll, dithering, and boasting.
+ *
+ * SLOP_TEXT runs on every text file in dist/ and on the string literals of the source (the
+ * search corpus, which quotes the READMEs, is built without these words). SLOP_COPY runs on
+ * the site's own words: every string in content.ts and tour.ts that VOICE_EXEMPT does not
+ * cover, the string literals of the other source modules, and the visible text of each page
+ * outside quotations. SLOP_STYLE runs on every stylesheet. Colors everywhere are checked
+ * with isCream.
+ */
+export const SLOP_TEXT = [
+  { id: 'slop-word', re: /\b(?:quiet(?:ly|er|est|ness)?|real(?:ly)?)\b/i, why: '"quiet" and "real" are filler' },
+  {
+    id: 'slop-glyph',
+    re: /[\u2190-\u21FF\u2794\u2798-\u27AF\u27B1-\u27BE\u2B05-\u2B07\u2B95\u203A\u00BB\u2726-\u2729\u2733\u2734\u2747\u2756\u25C6\u25C7\u2605\u2606]/u,
+    why: 'no arrows or sparkles in the copy or on buttons',
+  },
+  { id: 'slop-serif', re: /instrument[\s-]?serif/i, why: 'no Instrument Serif' },
+  { id: 'slop-dither', re: /\bdithering\s*[:=]\s*(?:!0|true)\b|\bdither(?:ed)?\s*\(|\buDither\b/, why: 'no dithering' },
+  { id: 'slop-scroll-reveal', re: /\bIntersectionObserver\b|\bdata-aos\b/, why: 'sections do not fade in on scroll' },
+];
+
+/** The site's own words (see SLOP_TEXT for where each list runs). */
+export const SLOP_COPY = [
+  { id: 'slop-dot', re: /\S[ \u00A0]+[\u00B7\u2219\u22C5\u2022\u25CF][ \u00A0]+\S|&(?:middot|bull|#183|#xb7|#8226);/i, why: 'no dots between words; use a comma or a new line' },
+  { id: 'slop-number', re: /(?:^|[\s>(])0[1-9](?=[\s.:/\u2014\u2013-]+\p{Lu})/u, why: 'no numbered sections' },
+  {
+    id: 'slop-boast',
+    re: /\b(?:seamless(?:ly)?|effortless(?:ly)?|robust(?:ly|ness)?|powerful(?:ly)?|elevat(?:e|es|ed|ing)|delv(?:e|es|ing)|leverag(?:e|es|ed|ing)|empower(?:s|ed|ing)?|journey|(?:hand-?)?crafted|meticulous(?:ly)?|battle[\s-]tested|production[\s-](?:grade|ready)|rigorous(?:ly)?|elegant(?:ly)?|beautiful(?:ly)?|stunning|truly|incredibl[ey]|extremely|obsess(?:ed|ion)?|bespoke|polished|unparalleled|unmatched|world[’']s|deep(?:ly)?\s+(?:expertise|experience)|thoughtful(?:ly)?|delightful|intuitive|innovative|sophisticated|holistic|tapestry|realm|showcas(?:e|es|ed|ing)|spearhead(?:s|ed|ing)?|pioneer(?:s|ed|ing)?|flawless(?:ly)?|bulletproof|lightning[\s-]fast)\b/i,
+    why: 'say what it does, not how good it is',
+  },
+];
+
+/** Sentences of this many words or fewer read as slogans ("No fluff. Just results."). */
+export const SHORTEST_SENTENCE = 3;
+
+/** Stylesheets: dist/ and the source. */
+export const SLOP_STYLE = [
+  { id: 'slop-italic', re: /font-style\s*:\s*italic|\bfont\s*:\s*italic\b/i, why: 'no italic headline words' },
+  {
+    id: 'slop-serif-font',
+    re: /font(?:-family)?\s*:[^;}]*?(?:(?<!sans-)\bserif\b|\bGeorgia\b|\bTimes\b|Garamond|Playfair|Fraunces|\bLora\b|Merriweather|Newsreader)/i,
+    why: 'one sans family; no display serif',
+  },
+  {
+    id: 'slop-left-border',
+    re: /border-(?:left|inline-start)\s*:\s*(?:[2-9]|\d{2,})(?:\.\d+)?px\s+(?:solid|double|dashed)\s+(?!transparent\b|#0000\b)[^;}\s]|box-shadow\s*:[^;}]*\binset\s+[2-9]px\s+0(?:px)?\s+0/i,
+    why: 'no colored stripe down the left edge',
+  },
+  { id: 'slop-pill', re: /border-radius\s*:\s*[^;}]*?(?:\b[1-9]\d{2,}px|\b\d+(?:\.\d+)?(?:vh|vw|vmax)\b|\b[2-9]\d(?:\.\d+)?r?em\b)/i, why: 'no pill shapes' },
+  {
+    id: 'slop-glow',
+    re: /blur\(\s*(?:[1-9]\d|\d{3,})(?:\.\d+)?px\s*\)|radial-gradient\(|box-shadow\s*:[^;}]*?-?\d+(?:px)?\s+-?\d+(?:px)?\s+(?:[2-9]\d|\d{3,})px/i,
+    why: 'no glows or blurred blobs',
+  },
+  { id: 'slop-pulse', re: /@keyframes\s+[\w-]*(?:pulse|ping|blink|glow|breathe|throb)|animation(?:-iteration-count)?\s*:[^;}]*\binfinite\b/i, why: 'nothing pulses' },
+  { id: 'slop-scroll-reveal', re: /\.(?:reveal|fade-?in|fade-?up|in-view|aos-animate|is-revealed)\b|\[data-aos/i, why: 'sections do not fade in on scroll' },
+  { id: 'slop-eyebrow', re: /\.[\w-]*(?:eyebrow|kicker|overline|pill)\b/i, why: 'no eyebrows or pills over headlines' },
+  { id: 'slop-number', re: /decimal-leading-zero|content\s*:[^;}]*\bcounter\(/i, why: 'no numbered sections' },
+  { id: 'slop-arrow', re: /content\s*:\s*["'][^"']*\\0*(?:21[9a-f][0-9a-f]|203a|bb|279[89a-f]|27a[0-9a-f]|2b95)\b/i, why: 'no arrows on buttons' },
+];
+
+/** A color that is very light and warm: cream, ivory, beige, linen. */
+export const isCream = ([r, g, b]) => Math.min(r, g, b) >= 200 && r - b >= 8;
 
 /** Matches that are fine, with the reason. `context` must be a substring of the reported context. */
 export const ALLOW = [

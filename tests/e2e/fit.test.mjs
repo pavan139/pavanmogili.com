@@ -72,7 +72,7 @@ const measure = (page) =>
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') cut.push(`${el.className || el.tagName}: "${(el.textContent || el.placeholder || '').trim().slice(0, 40)}"`);
     }
     const sizes = {};
-    for (const [key, sel] of Object.entries({ body: '.run-body', title: '.run-title', term: '.run-term', kicker: '.run-kicker', note: '.run-note.is-on', name: '.run-name.is-on', lede: '.intro-lede', proof: '.intro-proof li', now: '.intro-now' })) {
+    for (const [key, sel] of Object.entries({ body: '.run-body', title: '.run-title', term: '.run-term', note: '.run-note.is-on', name: '.run-name.is-on', lede: '.intro-lede', now: '.intro-now' })) {
       const el = one(sel);
       if (el) sizes[key] = parseFloat(getComputedStyle(el).fontSize);
     }
@@ -82,7 +82,7 @@ const measure = (page) =>
     const lefts = {};
     const rights = {};
     if (entered) {
-      for (const [key, sel] of Object.entries({ name: '.bar-name', kicker: '.run-kicker', title: '.run-title', term: '.run-term', body: '.run-body', ask: '.run-ask', built: '.run-built', end: '.run-end', back: '.run-back' })) {
+      for (const [key, sel] of Object.entries({ name: '.bar-name', title: '.run-title', term: '.run-term', body: '.run-body', ask: '.run-ask', built: '.run-built', end: '.run-end', back: '.run-back' })) {
         const el = one(sel);
         if (el) lefts[key] = box(el).left;
       }
@@ -91,7 +91,7 @@ const measure = (page) =>
         if (el) rights[key] = box(el).right;
       }
     } else {
-      for (const [key, sel] of Object.entries({ kicker: '.intro-kicker', name: '.intro-name', lede: '.intro-lede', enter: '.intro-enter', proof: '.intro-proof', now: '.intro-now' })) {
+      for (const [key, sel] of Object.entries({ name: '.intro-name', lede: '.intro-lede', enter: '.intro-enter', now: '.intro-now' })) {
         const el = one(sel);
         if (el) lefts[key] = box(el).left;
       }
@@ -154,7 +154,7 @@ for (const size of SIZES) {
       if (!m.side) assert.ok(m.introFoot.top - m.introTop.bottom >= 150, `the picture has room between the words (${Math.round(m.introFoot.top - m.introTop.bottom)}px)`);
       assert.ok(near(m.tools.right, m.width - m.margin), `the bar's links end on the margin (${m.tools.right})`);
       assert.ok(m.tools.left >= m.margin - 0.5, 'the bar fits the page');
-      for (const [key, min] of Object.entries({ lede: 15, proof: 12, now: 12 })) if (m.sizes[key]) assert.ok(m.sizes[key] >= min, `${key} is at least ${min}px (${m.sizes[key]})`);
+      for (const [key, min] of Object.entries({ lede: 15, now: 12 })) if (m.sizes[key]) assert.ok(m.sizes[key] >= min, `${key} is at least ${min}px (${m.sizes[key]})`);
     });
 
     it('every stop: the words fit, the edges line up, and the words on the model keep clear', async () => {
@@ -173,7 +173,7 @@ for (const size of SIZES) {
         for (const [key, right] of Object.entries(m.rights)) if (!near(right, edge)) bad(`${key} ends at ${right}, not on the column's edge (${edge})`);
         if (!near(m.tools.right, m.width - m.margin)) bad(`the bar's links end at ${m.tools.right}`);
         // type
-        const least = m.side ? { body: 16, title: 28, term: 13, kicker: 11, note: 13, name: 11 } : { body: 15, title: 26, term: 13, kicker: 11, note: 13, name: 11 };
+        const least = m.side ? { body: 16, title: 28, term: 13, note: 13, name: 11 } : { body: 15, title: 26, term: 13, note: 13, name: 11 };
         for (const [key, min] of Object.entries(least)) if (m.sizes[key] != null && m.sizes[key] < min - 0.01) bad(`${key} is ${m.sizes[key]}px, under ${min}px`);
         // the words on the model
         const frame = m.side ? { left: m.panel.right, top: m.bar.bottom, right: m.width, bottom: m.rail ? m.rail.top : m.height } : { left: 0, top: m.bar.bottom, right: m.width, bottom: m.panel.top };
