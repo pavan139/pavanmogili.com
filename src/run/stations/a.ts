@@ -235,8 +235,8 @@ export function retrieval(ctx: Ctx): Station[] {
   batch.box('balsa', 9.4, 0.55, 1.5, 11, fileZ);
   const ben = part(boxGeo(3.0, 1.9, 0.14), mats.card, 8.4, 1.5, fileZ);
   const cora = part(boxGeo(3.0, 1.9, 0.14), mats.card, 13.6, -1.2, fileZ);
-  ben.add(wallText('Atlas owner: Ben', 0, 0.3, 0.08, { h: 0.3, weight: 700 }), wallText('as known on February 15', 0, -0.3, 0.08, { h: 0.2, opacity: 0.7 }));
-  cora.add(wallText('Atlas owner: Cora', 0, 0.3, 0.08, { h: 0.3, weight: 700 }), wallText('correction, recorded in March', 0, -0.3, 0.08, { h: 0.2, opacity: 0.7 }));
+  ben.add(wallText('Atlas owner: Ben', 0, 0.3, 0.08, { h: 0.3, weight: 700 }), wallText('Known on Feb 15', 0, -0.32, 0.08, { h: 0.28, opacity: 0.75 }));
+  cora.add(wallText('Atlas owner: Cora', 0, 0.3, 0.08, { h: 0.3, weight: 700 }), wallText('Corrected in March', 0, -0.32, 0.08, { h: 0.28, opacity: 0.75 }));
   const answer = part(boxGeo(3.2, 0.16, 0.5), mats.accent, 8.4, 0.63, fileZ + 0.55);
   dyn.add(ben, cora, answer);
 

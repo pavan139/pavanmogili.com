@@ -205,7 +205,7 @@ function plandeskReplay(): string {
   }).join('');
   return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
     <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
-    <p class="muted">GPT-5.4-mini’s saved answers with and without the IRS passages, with their original scores and links to the quotes that were checked.</p>
+    <p class="muted">Saved answers from GPT-5.4-mini, with and without the IRS passages. They keep their original scores, and each checked quote links to its page in the IRS publication.</p>
     ${cases}
     <p class="c-links"><a href="./plandesk/">Compare all 42 cases</a> <a href="${plandesk.replayReport}">Full evaluation report</a> <a href="${plandesk.replayRuns}">Recorded run files</a></p>
   </section>`;

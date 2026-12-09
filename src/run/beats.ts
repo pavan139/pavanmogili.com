@@ -174,7 +174,7 @@ const shots: Omit<Beat, 'title' | 'text'>[] = [
       line: 'It checks both the agent’s answer and the tool calls it made against independently defined expectations.',
       figure: '128 of 128',
       figureText: 'injected faults caught across 8 fault types.',
-      caveat: 'The test agent is deterministic arithmetic and makes no model calls, so the run tests the release checks, not an LLM.',
+      caveat: 'The test agent does deterministic arithmetic and makes no model calls, so the run tests only the release checks.',
       links: [{ label: 'View code', href: 'https://github.com/pavan139/agent-regression' }],
     },
     cam: { x: 14.6, z: -24, w: 14.2, d: 8.5 },
@@ -200,7 +200,7 @@ const shots: Omit<Beat, 'title' | 'text'>[] = [
     built: {
       name: turtledove.name,
       short: 'An MCP server with 32 tools',
-      line: `${turtledove.summary} ${turtledove.points[0]}`,
+      line: 'Turtledove is an iOS app for couples to make plans, track habits, organize trips, and keep a shared journal. It supports widgets, Siri, App Intents, and on-device Apple Intelligence.',
       figure: '32',
       figureText: 'tools on an MCP server. Each assistant connects through OAuth, and a partner approves that connection on their iPhone.',
       caveat: turtledove.status,
@@ -219,7 +219,7 @@ const shots: Omit<Beat, 'title' | 'text'>[] = [
 
 export const beats: Beat[] = shots.map((b) =>
   b.end
-    ? { ...b, title: person.name, text: `${person.role}. ${stops[b.id].text} ${person.openTo}` }
+    ? { ...b, title: person.name, text: `${person.role}. ${person.summary} ${person.openTo}` }
     : { ...b, title: stops[b.id].title, text: stops[b.id].text },
 );
 

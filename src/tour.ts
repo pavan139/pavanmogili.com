@@ -14,7 +14,7 @@
 export const stops: Record<string, { title: string; text: string }> = {
   start: {
     title: 'One request, start to finish',
-    text: 'A marble stands for one request as it moves through an LLM app. Here, search quotes project READMEs in the browser.',
+    text: 'A marble stands for one request as it moves through an LLM app. Here, a search finds sentences in project READMEs.',
   },
   'rag-ask': {
     title: 'Look it up before answering',
@@ -82,7 +82,7 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   'eval-plant': {
     title: 'Test the release checks',
-    text: 'Agent Regression introduces 128 faults across eight categories in a deterministic test agent. The bar shows how many the checks catch.',
+    text: 'The agent-regression suite injects 128 faults of eight types into a deterministic test agent. The bar shows how many the checks catch.',
   },
   'eval-gate': {
     title: 'Block a failing release',
@@ -90,7 +90,7 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   lineage: {
     title: 'Account for model families',
-    text: 'One family accounts for 332 of 1,151 leaderboard entries (29%). Treating related models as independent can overstate certainty.',
+    text: 'One family has 332 of 1,151 archived leaderboard entries (29%). Treating related models as independent can overstate certainty.',
   },
   mcp: {
     title: 'The assistant finds the tools',
@@ -99,11 +99,5 @@ export const stops: Record<string, { title: string; text: string }> = {
   product: {
     title: 'A partner approves access',
     text: 'A partner approves the assistant’s connection on their iPhone. Any plan it adds then appears for both people.',
-  },
-  // (the last stop's title is the name, and its text begins with the role and ends with
-  // what roles are sought: those are in src/content.ts. This is the sentence between.)
-  end: {
-    title: '',
-    text: 'Builds and tests the software that connects language models to sources and tools.',
   },
 };

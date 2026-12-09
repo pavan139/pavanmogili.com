@@ -25,7 +25,7 @@
   <main>
     <h1>PlanDesk evaluation results</h1>
     <p>PlanDesk looks up archived IRS publications before it answers a U.S. retirement-plan question. I tested this retrieval-augmented generation (RAG) setup on 42 questions based on the 2024 and 2025 editions. Compare any two of the four recorded runs below.</p>
-    <p>With GPT-5.4-mini, PlanDesk got 34 of 35 in-scope questions right. A cited IRS quote directly supported the answer in 33 of 35 cases. PlanDesk declined all seven questions outside the sources.</p>
+    <p>With GPT-5.4-mini, PlanDesk answered 34 of the 35 answerable questions correctly. A cited IRS quote directly supported the answer in 33 of the 35. It declined all seven questions outside the sources. A simpler RAG setup scored the same, and the 42 questions were written during development, with no held-out test set.</p>
     <p class="sources">
       <a href="https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md">Read the evaluation report</a>
       <a href="https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results">Browse the saved run files</a>

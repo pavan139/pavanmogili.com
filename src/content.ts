@@ -39,12 +39,12 @@ export const site = {
     'Pavan Reddy Mogili is a Senior Data Scientist at Fidelity Investments. He builds and tests LLM applications: retrieval, evaluation, and AI agents.',
   ogTitle: 'Pavan Reddy Mogili – Applied AI Engineer',
   ogDescription:
-    'Projects by Pavan Reddy Mogili on retrieval, LLM evaluation, and AI agents, each with its code and test results.',
+    'Projects by Pavan Reddy Mogili on retrieval, LLM evaluation, and AI agents, most with public code.',
   ogImage: 'https://pavanmogili.com/og.png',
   ogImageAlt:
     'Pavan Reddy Mogili, Applied AI Engineer. A tabletop drawing of an LLM system.',
-  updated: '2026-12-01',
-  updatedLabel: 'December 1, 2026',
+  updated: '2026-12-09',
+  updatedLabel: 'December 9, 2026',
   themeColor: '#f3f3f3',
 };
 
@@ -169,7 +169,7 @@ export const concepts: Concept[] = [
     id: 'model',
     part: 'Inference',
     term: 'LLM (large language model)',
-    plain: 'A language model generates text one token at a time. Private data and tools reach it only through the application around it.',
+    plain: 'A language model generates text one token at a time. It sees private data and tool results only when the application passes them in.',
   },
   {
     id: 'spec-draft',
@@ -217,7 +217,7 @@ export const concepts: Concept[] = [
     id: 'crash-retry',
     part: 'Agents and tools',
     term: 'Idempotency (safe retries)',
-    plain: 'With an idempotent operation, a retry has the same effect as the first request. One way to achieve this is for the receiver to keep a record of requests it already applied.',
+    plain: 'With an idempotent operation, a retry has the same effect as the first request. A receiver can make retries safe by keeping a record of the requests it has already applied.',
   },
   {
     id: 'eval-plant',
@@ -241,7 +241,7 @@ export const concepts: Concept[] = [
     id: 'mcp',
     part: 'Product',
     term: 'MCP (Model Context Protocol)',
-    plain: 'Model Context Protocol lets an AI assistant discover tools an application exposes and request that those tools run.',
+    plain: 'Model Context Protocol gives an AI assistant a standard way to find the tools an application offers and to call them.',
   },
   {
     id: 'product',
@@ -288,7 +288,7 @@ export const failures: Failure[] = [
   {
     name: 'Prompt injection',
     layer: 'guardrails',
-    caught: 'The tool denies the request because the agent has no permission to write to those notes.',
+    caught: 'Text the agent reads tells it to write to private notes. The tool denies the write because the agent has no permission for those notes.',
   },
   {
     name: 'Fabricated quote',
@@ -298,7 +298,7 @@ export const failures: Failure[] = [
   {
     name: 'Stale fact',
     layer: 'retrieval',
-    caught: 'The lookup uses the record for February 15 as it was known that day. A later correction stays in the history.',
+    caught: 'For a question about February 15, the lookup uses the record as it was known that day. A later correction stays in the history.',
   },
   {
     name: 'Out-of-scope question',
@@ -352,12 +352,12 @@ export const plandesk = {
   points: [
     'PlanDesk searches the relevant editions of IRS Publications 590-A, 590-B, and 560. It ranks the passages by combining BM25 keyword search and embeddings with reciprocal rank fusion.',
     'PlanDesk checks each quotation word for word against the cited passage. It declines to answer if none match.',
-    'The evaluation uses 42 handwritten questions from development. Code scores the answers using fixed rules.',
+    'The evaluation uses 42 questions written by hand during development, with no held-out test set. Code scores the answers using fixed rules.',
   ],
   result:
     'With GPT-5.4-mini, PlanDesk answered 34 of the 35 answerable questions correctly and declined all 7 questions the publications don’t cover.',
   contrast:
-    'A simpler RAG setup that put both editions in the prompt scored the same on this set. Without any IRS sources, the same model answered 33 of 35 correctly, but it also answered 3 of the 7 out-of-scope questions with no source to check.',
+    'A simpler RAG setup without the year filter or the quote check scored the same on this set. Without any IRS sources, the same model answered 33 of 35 correctly, but it also answered 3 of the 7 out-of-scope questions with no source to check.',
   replayReport: 'https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md',
   replayRuns: 'https://github.com/pavan139/plandesk/tree/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/results',
 };
@@ -371,9 +371,9 @@ export const lineages = {
   release: 'https://github.com/pavan139/count-lineages/releases/tag/modelkin-v0.1.0',
   summary:
     'Many entries on an LLM leaderboard share a base model. I studied how that changes estimates of question difficulty and built modelkin to account for model families.',
-  panelCaption: 'Of 1,151 entries in this Open LLM Leaderboard archive, 332 (29%) came from one model family.',
+  panelCaption: 'In that archive, 332 of the 1,151 entries (29%) came from one model family.',
   findings: [
-    'In a simulation based on that archive, 95% confidence intervals for question difficulty contained the true value only 28 to 37% of the time when every model was treated as independent.',
+    'In a simulation based on an archive of 1,151 Open LLM Leaderboard entries, 95% confidence intervals for question difficulty contained the true value only 28 to 37% of the time when every model was treated as independent.',
     'Accounting for model families made the standard errors of item-rest correlations 1.4 to 2.0 times as large as treating each model as independent.',
     'Accounting for model families did not improve the ranking of flawed benchmark questions compared with the usual screening method.',
   ],
@@ -414,7 +414,7 @@ export interface LabGroup {
 
 export const labsIntro = {
   title: 'Labs',
-  text: 'I built these smaller projects to work through one problem at a time, such as a search that returns outdated facts or a tool action that runs twice. A few cover the systems underneath, such as data pipelines and a SQL engine. They use synthetic data and fixed scenarios, and each number comes from the test described with it.',
+  text: 'I built these smaller projects to work through one problem at a time, such as a search that returns outdated facts or a tool action that runs twice. A few are about infrastructure, including data pipelines, Raft, and a SQL engine. They use synthetic data and fixed scenarios, and each number comes from the test described with it.',
 };
 
 export const labGroups: LabGroup[] = [
@@ -432,7 +432,7 @@ export const labGroups: LabGroup[] = [
         repo: 'hard-negative-retrieval',
         what: 'It trains embeddings against plausible but irrelevant matches, then compares a MaxSim-based index with exhaustive search.',
         result:
-          'Measured against exhaustive search, recall@5 rose from 0.74 with one probe to 1.00 with eight. Exhaustive search itself ranked the right document first for 74 of 128 queries.',
+          'On a 96-document test corpus, recall@5 against exhaustive search rose from 0.74 with one probe to 1.00 with eight probes, which search every cluster. Exhaustive search itself ranked the right document first for 74 of 128 queries.',
       },
     ],
   },
@@ -444,7 +444,7 @@ export const labGroups: LabGroup[] = [
       {
         repo: 'capability-guard',
         what: 'It uses HMAC-signed tokens to limit what an agent’s tool calls can do. Permissions can be narrowed or revoked, and tokens have quotas and replay protection.',
-        result: 'It passes 17 adversarial tests.',
+        result: 'It passed all 17 of its adversarial tests.',
       },
     ],
   },
@@ -471,7 +471,7 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'servegate',
-        what: 'It is a model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
+        what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
         result: 'Batching cut backend calls from 128 to 16 in a test that counts calls.',
       },
       {
@@ -480,7 +480,7 @@ export const labGroups: LabGroup[] = [
       },
       {
         repo: 'model-ledger',
-        what: 'It is a model registry that tracks each artifact by its contents, records lineage, and supports compare-and-swap promotions and rollback.',
+        what: 'A model registry that tracks each artifact by its contents, records lineage, and supports compare-and-swap promotions and rollback.',
       },
     ],
   },
@@ -489,10 +489,10 @@ export const labGroups: LabGroup[] = [
     title: 'Data',
     note: 'Keeps training and serving data consistent over time.',
     labs: [
-      { repo: 'chronofeature', what: 'It is a point-in-time feature store that uses only data available at the training cutoff.' },
+      { repo: 'chronofeature', what: 'A point-in-time feature store that uses only data available at the training cutoff.' },
       { repo: 'incremental-lakehouse', what: 'It captures database changes, sets aside records that break the schema, and publishes updates atomically.' },
       { repo: 'eventflow', what: 'It processes events by when they happened, handles late corrections, and skips duplicates during replay.' },
-      { repo: 'query-forge', what: 'It is a small SQL engine with a join optimizer, checked against SQLite.' },
+      { repo: 'query-forge', what: 'A small SQL engine with a join optimizer, checked against SQLite.' },
     ],
   },
   {
@@ -502,7 +502,7 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'agent-regression',
-        what: 'It is a release check for agents that scores their answers and tool traces against independently generated expected results.',
+        what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
         result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
       },
       { repo: 'drift-sentinel', what: 'It tracks drift as new data arrives, handles delayed labels, and manages alerts as conditions change.' },
@@ -529,7 +529,7 @@ export const labGroups: LabGroup[] = [
       {
         repo: 'model-router',
         what: 'It learns when to choose a cheaper or stronger model under a budget and calibrates that choice on held-out data.',
-        result: 'On 36 test cases with simulated responses and costs, it solved 25 at a budget of 180 units, while always using the large model solved 23. At a budget of 40 it did worse than always using the small model.',
+        result: 'On 36 test cases with simulated responses and costs, at a budget of 180 units it solved 25 (24 to 27 across five arrival orders), and always using the large model solved 23. At a budget of 40 it solved 5 to 8, and always using the small model solved 8 to 12.',
       },
       {
         repo: 'pixel-to-program',
@@ -546,7 +546,7 @@ export const labGroups: LabGroup[] = [
 export const ask = {
   title: 'Search the project READMEs',
   text: 'Find matching excerpts in the project READMEs. Search runs in the browser and links each result to its source.',
-  placeholder: 'Search by project or topic',
+  placeholder: 'Project or topic',
   label: 'Search the project READMEs',
   examples: ['How does PlanDesk refuse?', 'Does a dead letter prove nothing happened?', 'Is recall 1.00 a win?', 'What does a minority leader do?'],
   /** (the tour, on a phone) three of those questions, each under a label short enough for one row */
@@ -569,7 +569,7 @@ export interface PathStep {
 }
 
 export const path: PathStep[] = [
-  { years: '2019 to 2021', start: '2019', org: 'Cognizant', what: 'Software Engineer, on software and data engineering projects' },
+  { years: '2019 to 2021', start: '2019', org: 'Cognizant', what: 'Software Engineer, working on software and data engineering projects' },
   {
     years: '2021 to 2023',
     start: '2021',
@@ -641,7 +641,7 @@ export const exhibits: Exhibit[] = [
     line: 'Many leaderboard entries share a base model. Treating them as independent can make a benchmark look more certain than it is.',
     figure: '28 to 37%',
     figureText:
-      'was the observed coverage of nominal 95% intervals for question difficulty in a simulation based on 1,151 Open LLM Leaderboard entries. One model family accounted for 332 entries (29%).',
+      'of the time, 95% intervals for question difficulty contained the true value when related models were treated as independent. The simulation used 1,151 Open LLM Leaderboard entries.',
     short: '332 of 1,151 entries (29%) in one family',
     caveat:
       'Accounting for families made the standard errors of item-rest correlations 1.4 to 2.0 times as large. It did not improve the ranking of flawed questions. The draft has not been peer reviewed.',
@@ -651,9 +651,9 @@ export const exhibits: Exhibit[] = [
     id: 'capability-guard',
     name: 'capability-guard',
     line: 'Tool calls require HMAC-signed permission tokens that can be narrowed. An agent cannot acquire a new permission through text in a request.',
-    figure: '17',
+    figure: '17 of 17',
     figureText: 'adversarial tests pass. The demo makes one allowed 24-byte write, then rejects a replayed request and a request for a resource it was not granted.',
-    short: '17 adversarial tests',
+    short: '17 of 17 adversarial tests',
     caveat: 'HMAC uses a shared secret. Anyone who steals a bearer token can use the permissions it still carries.',
     links: [repo('capability-guard')],
   },
@@ -670,11 +670,11 @@ export const exhibits: Exhibit[] = [
   {
     id: 'temporal-rag',
     name: 'temporal-rag',
-    line: 'Search uses when a fact applied, when it was recorded, and which version of the records the question refers to.',
+    line: 'The search takes into account when a fact applied, when it was recorded, and which version of the records the question asks about.',
     figure: '19 of 19',
     figureText: 'tests found the exact sources using synthetic facts. Keyword search that favored recent results found 11 of 19.',
     short: '19 of 19 exact source sets, on synthetic facts',
-    caveat: 'A correction leaves earlier versions available. The test measures whether search finds the right sources.',
+    caveat: 'A correction leaves earlier versions available. The test checks only which sources the search returns.',
     links: [repo('temporal-rag')],
   },
   {
@@ -693,7 +693,7 @@ export const exhibits: Exhibit[] = [
     line: 'Draft-and-verify sampling uses KV-cache rollback. The test checks the result against a target distribution whose outcomes can all be listed.',
     figure: 'About 1.9x',
     figureText: 'as fast as ordinary cached decoding, by median time per request.',
-    short: 'About 1.9x in one CPU test with tiny models',
+    short: '1.9x as fast in one tiny-model CPU test',
     caveat: 'The timing comes from one fixed-order CPU test with tiny, untrained models. It is not a result for trained models or GPUs.',
     links: [repo('speculative-decoding')],
   },
