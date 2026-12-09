@@ -84,8 +84,10 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   /** a replay in progress: where the request is to come back to */
   let again: number | null = null;
   const stopIndex = (dir: 1 | -1) => {
-    // (during a replay the request is on its way back to a stop: that stop is where it is)
-    const from = again ?? target;
+    // (during a replay the request is on its way back to a stop: that stop is where it is;
+    // on its way round to the first stop, past the end of the loop, it counts from the start)
+    let from = again ?? target;
+    if (from >= LOOP - 0.05) from -= LOOP;
     if (dir > 0) {
       const i = beats.findIndex((b) => b.s > from + 0.05);
       return i < 0 ? beats.length - 1 : i;
@@ -103,6 +105,10 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
     again = null;
     nav = i;
     target = beats[i].s;
+    // a stop just over the start of the loop from a request on the way back is ahead of it,
+    // not behind: it rolls on across the seam (and the frame loop brings both back by a lap)
+    const ahead = LOOP + target - s;
+    if (ahead > 0 && ahead <= 34) target += LOOP;
     // a long way off: cut there (a short fade), arriving from just before the stop so its
     // mechanism still plays, instead of racing the camera across the table
     if (Math.abs(target - s) > 34) {
@@ -130,7 +136,9 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   // into the stop it started from
   const onward = () => {
     waited = 0;
-    if ((again ?? target) < beats[beats.length - 1].s - 0.05) return go(stopIndex(1));
+    const from = again ?? target;
+    // (already on its way in to the first stop, say just after Start: Next is the stop after it)
+    if (from < beats[beats.length - 1].s - 0.05 || from >= LOOP + beats[0].s - 0.05) return go(stopIndex(1));
     setWide(false);
     again = null;
     nav = 0;
