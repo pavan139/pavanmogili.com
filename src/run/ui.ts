@@ -229,6 +229,13 @@ export class UI {
       (e as HTMLButtonElement).type = 'button';
       e.tabIndex = -1;
       e.addEventListener('click', act);
+      // (on a phone the table is small: a part is named by its first word, and the rest of
+      // its name shows on wider screens. The whole name is what is read out.)
+      const more = /^(\S+)(\s.+)$/.exec(text);
+      if (more) {
+        e.setAttribute('aria-label', text);
+        e.replaceChildren(more[1], el('span', 'run-part-more', more[2]));
+      }
     }
     this.tagLayer.append(e);
     const rec: TagRec = { beats: ([] as string[]).concat(beat), el: e, pos, clear, place, w: 0, h: 0, on: false, until: 0, ax: 0, ay: 0, cy: 0, ok: false, nx: 0, x: NaN, y: NaN, stem: NaN, len: NaN, z: 0, shown: false };

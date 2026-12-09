@@ -54,7 +54,7 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   opts.onProgress(0.35, 'Building the table');
 
   const mats = makeMats();
-  // phones keep the ink-and-wash finish but skip ambient occlusion: it is the costliest pass per pixel
+  // phones take the lighter finish (post 1): fewer samples in each soft shadow
   const settings = shots || film
     ? { pixelBudget: 4e6, msaa: 4, post: Number(params.get('post') ?? 2), shadows: true }
     : perf.device.coarse
@@ -783,11 +783,8 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
         acc = n = 0;
         if (avg > 0.023) {
           fast = 0;
-          // frames running long: ambient occlusion goes first, then resolution
-          if (++slow >= 2 && stage.hasAO) {
-            stage.ao = false;
-            slow = 0;
-          } else if (slow >= 2 && stage.scale > 0.6) {
+          // frames running long: resolution goes down a step
+          if (++slow >= 2 && stage.scale > 0.6) {
             stage.scale *= 0.85;
             stage.applyRatio();
             slow = 0;

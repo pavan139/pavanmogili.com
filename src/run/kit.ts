@@ -7,7 +7,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  Color,
   CylinderGeometry,
   DoubleSide,
   Group,

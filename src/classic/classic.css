@@ -226,7 +226,6 @@ button {
 }
 /* the view switch is a link-like button, the same as its neighbours */
 .bar-button {
-  position: relative;
   min-height: 44px;
   padding: 0;
   border: 0;
@@ -580,6 +579,7 @@ main.classic:focus {
 .c-lede {
   max-width: var(--measure);
   color: var(--ink-2);
+  text-wrap: pretty;
 }
 .c-actions {
   display: flex;
@@ -724,7 +724,7 @@ main.classic:focus {
   left: 0;
   top: 0.75em;
   width: 8px;
-  height: 1.5px;
+  height: 2px;
   background: var(--ink-2);
 }
 .replay {

@@ -1,7 +1,7 @@
 /**
  * The stage: renderer, a low lamp whose soft shadows follow the view, the table, the marble,
  * a calm fixed-heading camera and one post pass that turns the render into a picture on
- * paper (tone map, ink and wash, and the fade into the page around it).
+ * paper (tone map, outlines, contact and edge shading, and the fade into the page around it).
  */
 import {
   BoxGeometry,
@@ -29,7 +29,6 @@ import {
   PMREMGenerator,
 } from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
 import { PAL, clamp, lerp, ss, type Mats } from './kit';
 import { MARBLE_R } from './track';
 
@@ -74,20 +73,24 @@ const TAN = Math.tan((FOV * Math.PI) / 360);
 export const TABLE = { w: 77, d: 58 };
 
 /**
- * Soft shadows are a few samples of the shadow map on a disc, turned by a different angle at
- * every pixel. three takes five, which at this softness reads as hatching; this takes more,
- * so a long shadow across bare paper is an even wash. (If the library's shader ever changes
- * shape the pattern below simply does not match, and its own five stay.)
+ * Soft shadows are samples of the shadow map on a disc. three takes five and turns the disc
+ * by a different angle at every pixel, which reads as grain at the edge of every shadow. This
+ * takes more samples and turns the disc the same way everywhere, so a shadow's edge is a
+ * smooth ramp. (Each sample is a filtered four-texel compare, so a fixed disc does not band.
+ * If the library's shader ever changes shape the pattern below simply does not match, and
+ * its own five stay.)
  */
 function evenShadows(taps: number) {
   const five = /shadow = \(\s*texture\( shadowMap, vec3\( shadowCoord\.xy \+ vogelDiskSample\( 0, 5, phi \)[\s\S]*?\) \* 0\.2;/;
   if (!five.test(ShaderChunk.shadowmap_pars_fragment)) return;
-  ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment.replace(
-    five,
-    `shadow = 0.0;
+  ShaderChunk.shadowmap_pars_fragment = ShaderChunk.shadowmap_pars_fragment
+    .replace(/float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;/g, 'float phi = 0.0;')
+    .replace(
+      five,
+      `shadow = 0.0;
 				for ( int i = 0; i < ${taps}; i ++ ) shadow += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, ${taps}, phi ) * radius, shadowCoord.z ) );
 				shadow /= ${taps}.0;`,
-  );
+    );
 }
 
 const POST_FRAG = /* glsl */ `
@@ -99,7 +102,6 @@ uniform float uPx;
 uniform float uNear;
 uniform float uFar;
 uniform float uProj;
-uniform float uContact;
 uniform vec3 uPaper;
 uniform vec4 uFrame;
 uniform vec4 uFeather;
@@ -141,10 +143,10 @@ void main() {
   // It is the depth buffer with its own blur taken away, measured over about half a unit of
   // table. On a flat face the samples cancel in pairs, so a face never shades itself, and a
   // sheet far in front casts nothing.
-  if (uContact > 0.0) {
+  {
     float z0 = zv;
     vec2 ring = uTexel * clamp(uProj * 0.5 / z0, 3.0 * uPx, 22.0 * uPx);
-    // (sixteen taps in eight fixed directions, at two distances: the same at every pixel, so
+    // (sixteen taps along eight fixed axes, both ways, at two distances: the same at every pixel, so
     // the shade is smooth and has no grain)
     float occ = 0.0;
     for (int i = 0; i < 8; i++) {
@@ -156,11 +158,11 @@ void main() {
       float db = z0 - viewZ(texture2D(tDepth, vUv - tap).x);
       occ += da * (1.0 - smoothstep(0.8, 1.7, abs(da))) + db * (1.0 - smoothstep(0.8, 1.7, abs(db)));
     }
-    col *= 1.0 - uContact * 0.26 * smoothstep(0.0, 0.3, occ * 0.0625);
+    col *= 1.0 - 0.26 * smoothstep(0.0, 0.3, occ * 0.0625);
   }
-  // A wash dries darker at its rim. A point that is darker than the paper around it lies just
-  // inside the edge of a darker shape, which is where the pigment pools. Only ever darker:
-  // nothing here can make a halo.
+  // A point that is darker than the paper around it lies just inside the edge of a darker
+  // shape, and is deepened a little so the shape reads clearly. Only ever darker: nothing
+  // here can make a halo.
   vec2 rim = uTexel * uPx * 3.6;
   float around = dot(
     texture2D(tScene, vUv + rim * vec2(1.0, 0.0)).rgb + texture2D(tScene, vUv - rim * vec2(1.0, 0.0)).rgb
@@ -242,21 +244,6 @@ export class Stage {
     return mat;
   }
   private rt: WebGLRenderTarget;
-  /** scene colour with ambient occlusion folded in */
-  private rtAO: WebGLRenderTarget;
-  private gtao: GTAOPass | null = null;
-  /**
-   * What is printed on a surface and is not a thing standing on it: the plan lines on the
-   * table, lettering, the rings the request rests in. It is drawn without depth, and it takes
-   * no part in the shading. (Found once, when the shading first runs: see `render`.)
-   */
-  private prints: Mesh[] | null = null;
-  private printsOn: boolean[] = [];
-  /** ambient occlusion can be switched off at run time (the first thing to go if frames run long) */
-  ao = true;
-  get hasAO() {
-    return !!this.gtao && this.ao;
-  }
   private post: ShaderMaterial;
   private postScene = new Scene();
   private postCam = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -275,7 +262,7 @@ export class Stage {
     mats: Mats,
     opts: { pixelBudget: number; msaa: number; post: number; shadows: boolean },
   ) {
-    if (opts.shadows) evenShadows(opts.post >= 2 ? 14 : 9);
+    if (opts.shadows) evenShadows(opts.post >= 2 ? 24 : 16);
     const r = (this.renderer = new WebGLRenderer({ antialias: false, alpha: false, powerPreference: 'high-performance', stencil: false }));
     // the scene is drawn in linear light and converted once, in the post pass; keeping the
     // renderer linear too means every material compiles one program, not two
@@ -290,7 +277,7 @@ export class Stage {
 
     const s = this.scene;
     s.background = new Color(PAL.room);
-    // a matte model needs daylight: a warm key, and a broad cool sky that fills every shadow
+    // a matte model needs daylight: a white key, and a broad white sky that fills every shadow
     s.add(this.hemi);
     const sun = this.sun;
     sun.castShadow = opts.shadows;
@@ -302,7 +289,7 @@ export class Stage {
     sun.shadow.camera.near = 1;
     sun.shadow.camera.far = 260;
     s.add(sun, sun.target);
-    // a cool fill from the far side: faces turned away from the key keep their shape
+    // a white fill from the far side: faces turned away from the key keep their shape
     const fill = new DirectionalLight('#ffffff', 0.5);
     fill.position.set(-SUN.x * 60, SUN.y * 30, -SUN.z * 60);
     s.add(fill);
@@ -344,17 +331,8 @@ export class Stage {
     this.marble.castShadow = true;
     s.add(this.marble);
 
-    // the depth of the picture is kept: the drawing (the graphite lines) is made from it
+    // the depth of the picture is kept: the outlines and the contact shade are drawn from it
     this.rt = new WebGLRenderTarget(4, 4, { samples: opts.msaa, type: HalfFloatType, depthBuffer: true, depthTexture: new DepthTexture(4, 4) });
-    this.rtAO = new WebGLRenderTarget(4, 4, { type: HalfFloatType, depthBuffer: false });
-    if (opts.post >= 2) {
-      // ground-truth ambient occlusion: the soft shade where surfaces meet, at half resolution
-      const g = (this.gtao = new GTAOPass(this.scene, this.camera, 4, 4));
-      g.output = GTAOPass.OUTPUT.Default;
-      g.blendIntensity = 0.85;
-      g.updateGtaoMaterial({ radius: 0.7, distanceExponent: 1.3, thickness: 1.4, scale: 1.25, samples: 16, distanceFallOff: 1, screenSpaceRadius: false });
-      g.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 10, radiusExponent: 1, rings: 2.5, samples: 16 });
-    }
     this.post = new ShaderMaterial({
       uniforms: {
         tScene: { value: this.rt.texture },
@@ -364,7 +342,6 @@ export class Stage {
         uNear: { value: 1 },
         uFar: { value: 100 },
         uProj: { value: 1 },
-        uContact: { value: 0 },
         // the bare table: the lit table top as it leaves this pass, and the colour of the page
         // itself (--paper in the stylesheets, #f3f3f3), so the picture has no edge
         uPaper: { value: new Color(243 / 255, 243 / 255, 243 / 255) },
@@ -405,9 +382,7 @@ export class Stage {
     const w = Math.max(1, Math.floor(this.width * pr));
     const h = Math.max(1, Math.floor(this.height * pr));
     this.rt.setSize(w, h);
-    this.rtAO.setSize(w, h);
     this.post.uniforms.uTexel.value = [1 / w, 1 / h];
-    this.gtao?.setSize(Math.round(w * 0.7), Math.round(h * 0.7));
     this.camera.aspect = this.width / this.height;
   }
 
@@ -596,36 +571,9 @@ export class Stage {
     u.uFar.value = this.camera.far;
     // device pixels per table unit, one unit from the eye
     u.uProj.value = (this.height * this.pixelRatio) / (2 * TAN);
-    // where true ambient occlusion runs, it does this job
-    u.uContact.value = this.gtao && this.ao ? 0 : 1;
     r.setRenderTarget(this.rt);
     r.render(this.scene, this.camera);
-    let src = this.rt;
-    if (this.gtao && this.ao) {
-      // The pass draws the scene again, as depth and normals, to find where surfaces meet.
-      // Print is left out of that: drawn there it would be a sheet lying a hair above the
-      // paper, and every fine line of the plan would be shaded as the edge of one.
-      if (!this.prints) {
-        const found: Mesh[] = [];
-        this.scene.traverse((o) => {
-          const m = o as Mesh;
-          if (m.isMesh && !Array.isArray(m.material) && m.material.depthWrite === false) found.push(m);
-        });
-        this.prints = found;
-      }
-      const prints = this.prints;
-      for (let k = 0; k < prints.length; k++) {
-        this.printsOn[k] = prints[k].visible;
-        prints[k].visible = false;
-      }
-      // its depth-and-normal pass must not re-render the shadow map
-      r.shadowMap.autoUpdate = false;
-      this.gtao.render(r, this.rtAO, this.rt, 0, false);
-      r.shadowMap.autoUpdate = true;
-      for (let k = 0; k < prints.length; k++) prints[k].visible = this.printsOn[k];
-      src = this.rtAO;
-    }
-    u.tScene.value = src.texture;
+    u.tScene.value = this.rt.texture;
     r.setRenderTarget(null);
     r.render(this.postScene, this.postCam);
   }

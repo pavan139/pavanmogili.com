@@ -16,6 +16,9 @@
  *  - Type is never small: 16px for the paragraph on a phone, 13px for a note, 11px at least
  *    for anything.
  *
+ * And on the whole table, the names of the five parts keep clear of one another (on a phone,
+ * a part is named by its first word).
+ *
  * And on the one-page view, at a phone's size and two desktop sizes: the bar's name stands
  * over the left edge of the text below it, and every section begins on that edge.
  *
@@ -188,6 +191,21 @@ for (const size of SIZES) {
         }
       }
       assert.deepEqual(problems, []);
+    });
+
+    it('the whole table: the names of the five parts keep clear of one another, inside the picture', async () => {
+      // (a phone has the button at the head of the panel, a wide screen at the end of the line of stops)
+      await page.evaluate(() => [...document.querySelectorAll('.run-map, .run-rail-map')].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').click());
+      await page.waitForFunction(() => [...document.querySelectorAll('.run-part.is-on')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length === 5, null, { timeout: 60_000, polling: 100 });
+      await settle(page);
+      const m = await measure(page);
+      const parts = m.tags.filter((t) => !t.note);
+      assert.equal(parts.length, 5, `five names on the whole table (${parts.map((t) => t.text).join(', ')})`);
+      const frame = m.side ? { left: m.panel.right, top: m.bar.bottom, right: m.width, bottom: m.rail ? m.rail.top : m.height } : { left: 0, top: m.bar.bottom, right: m.width, bottom: m.panel.top };
+      for (const t of parts) {
+        assert.ok(t.left >= frame.left - 0.6 && t.right <= frame.right + 0.6 && t.top >= frame.top - 0.6 && t.bottom <= frame.bottom + 0.6, `"${t.text}" is inside the picture`);
+      }
+      for (let a = 0; a < parts.length; a++) for (let b = a + 1; b < parts.length; b++) assert.ok(!overlap(parts[a], parts[b], 2), `"${parts[a].text}" and "${parts[b].text}" keep clear`);
     });
 
     it('the page raised nothing', async () => {

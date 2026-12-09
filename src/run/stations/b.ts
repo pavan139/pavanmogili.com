@@ -189,7 +189,7 @@ export function inference(ctx: Ctx): Station[] {
   const spec: Station = {
     s0: S(2, -2),
     s1: S(2, -24) + 4,
-    update(s, t, m) {
+    update(s, _t, m) {
       const onRow = s >= S(2, 24) && s <= S(2, -24);
       const mx = onRow ? m.x : s < S(2, 24) ? 99 : -99;
       const d1 = w(s, -4.3, -6.3);

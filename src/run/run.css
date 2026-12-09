@@ -584,8 +584,8 @@ html.world-ready .world-layer.is-cut canvas {
 }
 /* on the whole table a part's name is also the way to it */
 .run-part {
-  height: 28px;
-  padding: 0 9px;
+  height: 24px;
+  padding: 0 8px;
   border: 1px solid var(--rule-strong);
   border-radius: 6px;
   font: 600 0.75rem/1 var(--font-ui);
@@ -608,6 +608,9 @@ html.world-ready .world-layer.is-cut canvas {
 }
 .run-part:hover {
   border-color: var(--ink);
+}
+.run-part-more {
+  display: none;
 }
 
 /* the line of stops is for wide screens */
@@ -770,6 +773,9 @@ html.world-ready .world-layer.is-cut canvas {
   .run-part {
     height: 30px;
     padding: 0 12px;
+  }
+  .run-part-more {
+    display: inline;
   }
 
   /* The line of stops: one segment to a stop, grouped by part of the system, each part

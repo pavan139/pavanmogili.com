@@ -24,7 +24,6 @@ export interface Answer {
   hits: Hit[];
   refused: boolean;
   searched: number;
-  readmes: number;
 }
 
 const STOP = new Set(
@@ -162,7 +161,7 @@ export function search(query: string, limit = 3): Answer {
       if (hits.length >= limit) break;
     }
   }
-  return { query, hits, refused: refused || !hits.length, searched: N, readmes: Object.keys(docs).length };
+  return { query, hits, refused: refused || !hits.length, searched: N };
 }
 
 /** Wraps the words that matched in <mark>. Input is escaped first. */

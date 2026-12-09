@@ -49,9 +49,10 @@ export function evaluation(ctx: Ctx): Station[] {
   const regression: Station = {
     s0: S(4, 24) - 8,
     s1: S(4, 6),
-    update(s, t, m) {
-      const onRow = s >= S(4, 24);
-      const bx = clamp(onRow ? m.x : 99, 10.6, 20.9);
+    update(s) {
+      // the bar sweeps the board as the request comes in, and has passed every column by the
+      // time it rests at the stop: at rest the count is the result, 128 of 128
+      const bx = lerp(20.9, 10.6, clamp((s - S(4, 24)) / (S(4, 17) - S(4, 24))));
       bar.position.x = bx;
       const done = Math.round(clamp((20.5 - bx) / 0.6, 0, COLS));
       // caught faults stand up in the accent colour

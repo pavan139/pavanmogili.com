@@ -25,7 +25,7 @@ number `s`, the distance along the lane. Everything else is a function of `s`:
 | `beats.ts` | The 23 stops: where the marble rests and how the camera frames it. Each stop's title and paragraph come from `src/tour.ts`; its term, figures and caveats from `src/content.ts`. |
 | `stations/a.ts` to `d.ts` | The mechanisms, grouped by part of the system: retrieval, inference, agents, evaluation and product. Each station returns `update(s, t, marble)` and poses its parts from `s`, so scrubbing backwards plays them in reverse. |
 | `stations/ask.ts`, `site.ts` | The first stop's search field, and the site around the stations: the rings where the request rests, the model's cap and portals, the short line behind the request. |
-| `stage.ts` | Renderer, the lamp, the shadow frustum that follows the view, the camera rig, ambient occlusion, and one post pass (Khronos Neutral tone map, the picture's fade into the page, and the outlines and shading described under "The look"). |
+| `stage.ts` | Renderer, the lamp, the shadow frustum that follows the view, the camera rig, and one post pass (Khronos Neutral tone map, the picture's fade into the page, and the outlines and shading described under "The look"). |
 | `ui.ts`, `run.css` | The tour's words (all of them HTML type), where on the page the picture goes (`insets`), the words pinned to the model and the pass that sets them in lines (`place`), Back, Play and Next, the line of stops, the whole-table view's names. |
 | `kit.ts` | Palette, materials, the static-geometry batcher, and the little lettering that is printed on an object (a book's spine, the model's own name). |
 | `index.ts` | Boot, input (stops, wheel and drag scrubbing, keys, turning the table), raising and sinking the sections, the frame loop, and resolution scaling. |
@@ -62,19 +62,15 @@ number `s`, the distance along the lane. Everything else is a function of `s`:
   in shade. It leans towards the pointer (`Stage.lamp`), or drifts slowly where there is no
   pointer: the shadows are the one thing at a stop that moves. Its strength follows its
   height (`LAMP_ON_TABLE`), so the table top stays the color of the page wherever it
-  stands. Soft shadows take more samples than the library's own five (`evenShadows`), so a
-  long shadow across the bare table is even, not hatched.
+  stands. Soft shadows take more samples than the library's own five (`evenShadows`: 24 on
+  desktop, 16 on phones and the low tier), on a disc turned the same way at every pixel
+  instead of by per-pixel noise, so the edge of a shadow is a smooth ramp with no grain.
   Nothing on the table gives off light: there are no emissive materials and no bloom pass.
   Only the marbles and the model's glass pick up a small studio environment, built once at
   start.
-- After the scene is drawn: ambient occlusion (`GTAOPass`, at 0.7 resolution) shades the
-  places where surfaces meet. Desktop mid and high tiers get it; the low tier and all
-  phones do not. If frames run long, it is switched off before resolution is reduced.
-  The pass draws the scene a second time, as depth and normals. What is print and not a
-  thing (the plan lines, lettering, the rings the request rests in: every mesh that writes
-  no depth) is hidden for that draw (`prints` in `Stage.render`). Left in, it is a sheet
-  lying a hair above the table, and each fine line of the plan is shaded as the edge of
-  one: the pencil underdrawing comes out as hard, broken black line.
+- There is no ambient occlusion pass: screen-space occlusion samples with noise, and its
+  grain survives any denoise. The post pass's contact shade (below) does that job at every
+  tier. If frames run long, resolution is reduced.
 - The whole view is lit evenly at every stop. One mechanism stands out because the others
   are folded away (see "One thing at a time"), not because they are darkened.
 
@@ -101,7 +97,7 @@ A neutral gray ground, white for every form, charcoal for the heavy parts, and a
 color, vermilion, for the request and for whatever the request sets to work (`LOOK` in
 `kit.ts`). Nothing else is colored, and the ground never changes color. A part takes the
 accent only while the request has it at work: a quoted sentence, a caught fault. A low lamp
-under a neutral sky gives long soft shadows, and ambient occlusion shades where parts meet.
+under a neutral sky gives long soft shadows, and a contact shade darkens where parts meet.
 Nothing glows and nothing pulses.
 
 #### The page
@@ -143,10 +139,9 @@ dither and no noise:
 - **Darker rims.** A point darker than the surface around it (eight samples on a small
   ring) is just inside the edge of a darker shape and is deepened a little. It can only
   darken, so it cannot make a halo, and the accent takes no part.
-- **Contact shade.** Where true ambient occlusion does not run (phones, low tiers, or after
-  the loop has switched it off), the same pass shades where a part meets the table or lies
-  on another: the depth buffer with its own blur taken away, over a ring about half a table
-  unit across, sampled in eight fixed directions at two distances. Mirror-image pairs of
+- **Contact shade.** At every tier, the same pass shades where a part meets the table or
+  lies on another: the depth buffer with its own blur taken away, over a ring about half a table
+  unit across, sampled along eight fixed axes, both ways, at two distances. Mirror-image pairs of
   taps cancel on any flat face, so a face never shades itself, and anything further than a
   unit or two in front casts nothing.
 
@@ -255,10 +250,9 @@ is raised while the request is on it, and a few units either side.
   the Next button fills while it waits. Going on by hand keeps it playing;
   going back, jumping, turning the table, scrubbing or touching the panel's text hands the
   pace back.
-- **From stop to stop** the words change in two beats (`UI.setBeat`): those of the stop
-  being left fade, then the new ones rise in, a line at a time. The controls and the line
-  of stops answer at once. On entering, the first screen's words are gone before the
-  tour's arrive.
+- **From stop to stop** the words change at once (`UI.setBeat`), with the controls and the
+  line of stops, and the hidden line "Stop N of 23" is updated with them for screen readers.
+  On entering, the first screen's words are gone before the tour's arrive.
 - **Swipe.** A touch drag still scrubs the request along the lane, and letting go settles it
   at the next stop in the direction of the swipe. A mouse drag stays a free scrub.
 - **Replay.** A click or tap on the model at a stop sends the request back a short way and
@@ -294,7 +288,7 @@ there are two kinds:
 
 The whole-table view names the five parts of the system in the same way; there a name is
 also a button that goes to the first stop of its part (on a phone, where the table is
-small, the part's number stands for its name). The little lettering that is left in the
+small, a part is named by the first word of its name). The little lettering that is left in the
 scene is printed on an object as part of it: the spines of the publications, the two
 record cards, the model's own name.
 
