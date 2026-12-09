@@ -125,8 +125,9 @@ generated page. `SLOP_TEXT` (every file in `dist/` and the source's string liter
 "quiet" and "real", arrows, sparkles, Instrument Serif, dithering and fade-in-on-scroll.
 `SLOP_COPY` (the site's own words) bans separator dots, numbered sections, boasting and
 sentences under three words. `SLOP_STYLE` (every stylesheet) bans italics, a display serif,
-colored left borders, pills, glows, pulses, eyebrows and arrows drawn in CSS. Cream colors
-fail anywhere.
+colored left borders, pills and rounded cards, glows, pulses, small uppercase labels, separator
+dots and arrows drawn in CSS. Cream colors fail anywhere, written as hex, `rgb()`, `hsl()` or
+`oklch()`, and by name in a stylesheet.
 
 ## The gate
 

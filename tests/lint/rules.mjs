@@ -144,7 +144,7 @@ export const SLOP_TEXT = [
   { id: 'slop-word', re: /\b(?:quiet(?:ly|er|est|ness)?|real(?:ly)?)\b/i, why: '"quiet" and "real" are filler' },
   {
     id: 'slop-glyph',
-    re: /[\u2190-\u21FF\u2794\u2798-\u27AF\u27B1-\u27BE\u2B05-\u2B07\u2B95\u203A\u00BB\u2726-\u2729\u2733\u2734\u2747\u2756\u25C6\u25C7\u2605\u2606]/u,
+    re: /[\u2190-\u21FF\u2794\u2798-\u27AF\u27B1-\u27BE\u27F0-\u27FF\u2900-\u297F\u2B05-\u2B07\u2B95\u203A\u00BB\u25B6\u25B8\u25BA\u2726-\u2729\u2733\u2734\u2747\u2756\u25C6\u25C7\u2605\u2606]|\s->\s/u,
     why: 'no arrows or sparkles in the copy or on buttons',
   },
   { id: 'slop-serif', re: /instrument[\s-]?serif/i, why: 'no Instrument Serif' },
@@ -158,12 +158,12 @@ export const SLOP_COPY = [
   { id: 'slop-number', re: /(?:^|[\s>(])0[1-9](?=[\s.:/\u2014\u2013-]+\p{Lu})/u, why: 'no numbered sections' },
   {
     id: 'slop-boast',
-    re: /\b(?:seamless(?:ly)?|effortless(?:ly)?|robust(?:ly|ness)?|powerful(?:ly)?|elevat(?:e|es|ed|ing)|delv(?:e|es|ing)|leverag(?:e|es|ed|ing)|empower(?:s|ed|ing)?|journey|(?:hand-?)?crafted|meticulous(?:ly)?|battle[\s-]tested|production[\s-](?:grade|ready)|rigorous(?:ly)?|elegant(?:ly)?|beautiful(?:ly)?|stunning|truly|incredibl[ey]|extremely|obsess(?:ed|ion)?|bespoke|polished|unparalleled|unmatched|world[’']s|deep(?:ly)?\s+(?:expertise|experience)|thoughtful(?:ly)?|delightful|intuitive|innovative|sophisticated|holistic|tapestry|realm|showcas(?:e|es|ed|ing)|spearhead(?:s|ed|ing)?|pioneer(?:s|ed|ing)?|flawless(?:ly)?|bulletproof|lightning[\s-]fast)\b/i,
+    re: /\b(?:seamless(?:ly)?|effortless(?:ly)?|robust(?:ly|ness)?|powerful(?:ly)?|elevat(?:e|es|ed|ing)|delv(?:e|es|ing)|leverag(?:e|es|ed|ing)|empower(?:s|ed|ing)?|journey|(?:hand-?)?crafted|meticulous(?:ly)?|battle[\s-]tested|production[\s-](?:grade|ready)|rigorous(?:ly)?|elegant(?:ly)?|beautiful(?:ly)?|stunning|truly|incredibl[ey]|extremely|obsess(?:ed|ion)?|bespoke|polished|unparalleled|unmatched|world[’']s|deep(?:ly)?\s+(?:expertise|experience)|thoughtful(?:ly)?|delightful|intuitive|innovative|sophisticated|holistic|tapestry|realm|showcas(?:e|es|ed|ing)|spearhead(?:s|ed|ing)?|pioneer(?:s|ed|ing)?|flawless(?:ly)?|bulletproof|lightning[\s-]fast|cutting[\s-]edge|state[\s-]of[\s-]the[\s-]art|world[\s-]class|best[\s-]in[\s-]class|passionate|game[\s-]chang\w*|revolutionar\w*|revolutioniz\w*|next[\s-]gen\w*|blazing(?:ly)?)\b/i,
     why: 'say what it does, not how good it is',
   },
 ];
 
-/** Sentences of this many words or fewer read as slogans ("No fluff. Just results."). */
+/** Sentences with fewer than this many words read as slogans ("No fluff. Just results."). */
 export const SHORTEST_SENTENCE = 3;
 
 /** Stylesheets: dist/ and the source. */
@@ -176,10 +176,10 @@ export const SLOP_STYLE = [
   },
   {
     id: 'slop-left-border',
-    re: /border-(?:left|inline-start)\s*:\s*(?:[2-9]|\d{2,})(?:\.\d+)?px\s+(?:solid|double|dashed)\s+(?!transparent\b|#0000\b)[^;}\s]|box-shadow\s*:[^;}]*\binset\s+[2-9]px\s+0(?:px)?\s+0/i,
+    re: /border-(?:left|inline-start)\s*:\s*(?:[2-9]|\d{2,})(?:\.\d+)?px\s+(?:solid|double|dashed)\s+(?!transparent\b|#0000\b)[^;}\s]|border-(?:left|inline-start)\s*:\s*(?:0?\.[2-9]|[1-9])\d*(?:\.\d+)?r?em\s|border-(?:left|inline-start)-width\s*:\s*(?:[2-9]|\d{2,})|border-width\s*:\s*0(?:px)?\s+0(?:px)?\s+0(?:px)?\s+[2-9]|box-shadow\s*:[^;}]*\binset\s+[2-9]px\s+0(?:px)?\s/i,
     why: 'no colored stripe down the left edge',
   },
-  { id: 'slop-pill', re: /border-radius\s*:\s*[^;}]*?(?:\b[1-9]\d{2,}px|\b\d+(?:\.\d+)?(?:vh|vw|vmax)\b|\b[2-9]\d(?:\.\d+)?r?em\b)/i, why: 'no pill shapes' },
+  { id: 'slop-pill', re: /border-radius\s*:\s*[^;}]*?(?:\b(?:9|[1-9]\d+)(?:\.\d+)?px|\b(?:0?\.[6-9]\d*|[1-9]\d*(?:\.\d+)?)r?em\b|\b\d+(?:\.\d+)?(?:vh|vw|vmax)\b)/i, why: 'no pills or soft cards: corners stay under 9px' },
   {
     id: 'slop-glow',
     re: /blur\(\s*(?:[1-9]\d|\d{3,})(?:\.\d+)?px\s*\)|radial-gradient\(|box-shadow\s*:[^;}]*?-?\d+(?:px)?\s+-?\d+(?:px)?\s+(?:[2-9]\d|\d{3,})px/i,
@@ -188,8 +188,13 @@ export const SLOP_STYLE = [
   { id: 'slop-pulse', re: /@keyframes\s+[\w-]*(?:pulse|ping|blink|glow|breathe|throb)|animation(?:-iteration-count)?\s*:[^;}]*\binfinite\b/i, why: 'nothing pulses' },
   { id: 'slop-scroll-reveal', re: /\.(?:reveal|fade-?in|fade-?up|in-view|aos-animate|is-revealed)\b|\[data-aos/i, why: 'sections do not fade in on scroll' },
   { id: 'slop-eyebrow', re: /\.[\w-]*(?:eyebrow|kicker|overline|pill)\b/i, why: 'no eyebrows or pills over headlines' },
+  { id: 'slop-eyebrow', re: /text-transform\s*:\s*uppercase|font-variant(?:-caps)?\s*:\s*(?:all-)?small-caps/i, why: 'no small uppercase labels over headlines' },
   { id: 'slop-number', re: /decimal-leading-zero|content\s*:[^;}]*\bcounter\(/i, why: 'no numbered sections' },
   { id: 'slop-arrow', re: /content\s*:\s*["'][^"']*\\0*(?:21[9a-f][0-9a-f]|203a|bb|279[89a-f]|27a[0-9a-f]|2b95)\b/i, why: 'no arrows on buttons' },
+  // (a chevron drawn with two sides of a border, turned 45 degrees)
+  { id: 'slop-arrow', re: /border-width\s*:\s*(?:(?:\d*\.)?[1-9][\d.]*px\s+(?:\d*\.)?[1-9][\d.]*px\s+0(?:px)?\s+0(?:px)?|0(?:px)?\s+(?:\d*\.)?[1-9][\d.]*px\s+(?:\d*\.)?[1-9][\d.]*px\s+0(?:px)?|0(?:px)?\s+0(?:px)?\s+(?:\d*\.)?[1-9][\d.]*px\s+(?:\d*\.)?[1-9][\d.]*px|(?:\d*\.)?[1-9][\d.]*px\s+0(?:px)?\s+0(?:px)?\s+(?:\d*\.)?[1-9][\d.]*px)\s*[;}]/i, why: 'no arrows drawn in CSS' },
+  { id: 'slop-dot', re: /content\s*:\s*["'][^"']*(?:[·•∙⋅●]|\\0*(?:b7|2022|2219|22c5|25cf)\b)/i, why: 'no dots between words' },
+  { id: 'slop-scroll-reveal', re: /animation-timeline\s*:\s*(?:view|scroll)\(/i, why: 'sections do not fade in on scroll' },
 ];
 
 /** A color that is very light and warm: cream, ivory, beige, linen. */
