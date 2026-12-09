@@ -644,6 +644,12 @@ html.world-ready .world-layer.is-cut canvas {
     padding-top: 12px;
   }
 }
+/* the narrowest phones (an iPhone SE is 320 wide): the title a step smaller again */
+@media (max-width: 359px) {
+  .run-title {
+    font-size: 1.4375rem;
+  }
+}
 
 /* --------------------------------------------------------------------------
    Wide screens: one column of words on the left margin, the picture beside it,

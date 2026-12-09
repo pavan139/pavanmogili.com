@@ -57,7 +57,7 @@ export const stops: Record<string, { title: string; text: string }> = {
     text: 'The large model checks the draft in one pass. It accepts the first three tokens here and replaces the fourth.',
   },
   'spec-bonus': {
-    title: 'Same distribution, fewer passes',
+    title: 'Fewer large-model passes',
     text: 'If all four tokens pass, the large model adds a fifth. The output has the same distribution as ordinary decoding.',
   },
   'cap-issue': {
@@ -97,7 +97,7 @@ export const stops: Record<string, { title: string; text: string }> = {
     text: 'MCP gives the assistant a standard way to ask an app which tools it offers and to call one of them.',
   },
   product: {
-    title: 'A partner approves the assistant',
+    title: 'A partner approves access',
     text: 'A partner approves the assistant’s connection on their iPhone. Any plan it adds then appears for both people.',
   },
   // (the last stop's title is the name, and its text begins with the role and ends with
