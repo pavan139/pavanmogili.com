@@ -14,7 +14,7 @@
 export const stops: Record<string, { title: string; text: string }> = {
   start: {
     title: 'One request, start to finish',
-    text: 'Follow the marble through an LLM app. At this first stop, the search quotes project READMEs directly in the browser.',
+    text: 'A marble stands for one request as it moves through an LLM app. Here, a search finds sentences in project READMEs.',
   },
   'rag-ask': {
     title: 'Look it up before answering',
@@ -57,19 +57,19 @@ export const stops: Record<string, { title: string; text: string }> = {
     text: 'The large model checks the draft in one pass. It accepts the first three tokens here and replaces the fourth.',
   },
   'spec-bonus': {
-    title: 'Same distribution, fewer passes',
-    text: 'If all four tokens pass, the large model adds one more. The output follows the same probability distribution as ordinary decoding.',
+    title: 'Fewer large-model passes',
+    text: 'If all four tokens pass, the large model adds a fifth. The output has the same distribution as ordinary decoding.',
   },
   'cap-issue': {
     title: 'Grant limited tool access',
-    text: 'Text the model reads can hide instructions. The app controls tool access by signing a token for one resource and one use.',
+    text: 'Text the model reads can hide instructions. The app limits tool access by signing a token that names one resource and how often it can be used.',
   },
   'cap-door': {
-    title: 'One resource, one use',
-    text: 'A tool accepts the token once for the resource it names. A copy presented at a different door is rejected.',
+    title: 'Only the named resource',
+    text: 'The tool accepts the token only for the resource it names. It rejects a replayed request and a copy shown at another door.',
   },
   'agent-loop': {
-    title: 'Choosing the next step',
+    title: 'The agent picks the next step',
     text: 'A chain follows a fixed sequence. An agent lets the model use each tool result to choose what to do next.',
   },
   'crash-commit': {
@@ -82,7 +82,7 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   'eval-plant': {
     title: 'Test the release checks',
-    text: 'Agent Regression introduces 128 faults across eight categories in a deterministic test agent. The bar shows how many the checks catch.',
+    text: 'The agent-regression suite injects 128 faults of eight types into a deterministic test agent. The bar shows how many the checks catch.',
   },
   'eval-gate': {
     title: 'Block a failing release',
@@ -90,20 +90,14 @@ export const stops: Record<string, { title: string; text: string }> = {
   },
   lineage: {
     title: 'Account for model families',
-    text: 'One family accounts for 332 of 1,151 archived leaderboard models (29%). Treating related models as independent can overstate certainty.',
+    text: 'One family has 332 of 1,151 archived leaderboard entries (29%). Treating related models as independent can overstate certainty.',
   },
   mcp: {
-    title: 'Finding an app’s tools',
-    text: 'MCP gives the assistant a standard way to ask an app which tools it offers and request one of them.',
+    title: 'The assistant finds the tools',
+    text: 'MCP gives the assistant a standard way to ask an app which tools it offers and to call one of them.',
   },
   product: {
-    title: 'The partner approves the plan',
-    text: 'The assistant proposes a plan. Once the partner approves, it appears in Turtledove for both people.',
-  },
-  // (the last stop's title is the name, and its text begins with the role and ends with
-  // what roles are sought: those are in src/content.ts. This is the sentence between.)
-  end: {
-    title: '',
-    text: 'Builds and tests the software that lets language models use sources and tools reliably.',
+    title: 'A partner approves access',
+    text: 'A partner approves the assistant’s connection on their iPhone. Any plan it adds then appears for both people.',
   },
 };

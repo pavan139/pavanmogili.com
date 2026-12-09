@@ -49,23 +49,24 @@ export function evaluation(ctx: Ctx): Station[] {
   const regression: Station = {
     s0: S(4, 24) - 8,
     s1: S(4, 6),
-    update(s, t, m) {
-      const onRow = s >= S(4, 24);
-      const bx = clamp(onRow ? m.x : 99, 10.6, 20.9);
+    update(s) {
+      // the bar sweeps the board as the request comes in, and has passed every column by the
+      // time it rests at the stop: at rest the count is the result, 128 of 128
+      const bx = lerp(20.9, 10.6, clamp((s - S(4, 24)) / (S(4, 17) - S(4, 24))));
       bar.position.x = bx;
       const done = Math.round(clamp((20.5 - bx) / 0.6, 0, COLS));
-      // caught faults stand up in the accent colour, and a slow wave keeps running through them
-      for (let c = 0; c < COLS; c++)
-        for (let r = 0; r < ROWS; r++) {
-          const i = c * ROWS + r;
-          const hit = c < done;
-          M.makeTranslation(cx(c), hit ? 0.3 + 0.07 * Math.max(0, Math.sin(t * 3 - c * 0.45 - r * 0.25)) ** 3 : 0.2, rz(r));
-          pins.setMatrixAt(i, M);
-          if (done !== lastDone) pins.setColorAt(i, hit ? accent : ink);
-        }
-      pins.instanceMatrix.needsUpdate = true;
+      // caught faults stand up in the accent colour
       if (done !== lastDone) {
         lastDone = done;
+        for (let c = 0; c < COLS; c++)
+          for (let r = 0; r < ROWS; r++) {
+            const i = c * ROWS + r;
+            const hit = c < done;
+            M.makeTranslation(cx(c), hit ? 0.3 : 0.2, rz(r));
+            pins.setMatrixAt(i, M);
+            pins.setColorAt(i, hit ? accent : ink);
+          }
+        pins.instanceMatrix.needsUpdate = true;
         pins.instanceColor!.needsUpdate = true;
         count.set(`Caught: ${done * ROWS} of 128`);
       }
@@ -108,7 +109,7 @@ export function evaluation(ctx: Ctx): Station[] {
   }
   const col = new Color();
   ctx.tag('lineage', 'One family: 332 (29%)', new Vector3(dishX, 0.5, dishZ - 2.3), 'up', new Vector3(dishX, 0.4, Z - 8.6));
-  ctx.tag('lineage', '1,151 leaderboard models', new Vector3(1.58, 0.4, Z - 8.6), 'up');
+  ctx.tag('lineage', '1,151 leaderboard entries', new Vector3(1.58, 0.4, Z - 8.6), 'up');
   let lastMix = -1;
   const lineages: Station = {
     s0: S(4, 8),
@@ -169,7 +170,7 @@ export function evaluation(ctx: Ctx): Station[] {
   const planNew = part(boxGeo(2.1, 0.42, 0.07), mats.accent, 0, 1.44, 0.21);
   for (const m of [line, planA, planB, planNew]) m.castShadow = false;
   // the app's name is in its own title bar, which leaves the table in front of it clear
-  phone.add(body, screen, line, planA, planB, planNew, wallText('TURTLEDOVE', 0, 4.99, 0.19, { h: 0.2, weight: 700, track: 0.12 }));
+  phone.add(body, screen, line, planA, planB, planNew, wallText('Turtledove', 0, 4.99, 0.19, { h: 0.2, weight: 700 }));
   dyn.add(phone);
   batch.box('balsa', 3.6, 0.22, 2.0, px, pz + 0.1);
 
@@ -218,7 +219,7 @@ export function evaluation(ctx: Ctx): Station[] {
   ctx.tag('mcp', 'MCP server', new Vector3(svX + 0.6, 0, svZ + 1.45), 'end');
   ctx.tag('mcp', 'Assistant', new Vector3(hostX - 0.2, 0, svZ + 1.45), 'start');
   ctx.tag('product', 'Both partners see the plan', top, 'up');
-  ctx.tag('product', 'Waits for approval', new Vector3(holdX, 0, wireZ + 0.9), 'down', new Vector3(holdX, 0, Z + 1.05));
+  ctx.tag('product', 'Connection waits for approval', new Vector3(holdX, 0, wireZ + 0.9), 'down', new Vector3(holdX, 0, Z + 1.05));
   const turtledove: Station = {
     s0: S(4, -6),
     s1: S(4, -21),
@@ -238,13 +239,12 @@ export function evaluation(ctx: Ctx): Station[] {
       callOut.position.x = lerp(hx, sx2, c);
       callOut.scale.setScalar(inOut(c) + 1e-3);
       chosen.visible = c >= 1;
-      chosen.scale.setScalar(1 + 0.15 * Math.sin(t * 3));
       const out = w(s, -10.3, -11.9);
       const approve = w(s, -12.3, -13.3);
       const go = w(s, -13.3, -14.7);
       const land = w(s, -14.7, -15.5);
       ask.position.x = lerp(lerp(svX - 1.0, holdX + 0.45, out), px + 1.55, go);
-      ask.scale.setScalar(out * (1 - ss(0.85, 1, go)) * (1 + (approve < 0.5 ? 0.1 * Math.sin(t * 4) : 0)) + 1e-4);
+      ask.scale.setScalar(out * (1 - ss(0.85, 1, go)) + 1e-4);
       lever.rotation.z = lerp(-0.7, 0.7, approve);
       planNew.scale.set(back(land) + 1e-4, back(land) + 1e-4, 1);
       line.material = land > 0.5 ? mats.accent : mats.grey;
@@ -260,13 +260,15 @@ export function evaluation(ctx: Ctx): Station[] {
   batch.cyl('accent', 0.66, 0.02, -30, Z, 0.022, 40);
   batch.cyl('cardDim', 0.5, 0.024, -30, Z, 0.022, 40);
   ctx.tag('end', 'Response', new Vector3(-30, 0, Z + 1.9), 'name');
-  const steps: [string, string, number][] = [
-    ['2019', 'Cognizant', 0.8],
-    ['2021', 'Northeastern', 1.3],
-    ['2022', 'Affinia', 1.8],
-    ['2023', 'Fidelity', 2.4],
+  // one block to a place, all the same size, in order
+  const steps: [string, string][] = [
+    ['2019', 'Cognizant'],
+    ['2021', 'Northeastern'],
+    ['2022', 'Affinia'],
+    ['2023', 'Fidelity'],
   ];
-  steps.forEach(([year, org, h], i) => {
+  const h = 1.3;
+  steps.forEach(([year, org], i) => {
     const x = -22.4 - i * 3.25;
     const z = Z - 4.4;
     batch.box('card', 2.3, h, 2.3, x, z);

@@ -16,7 +16,6 @@ import {
   path,
   person,
   plandesk,
-  proof,
   pitch,
   plate,
   concepts,
@@ -136,13 +135,12 @@ function world(): string {
 }
 
 // The first screen of the tabletop view. Its words are type on the page: the name, one line
-// on the work, three results with their denominators, and one button. The picture has the
-// part of the page the words leave free (see UI.insets in src/run/ui.ts).
+// on the work, one button, and the current job. The picture has the part of the page the
+// words leave free (see UI.insets in src/run/ui.ts).
 function intro(): string {
   return `<section class="intro" id="intro" aria-label="Introduction" data-intro>
   <div class="intro-copy">
     <div class="intro-top">
-      <p class="intro-kicker">${esc(person.role)}</p>
       <!-- [html-validate-disable-next prefer-native-element: Each mutually exclusive view needs a level-one heading.] -->
       <div class="intro-name" id="intro-name" role="heading" aria-level="1">${esc(person.name)}</div>
       <p class="intro-lede">${esc(pitch.line)}</p>
@@ -152,9 +150,6 @@ function intro(): string {
         <button class="btn btn-primary intro-enter" type="button" data-enter disabled><span data-enter-label>Loading</span></button>
         <progress class="intro-progress" max="100" value="0" aria-label="Loading the tabletop" data-progress></progress>
       </div>
-      <ul class="intro-proof" aria-label="Recorded results">
-${pitch.proof.map((p) => `        <li><strong>${esc(p.figure)}</strong><span>${esc(p.short)}</span></li>`).join('\n')}
-      </ul>
       <p class="intro-now">${esc(pitch.now)} <span class="intro-open">${esc(person.openTo)}</span></p>
     </div>
   </div>
@@ -166,11 +161,6 @@ ${pitch.proof.map((p) => `        <li><strong>${esc(p.figure)}</strong><span>${e
 // ---------------------------------------------------------------------------------------
 
 function classicHero(): string {
-  const receipts = proof
-    .map(
-      (p) => `<li><span class="figure">${esc(p.figure)}</span> <span>${esc(p.text)} <a href="${p.href}">${esc(p.linkText)}</a></span></li>`,
-    )
-    .join('');
   return `<section class="c-hero" aria-labelledby="c-name">
     <div>
       <h1 class="c-name" id="c-name">${esc(person.name)}</h1>
@@ -190,10 +180,6 @@ function classicHero(): string {
       </div>
       <p class="c-open">${esc(person.openTo)}</p>
     </div>
-    <aside class="c-hero-evidence" aria-labelledby="hero-results-title">
-      <h2 id="hero-results-title">Project results</h2>
-      <ul class="c-proof">${receipts}</ul>
-    </aside>
   </section>`;
 }
 
@@ -219,14 +205,13 @@ function plandeskReplay(): string {
   }).join('');
   return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
     <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
-    <p class="muted">Compare GPT-5.4-mini’s answers with and without access to the IRS passages. These are the saved answers, with their original scores and links to any verified quotes.</p>
+    <p class="muted">Saved answers from GPT-5.4-mini, with and without the IRS passages. They keep their original scores, and each checked quote links to its page in the IRS publication.</p>
     ${cases}
-    <p class="replay-sources"><a href="./plandesk/">Compare all 42 cases</a> · <a href="${plandesk.replayReport}">Full evaluation report</a> · <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+    <p class="c-links"><a href="./plandesk/">Compare all 42 cases</a> <a href="${plandesk.replayReport}">Full evaluation report</a> <a href="${plandesk.replayRuns}">Recorded run files</a></p>
   </section>`;
 }
 
 function work(): string {
-  const results = plandesk.results.map((r) => `<li><span class="figure">${esc(r.figure)}</span> ${esc(r.text)}</li>`).join('');
   const points = plandesk.points.map((s) => `<li>${esc(s)}</li>`).join('');
   const findings = lineages.findings.map((f) => `<li>${esc(f)}</li>`).join('');
   const td = turtledove.points.map((p) => `<li>${esc(p)}</li>`).join('');
@@ -235,7 +220,7 @@ function work(): string {
   <article class="c-work" aria-labelledby="plandesk-title">
     <h3 id="plandesk-title"><a href="${plandesk.href}">${esc(plandesk.name)}</a> <span class="kind">${esc(plandesk.kind)}</span></h3>
     <p>${esc(plandesk.summary)}</p>
-    <ul class="c-results">${results}</ul>
+    <p>${esc(plandesk.result)}</p>
     <p class="muted">${esc(plandesk.contrast)}</p>
     <ul class="c-points">${points}</ul>
     ${plandeskReplay()}
@@ -246,7 +231,7 @@ function work(): string {
     <ul class="c-points">${findings}</ul>
     <p class="muted">${esc(lineages.panelCaption)}</p>
     <p class="muted">${esc(lineages.status)} <a href="${lineages.paper}">Read the paper (PDF)</a></p>
-    <p><a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> · <a href="${lineages.release}">modelkin release</a></p>
+    <p class="c-links"><a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> <a href="${lineages.release}">modelkin release</a></p>
   </article>
   <article class="c-work" aria-labelledby="turtledove-title">
     <h3 id="turtledove-title"><a href="${turtledove.href}">${esc(turtledove.name)}</a> <span class="kind">${esc(turtledove.kind)}</span></h3>
@@ -257,8 +242,9 @@ function work(): string {
 </section>`;
 }
 
+// a failure this layer handles: its name on one line, what happens to it on the next
 function handles(f: Failure): string {
-  return `<li><strong>${esc(f.name)}.</strong> ${esc(f.caught)} <a href="${f.repo}">${esc(f.repoLabel)}</a>${esc(f.receipt.slice(f.receipt.indexOf(':')))}</li>`;
+  return `<li><strong>${esc(f.name)}</strong> ${esc(f.caught)}</li>`;
 }
 
 function labGroup(g: LabGroup): string {
@@ -266,7 +252,7 @@ function labGroup(g: LabGroup): string {
   const catches = failures.filter((f) => f.layer === g.layer);
   const labs = g.labs
     .map(
-      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a>. ${esc(l.what)}${
+      (l) => `<li><a class="lab" href="${gh(l.repo)}">${esc(l.repo)}</a> ${esc(l.what)}${
         l.result ? ` <span class="result">${esc(l.result)}</span>` : ''
       }</li>`,
     )
@@ -333,8 +319,7 @@ function pathSection(): string {
     .join('');
   return `<section class="c-section" id="path" aria-labelledby="path-title">
   <h2 class="c-title" id="path-title">Experience</h2>
-  <p class="c-intro">${esc(person.focus)} I use ${esc(person.language)} for AI work.</p>
-  <ol class="c-path">${steps}<li><span class="years">Now</span> <span class="org">${esc(turtledove.name)}</span> <span class="what">${esc(person.building)}</span></li></ol>
+  <ol class="c-path">${steps}</ol>
 </section>`;
 }
 
@@ -348,11 +333,7 @@ function contactSection(): string {
     <h2 class="c-title" id="contact-title">${esc(contact.title)}</h2>
     <p>${esc(contact.text)} ${esc(person.openTo)}</p>
     <p class="c-email">${emailLink(person.email)}</p>
-    <ul class="c-actions">
-      <li>${emailLink(contact.emailCta, 'btn btn-primary')}</li>
-      <li><a class="btn" href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a></li>
-      <li><a class="btn" href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></li>
-    </ul>
+    <p class="c-links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></p>
   </div>
 </section>`;
 }
@@ -397,7 +378,6 @@ export function render404(): string {
 </head>
 <body>
 <main>
-  <p class="code">404</p>
   <h1>Page not found</h1>
   <p>The link may be old or the address may have changed.</p>
   <p><a href="/">Back to the portfolio</a></p>

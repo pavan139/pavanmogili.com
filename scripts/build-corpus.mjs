@@ -33,6 +33,7 @@ const EXCLUDE = [
   /leaderboard_old\.pkl/, // count-lineages doc contradiction
   /--seed 300/, // agent-arena reproduce command
   /Recall@\d+ of 1\.0\b/, // hard-negative-retrieval: a saturated 1.0 recall must never read as a win (PERF truth gate)
+  /\breal(?:ly)?\b|\bquiet(?:ly)?\b/i, // the site never uses these words (tests/lint/rules.mjs, slop-words)
 ];
 
 function plain(md) {

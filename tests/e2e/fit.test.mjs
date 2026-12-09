@@ -16,6 +16,9 @@
  *  - Type is never small: 16px for the paragraph on a phone, 13px for a note, 11px at least
  *    for anything.
  *
+ * And on the whole table, the names of the five parts keep clear of one another (on a phone,
+ * a part is named by its first word).
+ *
  * And on the one-page view, at a phone's size and two desktop sizes: the bar's name stands
  * over the left edge of the text below it, and every section begins on that edge.
  *
@@ -72,7 +75,7 @@ const measure = (page) =>
       if (el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== 'inline') cut.push(`${el.className || el.tagName}: "${(el.textContent || el.placeholder || '').trim().slice(0, 40)}"`);
     }
     const sizes = {};
-    for (const [key, sel] of Object.entries({ body: '.run-body', title: '.run-title', term: '.run-term', kicker: '.run-kicker', note: '.run-note.is-on', name: '.run-name.is-on', lede: '.intro-lede', proof: '.intro-proof li', now: '.intro-now' })) {
+    for (const [key, sel] of Object.entries({ body: '.run-body', title: '.run-title', term: '.run-term', note: '.run-note.is-on', name: '.run-name.is-on', lede: '.intro-lede', now: '.intro-now' })) {
       const el = one(sel);
       if (el) sizes[key] = parseFloat(getComputedStyle(el).fontSize);
     }
@@ -82,7 +85,7 @@ const measure = (page) =>
     const lefts = {};
     const rights = {};
     if (entered) {
-      for (const [key, sel] of Object.entries({ name: '.bar-name', kicker: '.run-kicker', title: '.run-title', term: '.run-term', body: '.run-body', ask: '.run-ask', built: '.run-built', end: '.run-end', back: '.run-back' })) {
+      for (const [key, sel] of Object.entries({ name: '.bar-name', title: '.run-title', term: '.run-term', body: '.run-body', ask: '.run-ask', built: '.run-built', end: '.run-end', back: '.run-back' })) {
         const el = one(sel);
         if (el) lefts[key] = box(el).left;
       }
@@ -91,7 +94,7 @@ const measure = (page) =>
         if (el) rights[key] = box(el).right;
       }
     } else {
-      for (const [key, sel] of Object.entries({ kicker: '.intro-kicker', name: '.intro-name', lede: '.intro-lede', enter: '.intro-enter', proof: '.intro-proof', now: '.intro-now' })) {
+      for (const [key, sel] of Object.entries({ name: '.intro-name', lede: '.intro-lede', enter: '.intro-enter', now: '.intro-now' })) {
         const el = one(sel);
         if (el) lefts[key] = box(el).left;
       }
@@ -154,7 +157,7 @@ for (const size of SIZES) {
       if (!m.side) assert.ok(m.introFoot.top - m.introTop.bottom >= 150, `the picture has room between the words (${Math.round(m.introFoot.top - m.introTop.bottom)}px)`);
       assert.ok(near(m.tools.right, m.width - m.margin), `the bar's links end on the margin (${m.tools.right})`);
       assert.ok(m.tools.left >= m.margin - 0.5, 'the bar fits the page');
-      for (const [key, min] of Object.entries({ lede: 15, proof: 12, now: 12 })) if (m.sizes[key]) assert.ok(m.sizes[key] >= min, `${key} is at least ${min}px (${m.sizes[key]})`);
+      for (const [key, min] of Object.entries({ lede: 15, now: 12 })) if (m.sizes[key]) assert.ok(m.sizes[key] >= min, `${key} is at least ${min}px (${m.sizes[key]})`);
     });
 
     it('every stop: the words fit, the edges line up, and the words on the model keep clear', async () => {
@@ -173,7 +176,7 @@ for (const size of SIZES) {
         for (const [key, right] of Object.entries(m.rights)) if (!near(right, edge)) bad(`${key} ends at ${right}, not on the column's edge (${edge})`);
         if (!near(m.tools.right, m.width - m.margin)) bad(`the bar's links end at ${m.tools.right}`);
         // type
-        const least = m.side ? { body: 16, title: 28, term: 13, kicker: 11, note: 13, name: 11 } : { body: 15, title: 26, term: 13, kicker: 11, note: 13, name: 11 };
+        const least = m.side ? { body: 16, title: 28, term: 13, note: 13, name: 11 } : { body: 15, title: 26, term: 13, note: 13, name: 11 };
         for (const [key, min] of Object.entries(least)) if (m.sizes[key] != null && m.sizes[key] < min - 0.01) bad(`${key} is ${m.sizes[key]}px, under ${min}px`);
         // the words on the model
         const frame = m.side ? { left: m.panel.right, top: m.bar.bottom, right: m.width, bottom: m.rail ? m.rail.top : m.height } : { left: 0, top: m.bar.bottom, right: m.width, bottom: m.panel.top };
@@ -188,6 +191,21 @@ for (const size of SIZES) {
         }
       }
       assert.deepEqual(problems, []);
+    });
+
+    it('the whole table: the names of the five parts keep clear of one another, inside the picture', async () => {
+      // (a phone has the button at the head of the panel, a wide screen at the end of the line of stops)
+      await page.evaluate(() => [...document.querySelectorAll('.run-map, .run-rail-map')].find((e) => e.getClientRects().length && getComputedStyle(e).visibility !== 'hidden').click());
+      await page.waitForFunction(() => [...document.querySelectorAll('.run-part.is-on')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length === 5, null, { timeout: 60_000, polling: 100 });
+      await settle(page);
+      const m = await measure(page);
+      const parts = m.tags.filter((t) => !t.note);
+      assert.equal(parts.length, 5, `five names on the whole table (${parts.map((t) => t.text).join(', ')})`);
+      const frame = m.side ? { left: m.panel.right, top: m.bar.bottom, right: m.width, bottom: m.rail ? m.rail.top : m.height } : { left: 0, top: m.bar.bottom, right: m.width, bottom: m.panel.top };
+      for (const t of parts) {
+        assert.ok(t.left >= frame.left - 0.6 && t.right <= frame.right + 0.6 && t.top >= frame.top - 0.6 && t.bottom <= frame.bottom + 0.6, `"${t.text}" is inside the picture`);
+      }
+      for (let a = 0; a < parts.length; a++) for (let b = a + 1; b < parts.length; b++) assert.ok(!overlap(parts[a], parts[b], 2), `"${parts[a].text}" and "${parts[b].text}" keep clear`);
     });
 
     it('the page raised nothing', async () => {

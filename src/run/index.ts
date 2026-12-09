@@ -5,11 +5,11 @@
  * forwards and backwards, and nothing moves faster than the eye can follow.
  */
 import './run.css';
-import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, Object3D, RingGeometry, SphereGeometry, Vector3 } from 'three';
+import { type BufferGeometry, Group, Mesh, MeshBasicMaterial, Object3D, SphereGeometry, Vector3 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Bus } from '../lib/bus';
 import type { Perf } from '../perf';
-import { SHOT, beats } from './beats';
+import { DISTRICTS, SHOT, beats } from './beats';
 import { Batch, PAL, clamp, lerp, makeMats, planGeo, ss, tinted, type Mats } from './kit';
 import { Stage, TABLE, type Framing } from './stage';
 import { agents } from './stations/c';
@@ -32,10 +32,6 @@ const MAX_SPEED = 11; // table units per second: brisk, never a blur
 const SMOOTH = 0.42;
 /** before the tour the request runs the circuit on its own, a little slower than a visitor would send it */
 const CRUISE = 7.5;
-/** the opening: the drawing takes this long to appear, the paint follows */
-const DRAW_S = 1.5;
-const WASH_AFTER = 0.7;
-const WASH_S = 1.8;
 
 export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; onProgress(p: number, label: string): void }): Promise<RunHandle> {
   const { perf, bus, root } = opts;
@@ -58,7 +54,7 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   opts.onProgress(0.35, 'Building the table');
 
   const mats = makeMats();
-  // phones keep the ink-and-wash finish but skip ambient occlusion: it is the costliest pass per pixel
+  // phones take the lighter finish (post 1): fewer samples in each soft shadow
   const settings = shots || film
     ? { pixelBudget: 4e6, msaa: 4, post: Number(params.get('post') ?? 2), shadows: true }
     : perf.device.coarse
@@ -78,9 +74,6 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   let nav: number | null = 0;
   let entered = false;
   let enteredAt = 0;
-  // seconds since the picture began to be made (see the opening, in the frame loop)
-  let opening = snap ? 1e3 : -0.35;
-  if (!snap) stage.setDrawn(0, 0);
   // whether the request has left the start on its own, before the tour
   let roamed = false;
   let active = true;
@@ -91,8 +84,10 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   /** a replay in progress: where the request is to come back to */
   let again: number | null = null;
   const stopIndex = (dir: 1 | -1) => {
-    // (during a replay the request is on its way back to a stop: that stop is where it is)
-    const from = again ?? target;
+    // (during a replay the request is on its way back to a stop: that stop is where it is;
+    // on its way round to the first stop, past the end of the loop, it counts from the start)
+    let from = again ?? target;
+    if (from >= LOOP - 0.05) from -= LOOP;
     if (dir > 0) {
       const i = beats.findIndex((b) => b.s > from + 0.05);
       return i < 0 ? beats.length - 1 : i;
@@ -110,6 +105,10 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
     again = null;
     nav = i;
     target = beats[i].s;
+    // a stop just over the start of the loop from a request on the way back is ahead of it,
+    // not behind: it rolls on across the seam (and the frame loop brings both back by a lap)
+    const ahead = LOOP + target - s;
+    if (ahead > 0 && ahead <= 34) target += LOOP;
     // a long way off: cut there (a short fade), arriving from just before the stop so its
     // mechanism still plays, instead of racing the camera across the table
     if (Math.abs(target - s) > 34) {
@@ -137,7 +136,9 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   // into the stop it started from
   const onward = () => {
     waited = 0;
-    if ((again ?? target) < beats[beats.length - 1].s - 0.05) return go(stopIndex(1));
+    const from = again ?? target;
+    // (already on its way in to the first stop, say just after Start: Next is the stop after it)
+    if (from < beats[beats.length - 1].s - 0.05 || from >= LOOP + beats[0].s - 0.05) return go(stopIndex(1));
     setWide(false);
     again = null;
     nav = 0;
@@ -177,13 +178,13 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
       if (playing && nav === beats.length - 1) onward();
     },
     hold: () => setPlaying(false),
-    // the first stop's question: the real search, shown in the model as well as in the panel
+    // the first stop's question: the README search, shown in the model as well as in the panel
     ask: (q) => {
       const a = search(q);
       live.show(a);
       return renderAnswer(a);
     },
-  }, snap || film);
+  });
 
   // ---- one thing at a time ---------------------------------------------------------------
   // Every station, and each length of the lane, is built into its own group. A group lies
@@ -262,7 +263,7 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   // beside its row. A name is also a way in: it goes to the first stop of its part.
   const part = (n: number, x: number, row: number, place: 'start' | 'end') => {
     const first = beats.findIndex((b) => b.district === n);
-    ui.tag(WIDE, beats[first].kicker, new Vector3(x, 0, R[row] + 4.0), place, { act: () => go(first) });
+    ui.tag(WIDE, DISTRICTS[n], new Vector3(x, 0, R[row] + 4.0), place, { act: () => go(first) });
   };
   part(1, -20.4, 0, 'start');
   part(2, 24.4, 1, 'end');
@@ -527,9 +528,6 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   bus.on('enter', () => {
     entered = true;
     enteredAt = clock();
-    // an impatient visitor does not wait for the picture
-    opening = 1e3;
-    stage.setDrawn(1, 1);
     if (roamed) {
       // the request is somewhere on the circuit: it comes in to the first stop off the way back
       s = LOOP - 11;
@@ -599,14 +597,6 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
   addEventListener('resize', resize);
   resize();
 
-  // a ring spreads on the table where the marble comes to rest at a stop
-  const ping = new Mesh(new RingGeometry(0.62, 0.7, 48).rotateX(-Math.PI / 2), new MeshBasicMaterial({ color: mats.live.color, transparent: true, opacity: 0, depthWrite: false }));
-  ping.position.y = 0.058;
-  ping.renderOrder = 1;
-  ping.visible = false;
-  dyn.add(ping);
-  let pingAt = -10;
-  let rolling = false;
 
   // the first screen's view of the whole machine: from the front left corner, a little above
   const HERO = { x: 0, z: 0.5, w: 112, d: 84, pitch: 40, yaw: -24 };
@@ -652,17 +642,9 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
     const dt = Math.min(raw, 0.05);
     const t = calm ? 0 : now / 1000;
 
-    // The opening: bare paper, then the drawing, then the paint. Once the picture is made the
-    // request sets off round the circuit, and every part of the machine works as it passes.
-    if (opening < 1e3) {
-      opening += dt;
-      const ease = (u: number) => {
-        const c = clamp(u);
-        return c * c * (3 - 2 * c);
-      };
-      stage.setDrawn(ease(opening / DRAW_S), ease((opening - WASH_AFTER) / WASH_S));
-      if (opening > WASH_AFTER + WASH_S) opening = 1e3;
-    } else if (!entered && !snap) {
+    // Before the tour the request goes round the circuit on its own, and every part of the
+    // machine works as it passes.
+    if (!entered && !snap) {
       target += dt * CRUISE;
       roamed = true;
     }
@@ -694,20 +676,6 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
     at(s, m);
     stage.setMarble(m);
     around.trail(s, lapped);
-    if (s !== target) rolling = true;
-    else if (rolling) {
-      rolling = false;
-      if (!calm && nav != null) {
-        pingAt = t;
-        ping.position.set(m.x, 0.058, m.z);
-      }
-    }
-    const ph = (t - pingAt) / 0.9;
-    ping.visible = ph >= 0 && ph < 1;
-    if (ping.visible) {
-      ping.scale.setScalar(1 + ph * 2.6);
-      (ping.material as MeshBasicMaterial).opacity = (1 - ph) * 0.45;
-    }
     for (let i = 0; i < stations.length; i++) {
       const st = stations[i];
       const on = s >= st.s0 - 3 && s <= st.s1 + 3;
@@ -815,11 +783,8 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
         acc = n = 0;
         if (avg > 0.023) {
           fast = 0;
-          // frames running long: ambient occlusion goes first, then resolution
-          if (++slow >= 2 && stage.hasAO) {
-            stage.ao = false;
-            slow = 0;
-          } else if (slow >= 2 && stage.scale > 0.6) {
+          // frames running long: resolution goes down a step
+          if (++slow >= 2 && stage.scale > 0.6) {
             stage.scale *= 0.85;
             stage.applyRatio();
             slow = 0;
@@ -862,9 +827,7 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
     goto(i: number) {
       entered = true;
       enteredAt = -1e6;
-      opening = 1e3;
       roamed = false;
-      stage.setDrawn(1, 1);
       document.documentElement.classList.add('is-entered');
       resize();
       s = target = beats[i].s;
@@ -895,11 +858,6 @@ export async function bootRun(opts: { perf: Perf; bus: Bus; root: HTMLElement; o
         tick((filmed += Math.min(left, 33.4)));
         for (let i = due.length - 1; i >= 0; i--) if (due[i][0] <= filmed) due.splice(i, 1)[0][1]();
       }
-    },
-    /** hold the opening at a given moment (for pictures of it) */
-    draw(ink: number, wash: number) {
-      opening = 1e3;
-      stage.setDrawn(ink, wash);
     },
     beats,
     stage,

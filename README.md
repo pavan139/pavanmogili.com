@@ -1,7 +1,7 @@
 # pavanmogili.com
 
-The personal site of Pavan Reddy Mogili: one sheet of paper with a working 3D model drawn on
-it, a tabletop tour, made with three.js, of the system around a language model. It is static
+The personal site of Pavan Reddy Mogili: a one-page portfolio and a working 3D model of the
+system around a language model, toured stop by stop, made with three.js. It is static
 and runs in the browser only: no server, no trackers, no third-party requests.
 
 ## What it is
@@ -13,14 +13,13 @@ and runs in the browser only: no server, no trackers, no third-party requests.
   and its figure with the denominator; what the project is, the full figure, its caveat and
   its links open under that line. The last stop is the response, and from there the lane runs
   back to the first: the tour is a circuit.
-- **The first stop is a real search.** It runs in the browser over the READMEs of the projects
+- **The first stop is a search of the project READMEs.** It runs in the browser over the READMEs of the projects
   on the site, with no model and no server. It answers by quoting those READMEs, or refuses
   when there is nothing to quote.
-- **The first screen** is type and one picture: the role, the name, one line on the work, one
-  button, three results with their denominators, and the model of the whole system. All of the
-  type is in the first paint. The picture then makes itself: bare paper, the drawing in
-  graphite, the wash. The request sets off round the circuit and every mechanism works as it
-  passes. A drag turns the table.
+- **The first screen** is type and one picture: the name, one line on the work, one button,
+  the current job, and the model of the whole system. All of the type is in the first paint,
+  and the picture appears as soon as it is ready. The request sets off round the circuit and
+  every mechanism works as it passes. A drag turns the table.
 - **One margin.** The bar, the first screen, the tour and the one-page view share one page
   margin, and every line of words begins on it. On a phone the picture is above and the words
   are in a sheet of one height below it, so nothing jumps from stop to stop. On a wide screen
@@ -33,7 +32,7 @@ and runs in the browser only: no server, no trackers, no third-party requests.
   on the part it names. At a stop the view is square to the page and still, so the words do
   not move; only the lamp does.
 - **The table is a plan, and its parts are pop-ups.** A part that is folded away leaves its
-  outline on the paper, so a stop shows one mechanism standing in a drawing of all the
+  outline on the table, so a stop shows one mechanism standing in a drawing of all the
   others. It stands up the way folded card does when a book opens, swinging on a hinge at
   its own foot.
 - **Hands-free.** Play walks the tour on its own, holding each stop for as long as its
@@ -42,19 +41,18 @@ and runs in the browser only: no server, no trackers, no third-party requests.
 - **Whole table** raises everything again and names the five parts of the system on it. A
   name goes to the first stop of its part; a drag turns the table. The tour ends there: a
   moment after the request reaches the last stop, the view draws back to the whole table.
-- **The whole site is one sheet of paper.** There are no cards. The model is a spot
-  illustration: it has no frame and no ground of its own, and fades into the same paper the
-  words are printed on. What is said large is set in a display serif, everything that is read
-  in a sans, with hairline rules and one accent.
-- **Ink and wash, under a low lamp.** An off-white ground, white forms, charcoal for the heavy
+- **One flat page.** The page is a plain light gray (`#f3f3f3`). There are no cards. The
+  model has no frame and no ground of its own: the table top is the page's own color, and the
+  picture fades evenly into the page at its edges. All type is one sans (Instrument Sans),
+  with hairline rules and one accent color.
+- **Plain shading, under a low lamp.** A neutral ground, white forms, charcoal for the heavy
   parts, and one accent, vermilion, for the request and whatever it sets to work. Every form
-  is outlined in a ruled graphite line and shaded with a soft wash. One low lamp throws long
-  soft shadows across the paper and leans towards the pointer. Nothing glows and no edge
-  wobbles.
+  has a thin gray outline. One low lamp throws long soft shadows across the table and leans
+  towards the pointer. There is no grain, dither or noise in the picture, and nothing pulses.
 - **The one-page view** is the default homepage. It starts with the role and selected work,
   then offers the tabletop, concepts, labs, search, experience and contact as the visitor
   scrolls. The tabletop also opens from the header. Under reduced motion each tabletop stop
-  is a still: no rolling, no camera moves and no opening.
+  is a still: no rolling and no camera moves.
 
 `ARCHITECTURE.md` explains how the code fits together.
 
@@ -109,18 +107,27 @@ Outside `src/`: `scripts/` holds the corpus and post-build steps, `tests/` the g
 the files copied as they are (fonts, icons, `_headers`, and two pictures of the table: `og.png`
 for link previews and `plate.webp` for the one-page view), and `sources/readmes/`
 the READMEs the search reads. Both pictures are screenshots of the tabletop itself and need
-taking again when its look changes. The plate ends in bare paper on every side, in the page's
-own colour, so on the one-page view it has no frame either.
+taking again when its look changes. The plate ends in the page's own color on every side, so
+on the one-page view it has no frame either.
 
 To change the copy, edit `src/content.ts` (or `src/tour.ts` for the paragraph of a stop, which
 has to fit a phone: the head of that file gives the budget) and rebuild. The build renders it into the one-page view, and the tabletop reads the same records.
 The content lint fails the build when the copy breaks its rules.
 
-The copy has one voice: plain and impersonal. It says what a part does and what the model on
-the table shows. It does not address the reader ("you", "your"), speak in the first person, ask
-questions, exclaim, or use a comparison where an explanation belongs. Recorded examples and
-example queries are quoted as they are. `VOICE_RULES` in `tests/lint/rules.mjs` checks every
-string of both files, and names the string that breaks a rule.
+The copy is plain. Pavan's own introductions, project summaries and contact lines are in the
+first person; explanations of the system are impersonal and say what a part does and what the
+model on the table shows. The copy does not address the reader ("you", "your"), ask
+questions, exclaim, boast, or use a comparison where an explanation belongs. Every number
+keeps its denominator and its caveat. Recorded examples and example queries are quoted as
+they are. `VOICE_RULES` in `tests/lint/rules.mjs` checks every string of both files, and names
+the string that breaks a rule. Three more lists there keep out the common marks of a
+generated page. `SLOP_TEXT` (every file in `dist/` and the source's string literals) bans
+"quiet" and "real", arrows, sparkles, Instrument Serif, dithering and fade-in-on-scroll.
+`SLOP_COPY` (the site's own words) bans separator dots, numbered sections, boasting and
+sentences under three words. `SLOP_STYLE` (every stylesheet) bans italics, a display serif,
+colored left borders, pills and rounded cards, glows, pulses, small uppercase labels, separator
+dots and arrows drawn in CSS. Cream colors fail anywhere, written as hex, `rgb()`, `hsl()` or
+`oklch()`, and by name in a stylesheet.
 
 ## The gate
 

@@ -103,7 +103,7 @@ function setView(next: View) {
     void world.then((w) => w.engine.setActive(false)).catch(() => {});
   }
   bus.emit('view', { view: next });
-  if (live) live.textContent = next === 'classic' ? 'One-page view.' : 'Tabletop view.';
+  if (live) live.textContent = next === 'classic' ? 'Showing the one-page view.' : 'Showing the tabletop view.';
 }
 
 setView(view);

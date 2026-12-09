@@ -7,7 +7,6 @@ import {
   BufferAttribute,
   BufferGeometry,
   CanvasTexture,
-  Color,
   CylinderGeometry,
   DoubleSide,
   Group,
@@ -25,18 +24,14 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 
 /**
- * A dark stage. Objects are cool white or dark metal; colour comes only from light: each
- * part of the system has its own hue, and the request itself is electric blue.
- */
-/**
- * The art direction: paper. One sheet for the ground, white paper for every form, charcoal
- * card for the heavy parts, and a single colour, vermilion, for the request and for whatever
- * the request sets to work. Nothing else is coloured, and nothing changes colour.
+ * The colours: a neutral grey ground (lit, it comes out as the page's own #f3f3f3), white for
+ * every form, charcoal for the heavy parts, and one colour, vermilion, for the request and for
+ * whatever the request sets to work. Nothing else is coloured, and nothing changes colour.
  */
 export const LOOK = {
-  ground: '#e8e7e3',
+  ground: '#d9d9d9',
   form: '#ffffff',
-  frame: '#f5f4f1',
+  frame: '#f4f4f4',
   dark: '#30333b',
   accent: '#d53f25',
 };

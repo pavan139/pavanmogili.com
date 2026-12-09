@@ -51,7 +51,7 @@ export function agents(ctx: Ctx): Station[] {
   dyn.add(doorA, doorB, ghost, copy, lampA, lampB);
 
   const tagR = new Vector3();
-  ctx.tag('cap-issue', 'Signed capability: one resource, one use', tagR, 'up', new Vector3(issueX, 3.5, Z - 1.2));
+  ctx.tag('cap-issue', 'Signed token: one resource, limited uses', tagR, 'up', new Vector3(issueX, 3.5, Z - 1.2));
   ctx.tag('cap-door', 'Token accepted and used', new Vector3(doorX, 0, Z + 1.35), 'down');
   ctx.tag('cap-door', 'Wrong resource', new Vector3(doorBX, 2.36, zB - 1.5), 'up');
 
@@ -62,7 +62,7 @@ export function agents(ctx: Ctx): Station[] {
       const take = w(s, issueX - 0.7, issueX + 0.5);
       const spend = w(s, doorX - 2.6, doorX - 1.4);
       const rx = lerp(lerp(issueX, m.x, take), doorX - 1.1, spend);
-      const ry = lerp(lerp(1.9, 1.22 + Math.sin(t * 2.2) * 0.03, take), 1.06, spend);
+      const ry = lerp(lerp(1.9, 1.22, take), 1.06, spend);
       const rz = lerp(Z, Z + 1.35, spend);
       ring.position.set(rx, ry, rz);
       ring.scale.setScalar(lerp(1, 0.6, spend));
@@ -72,7 +72,6 @@ export function agents(ctx: Ctx): Station[] {
       const open = w(s, doorX - 1.7, doorX - 0.9) * (1 - w(s, doorX + 0.9, doorX + 1.9));
       doorA.position.y = 0.87 + 1.75 * open;
       lampA.visible = open > 0.05;
-      lampA.scale.setScalar(1 + 0.1 * Math.sin(t * 3));
       // another request tries the other door with a copy; it never opens
       const g = (t * 0.2) % 1;
       const gx = lerp(-17.6, doorBX - 0.9, ss(0.05, 0.5, g)) - 0.3 * Math.sin(Math.PI * clamp((g - 0.5) / 0.1));

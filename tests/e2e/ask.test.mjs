@@ -92,7 +92,7 @@ describe('tabletop question box and concepts', () => {
     const quoted = await answered();
     assert.ok(quoted.answers >= 1, 'at least one answer');
     assert.equal(quoted.sourced, quoted.answers, `every answer has a quote and a link (${quoted.sourced} of ${quoted.answers})`);
-    assert.ok(quoted.text.includes('Verbatim'), `the quotes are marked Verbatim: ${quoted.text.slice(0, 200)}`);
+    assert.ok(quoted.text.includes('Quoted from'), `each quote names its source: ${quoted.text.slice(0, 200)}`);
     assert.equal(quoted.refusals, 0, 'an answered question is not also refused');
 
     // the Ask button asks, and a question nothing answers is refused rather than guessed at
@@ -141,7 +141,7 @@ describe('tabletop question box and concepts', () => {
       assert.ok(i >= 0, `there is a stop called ${id}`);
       const clear = (n) => {
         // not before the panel has reached this stop: until then the labels are the last stop's
-        if (!document.querySelector('.run-count')?.textContent.trim().startsWith(`${n} /`)) return false;
+        if (!document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith(`Stop ${n} of`)) return false;
         const boxes = [...document.querySelectorAll('.run-tag.is-on')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => e.getBoundingClientRect());
         if (boxes.length < 2) return false;
         for (let a = 0; a < boxes.length; a++) {
@@ -162,7 +162,7 @@ describe('tabletop question box and concepts', () => {
       window.__run.goto(window.__run.beats.length - 1);
       return window.__run.beats.length;
     });
-    await page.waitForFunction((k) => document.querySelector('.run-count')?.textContent.trim().startsWith(`${k} /`), n, { timeout: SLOW, polling: 250 });
+    await page.waitForFunction((k) => document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith(`Stop ${k} of`), n, { timeout: SLOW, polling: 250 });
     const end = await page.evaluate(() => window.__run.s);
     await page.click('.run-nav .run-next');
     // forwards, past the end of the route and onto the way back: not a rewind
@@ -170,12 +170,12 @@ describe('tabletop question box and concepts', () => {
     await page.waitForFunction(() => Math.abs(window.__run.s - window.__run.beats[0].s) < 0.05, null, { timeout: SLOW, polling: 250 });
     const back = await panel();
     assert.equal(back.title, back.firstTitle, 'the panel is on the first stop again');
-    assert.ok((await page.textContent('.run-count')).trim().startsWith('1 /'), 'the count reads stop 1');
+    assert.ok((await page.textContent('.run-text > .visually-hidden')).trim().startsWith('Stop 1 of'), 'the panel reads stop 1');
   });
 
   it('plays the tour hands-free, and hands the pace back when the text is touched (1440x900)', async () => {
     await page.evaluate(() => window.__run.goto(1));
-    await page.waitForFunction(() => document.querySelector('.run-count')?.textContent.trim().startsWith('2 /'), null, { timeout: SLOW, polling: 250 });
+    await page.waitForFunction(() => document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith('Stop 2 of'), null, { timeout: SLOW, polling: 250 });
     const play = page.locator('.run-nav .run-play');
     assert.equal(await play.getAttribute('aria-pressed'), 'false');
     await play.click();
@@ -183,7 +183,7 @@ describe('tabletop question box and concepts', () => {
     assert.equal(await play.getAttribute('aria-label'), 'Pause the tour');
     // it waits at the stop (the Next button fills), then goes on by itself
     await page.waitForFunction(() => Number(document.querySelector('.run-nav .run-next').style.getPropertyValue('--wait')) > 0.1, null, { timeout: SLOW, polling: 100 });
-    await page.waitForFunction(() => document.querySelector('.run-count')?.textContent.trim().startsWith('3 /'), null, { timeout: SLOW, polling: 250 });
+    await page.waitForFunction(() => document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith('Stop 3 of'), null, { timeout: SLOW, polling: 250 });
     await page.click('.run-body');
     assert.equal(await play.getAttribute('aria-pressed'), 'false', 'reading the panel pauses the tour');
     assert.equal(await page.evaluate(() => document.querySelector('.run-nav .run-next').style.getPropertyValue('--wait')), '0');
@@ -196,11 +196,11 @@ describe('tabletop question box and concepts', () => {
       r.goto(i);
       return { i, s: r.beats[i].s };
     });
-    await page.waitForFunction((k) => document.querySelector('.run-count')?.textContent.trim().startsWith(`${k} /`), at.i + 1, { timeout: SLOW, polling: 250 });
+    await page.waitForFunction((k) => document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith(`Stop ${k} of`), at.i + 1, { timeout: SLOW, polling: 250 });
     await page.mouse.click(1000, 520);
     await page.waitForFunction((stop) => window.__run.s < stop - 3, at.s, { timeout: SLOW, polling: 50 });
     await page.waitForFunction((stop) => Math.abs(window.__run.s - stop) < 0.05, at.s, { timeout: SLOW, polling: 250 });
-    assert.ok((await page.textContent('.run-count')).trim().startsWith(`${at.i + 1} /`), 'the panel stays on the stop');
+    assert.ok((await page.textContent('.run-text > .visually-hidden')).trim().startsWith(`Stop ${at.i + 1} of`), 'the panel stays on the stop');
   });
 
   it('draws back to the whole table at the last stop, names its five parts, and a name goes to its part (1440x900)', async () => {
@@ -208,19 +208,19 @@ describe('tabletop question box and concepts', () => {
       window.__run.goto(window.__run.beats.length - 1);
       return window.__run.beats.length;
     });
-    await page.waitForFunction((k) => document.querySelector('.run-count')?.textContent.trim().startsWith(`${k} /`), n, { timeout: SLOW, polling: 250 });
+    await page.waitForFunction((k) => document.querySelector('.run-text > .visually-hidden')?.textContent.trim().startsWith(`Stop ${k} of`), n, { timeout: SLOW, polling: 250 });
     // a moment after the request comes to rest: the whole table, with the parts named on it
     const wide = () => document.querySelector('[data-world]').classList.contains('is-wide');
     await page.waitForFunction(wide, null, { timeout: SLOW, polling: 250 });
     const parts = () => [...document.querySelectorAll('.run-part.is-on')].filter((e) => getComputedStyle(e).visibility !== 'hidden').map((e) => e.textContent.trim());
     await page.waitForFunction((count) => [...document.querySelectorAll('.run-part.is-on')].filter((e) => getComputedStyle(e).visibility !== 'hidden').length === count, 5, { timeout: SLOW, polling: 250 });
-    assert.deepEqual((await page.evaluate(parts)).sort(), ['01 Retrieval', '02 Inference', '03 Agents and tools', '04 Evaluation', '05 Product']);
+    assert.deepEqual((await page.evaluate(parts)).sort(), ['Agents and tools', 'Evaluation', 'Inference', 'Product', 'Retrieval']);
     assert.equal(await page.getAttribute('.run-rail-map', 'aria-pressed'), 'true', 'the whole-table button shows that it is on');
     // a part's name is the way to its first stop
     const first = await page.evaluate(() => window.__run.beats.findIndex((b) => b.district === 3));
     await page.evaluate(() => [...document.querySelectorAll('.run-part.is-on')].find((e) => e.textContent.includes('Agents')).click());
     await page.waitForFunction((k) => !document.querySelector('[data-world]').classList.contains('is-wide') && Math.abs(window.__run.s - window.__run.beats[k].s) < 0.05, first, { timeout: SLOW, polling: 250 });
-    assert.ok((await page.textContent('.run-count')).trim().startsWith(`${first + 1} /`), 'the panel is on the first stop of that part');
+    assert.ok((await page.textContent('.run-text > .visually-hidden')).trim().startsWith(`Stop ${first + 1} of`), 'the panel is on the first stop of that part');
   });
 
   it('draws the picture on the same grid of pixels as the screen at every size (the ink lines depend on it)', async () => {
