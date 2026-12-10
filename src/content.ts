@@ -313,7 +313,7 @@ export const failures: Failure[] = [
   {
     name: 'Traffic spike',
     layer: 'serving',
-    caught: 'The gateway accounts for deadlines and gives clients a fair turn as it groups 128 requests into 16 backend calls.',
+    caught: 'The gateway accounts for deadlines and gives clients a fair turn as it groups requests into batches. In the saved run, 128 requests took 16 backend calls.',
   },
   {
     name: 'Network partition',
@@ -472,7 +472,7 @@ export const labGroups: LabGroup[] = [
       {
         repo: 'servegate',
         what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
-        result: 'Batching cut backend calls from 128 to 16 in a test that counts calls.',
+        result: 'In the saved run, batching cut backend calls from 128 to 16.',
       },
       {
         repo: 'quorum-lab',
@@ -662,9 +662,9 @@ export const exhibits: Exhibit[] = [
     name: 'servegate',
     line: 'The gateway batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
     figure: '128 to 16',
-    figureText: 'backend calls for 128 requests from 16 clients. Batches of one took 128 calls. Batches of eight took 16.',
+    figureText: 'backend calls for 128 requests from 16 clients in the saved run. Batches of one took 128 calls. Batches of eight took 16.',
     short: '128 to 16 backend calls for 128 requests',
-    caveat: 'The test counts backend calls made by the queue and batcher against a fixed CPU workload. It reports call counts only.',
+    caveat: 'The test counts backend calls made by the queue and batcher against a fixed CPU workload. It reports call counts only, and the batched count can vary a little between runs, because a partial batch goes out when its collection window ends.',
     links: [repo('servegate')],
   },
   {
