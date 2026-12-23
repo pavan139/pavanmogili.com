@@ -51,7 +51,7 @@ const PLAY = {
   ],
   /** the purchase is on the tray */
   taken: [7.7, 12.4],
-  /** a count comes in once its tray is up, and clears before the gate is back at its decision */
+  /** a count comes in once its tray is up, and clears as the gate goes back past its decision */
   counts: [[3.2, 14.6], [7.9, 13.2]],
   end: 16.6,
 } as const;
@@ -180,6 +180,12 @@ function build(k: Kit): Rig {
     PLAY.gate.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * ramp(from, to, t)));
     return now;
   }
+  /** And how far up a tray is. */
+  function lifted(i: number, t: number): number {
+    let up = 0;
+    PLAY.trays[i]!.forEach(([from, to], n) => (up += (n % 2 ? -LIFT : LIFT) * ramp(from, to, t)));
+    return up;
+  }
 
   function draw(f: Frame, dt: number, all: boolean): void {
     const t = round.at;
@@ -195,21 +201,18 @@ function build(k: Kit): Rig {
     const reach = seatX + BLOCK.w / 2 + 9;
     bolt.position.x = 11 * ramp(reach - 14, reach + 22, x);
 
-    let up = 0;
-    PLAY.trays.forEach((moves, i) => {
-      up = 0;
-      moves.forEach(([from, to], n) => (up += (n % 2 ? -LIFT : LIFT) * ramp(from, to, t)));
+    PLAY.counts.forEach(([from, to], i) => {
+      const up = lifted(i, t);
       trays.at(i, trayX[i]!, Y.shelf + up, 0);
       titles.print(i, titlePrints[i]!, 11.5, trayX[i]!, Y.shelf + up - 13, 20.3);
       counts.at(i, trayX[i]!, Y.shelf + up - 31, 20);
-      const [from, to] = PLAY.counts[i]!;
       counts.show(i, t > from && t < to ? COUNTS[i]! : '');
     });
     counts.step(dt, all);
     const over = f.pointer.over && Math.abs(f.pointer.x - seatX) < BLOCK.w / 2 && Math.abs(f.pointer.y - block.position.y) < BLOCK.h / 2;
     near.to = over && !all ? 3 : 0;
     const taken = t > PLAY.taken[0] && t < PLAY.taken[1];
-    block.position.set(seatX, taken ? Y.shelf + up + BLOCK.h / 2 : Y.seat, BLOCK.z + (all ? near.set(0).x : near.step(dt)));
+    block.position.set(seatX, taken ? Y.shelf + lifted(1, t) + BLOCK.h / 2 : Y.seat, BLOCK.z + (all ? near.set(0).x : near.step(dt)));
   }
 
   let fresh = true;

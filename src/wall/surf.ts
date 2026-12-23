@@ -31,26 +31,30 @@ export const Grain = {
   fiber: 5,
   /** a light source: color times roughness * 8 times the part's own `glow` */
   lamp: 9,
-  /** a screen or a print in full color (the part carries its own picture) */
-  picture: 10,
   /** knurled grip */
   knurl: 11,
 } as const;
 export type Grain = (typeof Grain)[keyof typeof Grain];
 
-const enamel = (c: number): Surf => ({ c, r: 0.34, m: 0, k: 1, g: Grain.powder });
-const powder = (c: number): Surf => ({ c, r: 0.56, m: 0, k: 0.15, g: Grain.powder });
+/**
+ * Everything is metal, worked the way a fine watch is: faces brushed or blasted, edges cut bright
+ * (the shader does that, see `cut` there). So a surface is mostly a color and how it was finished.
+ */
+const brushed = (c: number, r = 0.34): Surf => ({ c, r, m: 1, g: Grain.brushX });
+const blasted = (c: number, r = 0.46): Surf => ({ c, r, m: 1, g: Grain.powder });
+/** Metal under a thin clear coat. It keeps part of its color in the shade, so print on it can be read anywhere. */
+const satin = (c: number): Surf => ({ c, r: 0.34, m: 0.86, g: Grain.brushY });
 
 /**
- * The colors. Steel, graphite, white enamel, and one accent. Red is only ever the thing being
- * talked about: the request, the match, the family of 332. Nothing is red for decoration.
+ * The colors. Steel, blackened steel, and one accent. Red is only ever the thing being talked
+ * about: the request, the match, the family of 332. Nothing is red for decoration.
  */
 export const HUE = {
-  red: 0xc9361d,
-  ink: 0x1c1d1f,
-  graphite: 0x3a3b3d,
-  gray: 0x909295,
-  white: 0xf0f1f2,
+  red: 0xc42a12,
+  ink: 0x17181a,
+  graphite: 0x2d2e31,
+  gray: 0x85888c,
+  white: 0xdfe1e4,
   /** the page itself, by day and by night */
   page: 0xdfe1e3,
   pageNight: 0x1b1c1f,
@@ -59,32 +63,36 @@ export const HUE = {
 export const M = {
   // metals
   chrome: { c: 0xe4e6e9, r: 0.05, m: 1 } as Surf,
-  steel: { c: 0xd2d5d8, r: 0.27, m: 1, g: Grain.brushX } as Surf,
-  steelY: { c: 0xd2d5d8, r: 0.27, m: 1, g: Grain.brushY } as Surf,
+  steel: brushed(0xd2d5d8, 0.27),
+  steelY: { ...brushed(0xd2d5d8, 0.27), g: Grain.brushY } as Surf,
   turned: { c: 0xd4d6d9, r: 0.22, m: 1, g: Grain.turned } as Surf,
   rod: { c: 0xd3d6da, r: 0.14, m: 1 } as Surf,
-  alu: { c: 0xc3c6c9, r: 0.44, m: 1, g: Grain.powder } as Surf,
+  alu: blasted(0xc3c6c9, 0.44),
   /** brass is for bushings, pins and the odd small wheel, as in a clock */
   brass: { c: 0xcfa24a, r: 0.22, m: 1, g: Grain.turned } as Surf,
-  black: { c: 0x26282d, r: 0.42, m: 0.7, g: Grain.powder } as Surf,
-  // coats
-  /** (less lacquer than the others: red has to stay red) */
-  red: { ...enamel(HUE.red), k: 0.35 } as Surf,
-  ink: enamel(HUE.ink),
-  /** plates and panels: a satin coat, so a large flat part does not mirror the room */
-  graphite: { c: HUE.graphite, r: 0.52, m: 0, k: 0.12, g: Grain.powder } as Surf,
-  gray: enamel(HUE.gray),
-  white: enamel(HUE.white),
+  /** blackened steel */
+  black: brushed(0x232529, 0.32),
+  // finishes
+  /** (anodized) */
+  red: { ...satin(HUE.red), m: 0.9 } as Surf,
+  ink: brushed(HUE.ink, 0.26),
+  /** gunmetal: plates and panels */
+  graphite: brushed(HUE.graphite, 0.4),
+  gray: satin(HUE.gray),
+  /** the brightest one, for whatever carries words */
+  white: satin(HUE.white),
   /** printing inks, for labels */
-  inks: { dark: 0x1a1b1e, light: 0xf0f1f2, red: HUE.red, gray: 0x6b6e73 },
-  // soft things
-  rubber: { c: 0x17181b, r: 0.82, m: 0 } as Surf,
-  paper: { c: 0xeef0f1, r: 0.92, m: 0, g: Grain.fiber } as Surf,
-  card: { c: 0xdfe2e4, r: 0.9, m: 0, g: Grain.fiber } as Surf,
-  felt: (c: number): Surf => ({ c, r: 0.97, m: 0, g: Grain.fiber }),
-  enamel,
-  powder,
-  plastic: (c: number, r = 0.4): Surf => ({ c, r, m: 0, k: 0.3 }),
+  inks: { dark: 0x141517, light: 0xf4f5f6, red: HUE.red, gray: 0x6b6e73 },
+  /** burnished black, for grips, feet and buffers */
+  rubber: blasted(0x1b1c1f, 0.56),
+  /** thin sheets, rolled bright */
+  paper: { ...satin(0xe4e6e8), g: Grain.brushX } as Surf,
+  card: { ...satin(0xc6c9cc), g: Grain.brushX } as Surf,
+  /** the floor of a tray */
+  felt: (c: number): Surf => blasted(c, 0.7),
+  enamel: satin,
+  powder: blasted,
+  plastic: (c: number, r = 0.4): Surf => blasted(c, r),
   /** a lamp of this color; `power` 0 to 1 is its strength when the part's glow is 1 */
   lamp: (c: number, power = 0.5): Surf => ({ c, r: power, m: 0, k: 1, g: Grain.lamp }),
 };

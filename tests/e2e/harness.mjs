@@ -69,7 +69,8 @@ export async function openPage(h, { viewport = { width: 1440, height: 900 }, mob
   page.on('pageerror', (e) => problems.push(`page error: ${e.message}`));
   page.on('requestfailed', (r) => {
     const why = r.failure()?.errorText ?? '';
-    if (!/ERR_ABORTED/.test(why)) problems.push(`request failed: ${r.url()} (${why})`);
+    // (with JavaScript off a browser refuses to fetch scripts, the ones the page announces too)
+    if (!/ERR_ABORTED/.test(why) && (js || why !== 'csp')) problems.push(`request failed: ${r.url()} (${why})`);
   });
   page.on('request', (r) => {
     const u = r.url();
@@ -210,7 +211,7 @@ export const pose = (page, name) =>
       for (const v of list) hash = (Math.imul(hash, 31) + Math.round(v * 1000)) | 0;
     };
     for (const s of kit.solids) {
-      take([...s.position, s.rotation.x, s.rotation.y, s.rotation.z, s.visible, s.shown]);
+      take([s.position.x, s.position.y, s.position.z, s.rotation.x, s.rotation.y, s.rotation.z, s.visible, s.shown]);
       for (const row of [s.x, s.y, s.z]) take(row);
     }
     return `${kit.solids.length} parts, ${hash}`;

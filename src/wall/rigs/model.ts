@@ -11,10 +11,13 @@
  *    number, the higher its key stands and the lighter it is.
  *  - the column on the right: the likeliest next tokens, the likeliest at the bottom, with the
  *    chance each has of being drawn at the temperature that is set.
- *  - the rail: the text so far. The chosen token drops onto its end and is read next.
+ *  - the rail: the text so far. The chosen token drops onto its end and is read next. The more
+ *    the newest token draws on an earlier one, the higher that one stands and the redder it is.
  *
- * Pointing at a key prints what it stands for and lifts its two tokens on the rail. Pointing at
- * a token on the rail marks its column in every head. The writing waits meanwhile.
+ * Every part says what it is when it is pointed at (explain.ts). Pointing at a key shows on the
+ * rail what this one head looks at, and pointing at a token on the rail marks its column in every
+ * head and shows what it drew on itself. The writing waits meanwhile. A press on one of the
+ * candidates makes the model say that one.
  */
 import { concepts, model as copy } from '../../content';
 import { loadModel } from '../../lm/load';
@@ -22,7 +25,7 @@ import type { StepView } from '../../lm/model';
 import type { V3 } from '../build';
 import type { Print } from '../labels';
 import type { Copies } from '../parts';
-import { blend, clamp, ease, mix, ramp, type Eye, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { blend, clamp, ease, mix, pointAt, ramp, type Eye, type Frame, type Kit, type Region, type Rig, type RigModule, Spring } from '../rig';
 import { HUE, M } from '../surf';
 
 /** tokens shown in each attention field, and candidates the model hands over */
@@ -72,6 +75,8 @@ interface Tile {
   /** how red it is, and how far it has been lifted off the rail (0 to 1) */
   glow: number;
   up: number;
+  /** how much the token in question draws on it, 0 to 1 */
+  part: Spring;
   /** the front of the drum it came from; a token that was given comes up through the rail */
   from: V3 | null;
   /** the token's position in the text, -1 for the end tile */
@@ -80,7 +85,7 @@ interface Tile {
 
 async function build(k: Kit): Promise<Rig> {
   const lm = await loadModel();
-  const { layers, heads, ff, ctx } = lm.config;
+  const { layers, heads, ff, ctx, dim, vocab } = lm.config;
   // (page.css gives it a slot nearly twice as tall as it is wide on phones; beside the text it can
   // be a little taller than wide as well, and is laid out as usual)
   const small = k.h > k.w * 1.4;
@@ -107,7 +112,6 @@ async function build(k: Kit): Promise<Rig> {
   const bandH = gap + N * deep + strip;
   const rackX = -W / 2 + bandW / 2;
   const fieldX = (h: number) => rackX - bandW / 2 + gap + h * (field + gap);
-  const title = small ? 'attention' : 'attention, four heads';
   /** the lower edge of the keys, from the middle of a console */
   const keysY = strip - bandH / 2;
   /** a tall slot spreads the consoles out */
@@ -136,7 +140,7 @@ async function build(k: Kit): Promise<Rig> {
   const colTop = small ? rackBottom - 12 * u : top;
   const colBottom = small ? railY + railH / 2 + 30 * u : railY + railH / 2 + (28 + wires * 2.9) * u;
   const colH = colTop - colBottom;
-  const colHead = (small ? 22 : 27) * u;
+  const colHead = (small ? 38 : 42) * u;
   const rowH = (colH - colHead - 7 * u) / rowsShown;
   const drum = Math.min(rowH * 0.72, 30 * u);
   const drumW = (small ? 108 : 86) * u;
@@ -174,17 +178,19 @@ async function build(k: Kit): Promise<Rig> {
       for (let i = 0; i < fields; i++) b.slab(field + 2 * u, N * deep + 2 * u, 0.8 * u, BED, { at: [fieldX(i) + field / 2, keysY + (N * deep) / 2, 0], bevel: 0.3 });
       const ty = -bandH / 2 + strip / 2 - label * 0.36;
       b.label(`Layer ${l + 1}`, label, { at: [fieldX(0), ty, 0], ink: 'light' });
+      if (l === 0 && k.slot) b.label(matchMedia('(pointer: coarse)').matches ? copy.tap : copy.point, label, { at: [fieldX(heads) + field, ty, 0], ink: 'light', align: 'right' });
       if (l < layers - 1) return;
-      b.label(title, label, { at: [fieldX(1), ty, 0], ink: 'light', weight: 400 });
-      b.label('feed-forward', label, { at: [fieldX(heads), ty, 0], ink: 'light', weight: 400, max: field });
+      b.label(copy.attention, label, { at: [fieldX(0) + (small ? 48 : 54) * u, ty, 0], ink: 'light', weight: 400 });
+      b.label(copy.forward, label, { at: [fieldX(heads), ty, 0], ink: 'light', weight: 400, max: field });
     });
   }
 
   // the column of candidates
   s.slab(colW, colH, plate, M.graphite, { at: [colX, colBottom + colH / 2, colZ], r: 5 * u, bevel: 1.2 * u });
-  const headY = colTop - colHead * 0.66;
-  s.label('Next token', label, { at: [drumX - drumW / 2, headY, colZ + plate], ink: 'light' });
-  s.label('probability', label, { at: [barX, headY, colZ + plate], ink: 'light', weight: 400, max: barMax + numW });
+  const headY = colTop - (small ? 15 : 17) * u;
+  s.label(copy.comes, label * 1.15, { at: [drumX - drumW / 2, headY, colZ + plate], ink: 'light' });
+  s.label('next token', label, { at: [drumX - drumW / 2, headY - 16 * u, colZ + plate], ink: 'light', weight: 400 });
+  s.label('probability', label, { at: [barX, headY - 16 * u, colZ + plate], ink: 'light', weight: 400, max: barMax + numW });
   for (const dx of [-1, 1]) for (const dy of [-1, 1]) s.cyl(4 * u, colZ, M.rod, { at: [colX + dx * (colW / 2 - 10 * u), colBottom + colH / 2 + dy * (colH / 2 - 10 * u), 0], segs: 10 });
   // the axles the drums turn on, and the groove each bar runs in
   for (let r = 0; r < rowsShown; r++) {
@@ -200,14 +206,23 @@ async function build(k: Kit): Promise<Rig> {
   for (const d of [-1, 1]) s.rod([railL, railY + d * (tileH / 2 + 4.4 * u), railZ + 4 * u], [railR, railY + d * (tileH / 2 + 4.4 * u), railZ + 4 * u], 2.8 * u, M.rod, { segs: 12 });
   s.slab(9 * u, railH, railZ + 20 * u, M.steel, { at: [endX + 9 * u, railY, 0], r: 2 * u, bevel: 1.2 * u });
 
+  // the sign of the rail stands on its upper edge
+  const signW = k.print(copy.sofar, label * 1.05).w * label * 1.05 + 20 * u;
+  const signX = rackX - bandW / 2 + signW / 2;
+  s.slab(signW, 24 * u, railZ + 3 * u, M.graphite, { at: [signX, railY + railH / 2 + 8 * u, 0], r: 4 * u, bevel: 1.2 * u });
+  s.label(copy.sofar, label * 1.05, { at: [signX, railY + railH / 2 + 11 * u - label * 0.38, railZ + 3 * u], ink: 'light', align: 'center' });
+
   // the reading head over the newest token, and the wires that carry it to every layer
   const readX = endX - 34 * u;
   const readY = railY + railH / 2 + 5 * u;
   const readZ = railZ + tileT + 14 * u;
-  s.slab(62 * u, 13 * u, 13 * u, M.white, { at: [readX, readY, readZ - 6 * u], r: 3 * u, bevel: 1.4 * u });
+  const reader = k.part((b) => void b.slab(62 * u, 13 * u, 13 * u, M.white, { r: 3 * u, bevel: 1.4 * u, back: true }), { at: [readX, readY, readZ - 6 * u] });
   for (const d of [-1, 1]) s.cyl(3.2 * u, readZ, M.rod, { at: [readX + d * 24 * u, readY, 0], segs: 10 });
+  /** the pushers that hand the token from the wires to each layer */
+  let pushers: Copies | null = null;
+  let spineZ = (_y: number): number => 0;
   if (!small) {
-    const spineZ = (y: number): number => {
+    spineZ = (y: number): number => {
       // level with the middle of each console
       let z = bands[0]!.z;
       for (let l = 1; l < layers; l++) z = mix(z, bands[l]!.z, ramp(bands[l - 1]!.y, bands[l]!.y, y));
@@ -245,10 +260,16 @@ async function build(k: Kit): Promise<Rig> {
       const y = bands[l]!.y;
       const z = spineZ(y);
       s.box(comb + 8 * u, 13 * u, 12 * u, M.ink, { at: [spineX, y, z], bevel: 1.4 * u });
-      s.box(16 * u, 7 * u, 5 * u, M.steel, { at: [spineX - comb / 2 - 9 * u, y, z], bevel: 0.8 * u });
       for (const d of [-1, 1]) s.screw(spineX + d * (comb / 2 - 0.5 * u), y, z + 6 * u, 2.4 * u, M.steel);
     }
     s.box(12 * u, comb + 8 * u, 12 * u, M.ink, { at: [colX - colW / 2 + 1 * u, topY, colZ + plate + 5 * u], bevel: 1.4 * u });
+    pushers = k.copies(layers, (b) => void b.box(22 * u, 7 * u, 5 * u, M.steel, { bevel: 0.8 * u }));
+  }
+  /** (a push takes hold slowly, and goes back more slowly still) */
+  const push = (t: number) => ramp(0, 0.26, t) - ramp(0.3, 0.86, t);
+  function showWork(t: number): void {
+    reader.position.z = readZ - 6 * u - 5 * u * push(t);
+    for (let l = 0; pushers && l < layers; l++) pushers.at(l, spineX - comb / 2 - 8 * u - 7 * u * push(t - 0.08 - l * WAVE.layer), bands[l]!.y, spineZ(bands[l]!.y));
   }
 
   // ------------------------------------------------------------------ what moves
@@ -313,7 +334,7 @@ async function build(k: Kit): Promise<Rig> {
   const share = (p: number) => (p >= 0.01 ? `${Math.round(p * 100)}%` : '<1%');
 
   const TILES = 90;
-  const caps = k.copies(TILES, (b) => void b.box(20 * u, tileH, tileT, M.white, { bevel: 1.8 * u }));
+  const caps = k.copies(TILES, (b) => void b.slab(20 * u, tileH, tileT, M.white, { r: 4 * u, bevel: 1.8 * u, dish: 0.9 * u, at: [0, 0, -tileT / 2] }));
   const tileInk = [k.prints(TILES, 'dark'), k.prints(TILES, 'light')] as const;
   const tiles: (Tile | null)[] = Array.from({ length: TILES }, () => null);
   for (const c of [caps, ...tileInk]) for (let i = 0; i < TILES; i++) c.at(i, 0, 0, -900, 0);
@@ -343,6 +364,15 @@ async function build(k: Kit): Promise<Rig> {
   let pending = -1;
   let landAt = 0;
   let paused = false;
+  /** when the newest token was read, and the one a visitor has picked to come next */
+  let readAt = -9;
+  let wanted = -1;
+  /** the candidate looked at */
+  let row = -1;
+  /** how much the token in question draws on each token of the text: the mean of all heads, or one head's share */
+  const drawn = new Float32Array(ctx);
+  let mostDrawn = 1;
+  let eye: Eye = { x: 0, y: 0, z: 1215 / k.scale };
   /** where the pointer was, and for how long it still counts as looking */
   const gaze = { x: 0, y: 0, left: 0, tap: false };
   /** the token at each place in the text */
@@ -377,10 +407,24 @@ async function build(k: Kit): Promise<Rig> {
     past.set(view.attn, pos * layers * heads * ctx);
     probs = view.probs as Float32Array<ArrayBuffer>;
     top12 = view.top as Int32Array<ArrayBuffer>;
+    readAt = t;
     // layer after layer, and in each layer from the newest row up
     for (let l = 0; l < layers; l++) for (let r = 0; r < N; r++) due[l * N + r] = t + l * WAVE.layer + (N - 1 - r) * WAVE.row;
-    // (the key looked at stands for the next pair of tokens now)
-    say();
+    relate();
+  }
+  /** Which tokens the newest one draws on, or the one that is looked at. */
+  function relate(): void {
+    const of = looked >= 0 ? placeOf(looked) : key >= 0 ? placeOf(cellOf(key)[0]) : pos;
+    drawn.fill(0);
+    mostDrawn = 1e-6;
+    if (of < 0) return;
+    const one = key >= 0 ? Math.floor(key / perHead) : -1;
+    for (let p = 0; p <= of; p++) {
+      const at = of * layers * heads;
+      if (one >= 0) drawn[p] = past[(at + one) * ctx + p]!;
+      else for (let n = 0; n < layers * heads; n++) drawn[p]! += past[(at + n) * ctx + p]! / (layers * heads);
+      if (p < of) mostDrawn = Math.max(mostDrawn, drawn[p]!);
+    }
   }
   function setRow(l: number, r: number): void {
     const q = pos - (N - 1) + r;
@@ -439,7 +483,7 @@ async function build(k: Kit): Promise<Rig> {
     tapeEnd += (first ? 26 * u : apart ? 7 * u : 1.6 * u) + w;
     const i = made++ % TILES;
     const fly = from ? Math.max(FLY, Math.hypot(from[0] - endX, from[1] - railY) / SPEED) : FLY;
-    tiles[i] = { kind, c: tapeEnd - w / 2, w, print, age: 0, fly, glow: kind === 'word' ? 1 : 0, up: 0, from, pos: kind === 'end' ? -1 : pos + 1 };
+    tiles[i] = { kind, c: tapeEnd - w / 2, w, print, age: 0, fly, glow: kind === 'word' ? 1 : 0, up: 0, part: new Spring(0, 0, 60), from, pos: kind === 'end' ? -1 : pos + 1 };
     caps.stretch(i, w - 20 * u);
     for (const c of tileInk) c.at(i, 0, 0, -900, 0);
     return fly;
@@ -457,7 +501,8 @@ async function build(k: Kit): Promise<Rig> {
       pending = id;
       clock = PACE.read;
     } else if (mode === 'write') {
-      const id = choose();
+      const id = wanted >= 0 ? wanted : choose();
+      wanted = -1;
       const r = Math.max(0, top12.indexOf(id));
       const from: V3 = [drumX, rowY(Math.min(r, rowsShown - 1)), drumZ + drum * 0.6];
       if (id === lm.config.end || pos >= ctx - 2) {
@@ -517,12 +562,16 @@ async function build(k: Kit): Promise<Rig> {
       }
       const lit = t.pos >= 0 && isLit(t.pos);
       t.up = all ? Number(lit) : ease(t.up, Number(lit), 9, dt);
-      z += 6 * u * ramp(0, 1, t.up);
+      // the more it matters to the token in question, the higher it stands
+      t.part.to = t.pos >= 0 && !lit ? Math.min(1, drawn[t.pos]! / mostDrawn) ** 1.5 : 0;
+      if (all) t.part.set(t.part.to);
+      else t.part.step(dt);
+      z += 6 * u * ramp(0, 1, t.up) + (small ? 11 : 16) * u * t.part.x;
       caps.at(i, x, y, z);
       // a tile is red while it is the newest one or looked at
       const red = lit || (t.kind === 'word' && key < 0 && looked < 0 && j === made - 1) ? 1 : 0;
       t.glow = all ? red : ease(t.glow, red, FOLLOW.color, dt);
-      caps.tint(i, blend(t.kind === 'term' ? HUE.graphite : t.kind === 'end' ? HUE.gray : HUE.white, HUE.red, t.glow));
+      caps.tint(i, blend(t.kind === 'term' ? HUE.graphite : t.kind === 'end' ? HUE.gray : HUE.white, HUE.red, Math.max(t.glow, 0.42 * t.part.x)));
       const light = t.kind !== 'word' || t.glow > 0.5 ? 1 : 0;
       tileInk[light].print(i, t.print, type, x, y, z + tileT / 2 + 0.3);
       tileInk[light ? 0 : 1].at(i, 0, 0, -900, 0);
@@ -625,6 +674,13 @@ async function build(k: Kit): Promise<Rig> {
     return p === placeOf(r) || p === placeOf(c);
   }
 
+  /** The candidate at a point of the page, or -1. */
+  function rowAt(px: number, py: number): number {
+    const q = pointAt(px, py, drumZ, eye);
+    if (q.x < drumX - drumW / 2 - 6 * u || q.x > colX + colW / 2) return -1;
+    const r = Math.floor((q.y - rowY(0)) / rowH + 0.5);
+    return r >= 0 && r < rowsShown ? r : -1;
+  }
   /** The key seen at a point of the page. Keys in front hide the ones behind them. */
   function keyAt(px: number, py: number, eye: Eye): number {
     if (px < rackX - bandW / 2 - 20 * u || px > fieldX(heads) + 20 * u || py < rackBottom - 30 * u) return -1;
@@ -658,7 +714,9 @@ async function build(k: Kit): Promise<Rig> {
     else if (!still) gaze.left -= f.dt;
     let k_ = -1;
     let c = -1;
+    row = -1;
     if ((p.over || gaze.tap) && gaze.left > 0) {
+      row = rowAt(gaze.x, gaze.y);
       k_ = keyAt(gaze.x, gaze.y, f.eye);
       if (k_ >= 0 && placeOf(cellOf(k_)[1]) < 0) k_ = -1;
       if (Math.abs(gaze.y - railY) < railH / 2 && gaze.x < endX)
@@ -674,38 +732,73 @@ async function build(k: Kit): Promise<Rig> {
     looked = c;
     key = k_;
     paint();
-    say();
+    relate();
   }
 
-  // the line that says what a key stands for, printed on the lower edge of its console
-  const line = k.prints(4, 'light');
-  const lineX = fieldX(1) + (k.print(title, label, 400).w + 1.3) * label;
-  let said = '';
-  function say(): void {
-    const words: string[] = [];
-    let l = layers - 1;
-    if (key >= 0) {
-      l = Math.floor(key / (heads * perHead));
-      const [r, c] = cellOf(key).map(placeOf) as [number, number];
-      const v = past[(r * layers * heads + Math.floor(key / perHead)) * ctx + c]!;
-      words.push(pieces[ids[r]!]!, copy.looks, pieces[ids[c]!]!, v >= 0.01 ? `${Math.round(v * 100)}%` : '<1%');
-    } else if (k.slot && looked < 0) words.push('', matchMedia('(pointer: coarse)').matches ? copy.tap : copy.point);
-    const now = `${l} ${words.join(' ')}`;
-    if (now === said) return;
-    said = now;
-    const { y, z, lean, sin, cos } = bands[l]!;
-    const up = (strip - bandH) / 2;
-    let x = lineX;
-    for (let i = 0; i < line.max; i++) {
-      if (!words[i]) {
-        line.at(i, 0, 0, -900, 0);
-        continue;
-      }
-      const p = k.print(words[i]!, label, i % 2 ? 400 : 600);
-      line.printFace(i, p, label, x + (p.w * label) / 2, y + up * cos, z - up * sin, -lean, 0.3 * u);
-      x += p.w * label + 4 * u;
-    }
+  // ------------------------------------------------------------------ what its parts say
+  const word = (id: number): string => `“${id === lm.config.end ? 'end' : pieces[id]!}”`;
+  const percent = (p: number): string => (p >= 0.01 ? `${Math.round(p * 100)}%` : 'less than 1%');
+  const fill = (text: string, values: Record<string, string | number>): string => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
+  const tells = copy.tells;
+  if (!small) {
+    const y0 = readY + 36 * u;
+    k.tell({ x: spineX, y: (y0 + top) / 2, z: spineZ(0) + 6 * u, w: comb, h: top - y0, ...tells.wires, exact: fill(tells.wires.exact, { dim }) });
   }
+  k.tell({ x: readX, y: readY, z: readZ + 7 * u, w: 62 * u, h: 13 * u, ...tells.reader });
+  k.tell({ x: colX, y: colTop - colHead / 2, z: colZ + plate, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab }) });
+  for (let l = 0; l < layers; l++) {
+    const { y, z, sin, cos } = bands[l]!;
+    const up = keysY + (N * deep) / 2;
+    const place = (i: number) => ({ x: fieldX(i) + field / 2, y: y + up * cos, z: z - up * sin + LOW, w: field, h: N * deep * cos });
+    for (let h = 0; h < heads; h++) {
+      const mine = () => key >= 0 && Math.floor(key / perHead) === l * heads + h;
+      const region: Region = {
+        ...place(h),
+        name: '',
+        plain: () => (mine() ? fill(tells.key.plain, { share: percent(past[(placeOf(cellOf(key)[0]) * layers * heads + l * heads + h) * ctx + placeOf(cellOf(key)[1])]!) }) : tells.head.plain),
+        exact: () => {
+          if (mine()) return fill(tells.key.exact, { layer: l + 1, head: h + 1 });
+          let best = 0;
+          const at = (pos * layers * heads + l * heads + h) * ctx;
+          for (let p = 0; p <= pos; p++) if (past[at + p]! > past[at + best]!) best = p;
+          return pos < 0 ? '' : fill(tells.head.exact, { newest: word(ids[pos]!), other: word(ids[best]!), share: percent(past[at + best]!) });
+        },
+      };
+      Object.defineProperty(region, 'name', {
+        get: () => (mine() ? fill(tells.key.name, { one: word(ids[placeOf(cellOf(key)[0])]!), other: word(ids[placeOf(cellOf(key)[1])]!) }) : fill(tells.head.name, { layer: l + 1, head: h + 1 })),
+      });
+      k.tell(region);
+    }
+    k.tell({ ...place(heads), name: fill(tells.units.name, { layer: l + 1 }), plain: tells.units.plain, exact: fill(tells.units.exact, { ff }) });
+  }
+  /** a candidate, and a token on the rail: there are many of them, so one description moves along */
+  const candidate: Region = { x: drumX, y: 0, z: drumZ + drum / 2, w: drumW, h: drum, name: '', plain: '' };
+  const token: Region = { x: 0, y: railY, z: 0, w: 0, h: tileH, name: '', plain: '' };
+  k.at = (px, py, from) => {
+    eye = from;
+    const r = rowAt(px, py);
+    if (r >= 0) {
+      const id = top12[r]!;
+      candidate.y = rowY(r);
+      candidate.name = word(id);
+      candidate.plain = fill(mode === 'write' && !calm ? tells.candidate.plain : tells.candidate.only, { share: percent(odds[r]!) });
+      candidate.exact = fill(tells.candidate.exact, { rank: r + 1, vocab, heat: heat.toFixed(2).replace(/\.?0+$/, '') });
+      return candidate;
+    }
+    const q = pointAt(px, py, railZ + tileT, from);
+    if (Math.abs(q.y - railY) > railH / 2 || q.x > endX) return null;
+    for (let j = Math.max(0, made - TILES); j < made; j++) {
+      const t = tiles[j % TILES]!;
+      const x = endX + t.c - tape.x;
+      if (Math.abs(x - q.x) > t.w / 2 || t.pos < 0) continue;
+      Object.assign(token, { x, z: caps.z[(j % TILES) * 4 + 3]! + tileT / 2, w: t.w });
+      token.name = word(ids[t.pos]!);
+      token.plain = t.pos === pos ? tells.token.newest : t.kind === 'term' ? tells.token.given : tells.token.own;
+      token.exact = fill(tells.token.exact, { place: t.pos + 1 });
+      return token;
+    }
+    return null;
+  };
 
   // ------------------------------------------------------------------ its controls
   const panel = k.slot?.querySelector<HTMLElement>('[data-panel]');
@@ -720,6 +813,8 @@ async function build(k: Kit): Promise<Rig> {
     const stop = on('[data-model-pause]', 'click', (el) => {
       paused = held = !paused;
       settled = false;
+      // (told to go on, it goes on at once, also at the end of a definition)
+      if (!paused) clock = Math.min(clock, 0.3);
       el.textContent = paused ? copy.resume : copy.pause;
     });
     // (a new size builds it again, and it stays the way it was left)
@@ -743,7 +838,6 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   paint();
-  say();
   begin(subject);
   skip(HEAD_START, 0);
   let first = true;
@@ -767,9 +861,11 @@ async function build(k: Kit): Promise<Rig> {
           setDrums(f.t);
           pending = -1;
         }
-        if (clock <= 0 && pending < 0 && key < 0 && looked < 0) advance(f.t);
+        if (clock <= 0 && pending < 0 && key < 0 && looked < 0 && (row < 0 || wanted >= 0 || mode !== 'write')) advance(f.t);
       }
+      eye = f.eye;
       look(f);
+      showWork(all ? 9 : f.t - readAt);
       showTiles(f.dt, all);
       showRows(f, all);
       showKeys(f, all);
@@ -777,6 +873,10 @@ async function build(k: Kit): Promise<Rig> {
     },
     press(x, y) {
       Object.assign(gaze, { x, y, left: LOOK, tap: true });
+      const r = rowAt(x, y);
+      if (r < 0 || mode !== 'write' || still || pending >= 0) return;
+      wanted = top12[r]!;
+      clock = Math.min(clock, 0.1);
     },
     dispose() {
       off.abort();

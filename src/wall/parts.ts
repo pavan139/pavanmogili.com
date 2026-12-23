@@ -1,24 +1,24 @@
 /** Things that move: single parts, and many copies of one solid drawn together. */
-import { InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, type RawShaderMaterial } from 'three';
-import { discard } from './build';
+import { Attribute, type Geometry, Mesh, Store } from './solid';
 import type { Print } from './labels';
+import type { Paint } from './stage';
 
-const attr = (g: InstancedBufferGeometry, name: string, n: number, fill: readonly [number, number, number, number]): Float32Array => {
-  const a = new Float32Array(n * 4);
-  for (let i = 0; i < n; i++) a.set(fill, i * 4);
-  const b = new InstancedBufferAttribute(a, 4);
-  g.setAttribute(name, b);
+const rows = (n: number, row: readonly number[]): Float32Array => {
+  const a = new Float32Array(n * row.length);
+  for (let i = 0; i < n; i++) a.set(row, i * row.length);
   return a;
 };
 
 /**
  * Copies of one solid. Each has its own place, turn and size, and can be painted, lit, made
- * wider or given a label. The arrays are written directly; `send` uploads what changed.
+ * wider or given a label. The arrays are written directly; what changed is sent to the graphics
+ * card with the next picture.
  */
-export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
+export class Copies extends Mesh<Paint> {
   readonly x: Float32Array;
   readonly y: Float32Array;
   readonly z: Float32Array;
+  private readonly places: Store;
   private tints: Float32Array | null = null;
   private exts: Float32Array | null = null;
   private uvs: Float32Array | null = null;
@@ -28,16 +28,30 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
   fixed: readonly Print[] = [];
 
   constructor(
-    geometry: InstancedBufferGeometry,
-    material: RawShaderMaterial,
+    geometry: Geometry,
+    material: Paint,
     readonly max: number,
   ) {
     super(geometry, material);
-    this.frustumCulled = false;
-    this.x = attr(geometry, 'iX', max, [1, 0, 0, 0]);
-    this.y = attr(geometry, 'iY', max, [0, 1, 0, 0]);
-    this.z = attr(geometry, 'iZ', max, [0, 0, 1, 0]);
+    // (one after the other in one store, so a move sends over one piece of memory)
+    const all = new Float32Array(max * 12);
+    this.places = new Store(all);
+    const part = (name: string, i: number, row: readonly number[]) => {
+      const a = all.subarray(max * 4 * i, max * 4 * (i + 1));
+      a.set(rows(max, row));
+      geometry.set(name, new Attribute(this.places, 4, 'copy', a));
+      return a;
+    };
+    this.x = part('iX', 0, [1, 0, 0, 0]);
+    this.y = part('iY', 1, [0, 1, 0, 0]);
+    this.z = part('iZ', 2, [0, 0, 1, 0]);
     geometry.instanceCount = max;
+  }
+  /** (paint, light and labels are only kept for solids that have any) */
+  private attr(name: string, row: readonly number[]): Float32Array {
+    const a = rows(this.max, row);
+    this.geometry.set(name, new Attribute(new Store(a), 4, 'copy'));
+    return a;
   }
 
   /** how many of them are drawn */
@@ -62,22 +76,19 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     Z[k + 2] = s;
     Z[k] = Z[k + 1] = 0;
     Z[k + 3] = z;
-    this.touch('iX');
-    this.touch('iY');
-    this.touch('iZ');
+    this.places.version++;
     return this;
   }
 
   /** Move one in or out of the page and nothing else (the cheapest move there is). */
   lift(i: number, z: number): void {
     this.z[i * 4 + 3] = z;
-    this.touch('iZ');
+    this.places.version++;
   }
   slide(i: number, x: number, y: number): void {
     this.x[i * 4 + 3] = x;
     this.y[i * 4 + 3] = y;
-    this.touch('iX');
-    this.touch('iY');
+    this.places.version++;
   }
 
   /** Place one, turned about x, then y, then z. */
@@ -102,9 +113,7 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     Z[k + 1] = s * b * c;
     Z[k + 2] = s * a * c;
     Z[k + 3] = z;
-    this.touch('iX');
-    this.touch('iY');
-    this.touch('iZ');
+    this.places.version++;
     return this;
   }
 
@@ -128,15 +137,13 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     this.x.set([ux * s, vx * s, dx, ax], k);
     this.y.set([uy * s, vy * s, dy, ay], k);
     this.z.set([0, vz * s, dz, az], k);
-    this.touch('iX');
-    this.touch('iY');
-    this.touch('iZ');
+    this.places.version++;
     return this;
   }
 
   /** Paint one: `k` is how much of its own color the paint covers. */
   tint(i: number, hex: number, k = 1): this {
-    this.tints ??= attr(this.geometry, 'iTint', this.max, [0, 0, 0, 0]);
+    this.tints ??= this.attr('iTint', [0, 0, 0, 0]);
     this.tints[i * 4] = ((hex >> 16) & 255) / 255;
     this.tints[i * 4 + 1] = ((hex >> 8) & 255) / 255;
     this.tints[i * 4 + 2] = (hex & 255) / 255;
@@ -145,7 +152,7 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     return this;
   }
   private ext(): Float32Array {
-    return (this.exts ??= attr(this.geometry, 'iExt', this.max, [0, 0, 0, 0]));
+    return (this.exts ??= this.attr('iExt', [0, 0, 0, 0]));
   }
   /** Make one wider and taller without touching its edges. */
   stretch(i: number, w: number, h = 0): this {
@@ -164,7 +171,7 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
 
   /** (label sheets, see Kit.prints) Print a line on one: its middle at x, y, and its height in px. */
   print(i: number, p: Print, px: number, x: number, y: number, z: number): this {
-    this.uvs ??= attr(this.geometry, 'iUv', this.max, [0, 0, 1, 1]);
+    this.uvs ??= this.attr('iUv', [0, 0, 1, 1]);
     const was = this.lines[i];
     if (was !== p) {
       p.hold();
@@ -196,18 +203,18 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
   /** Take them down for good. */
   discard(): void {
     for (const p of [...this.lines, ...this.fixed]) p?.drop();
-    discard(this.geometry);
+    this.geometry.free?.();
     this.removeFromParent();
   }
 
   private touch(name: string): void {
-    (this.geometry.attributes[name] as InstancedBufferAttribute).needsUpdate = true;
+    this.geometry.attributes[name]!.store.version++;
   }
 }
 
-/** One moving part. Move it with position and rotation, as any three.js object. */
+/** One moving part. Move it with its position, rotation and scale. */
 export class Part extends Copies {
-  constructor(geometry: InstancedBufferGeometry, material: RawShaderMaterial) {
+  constructor(geometry: Geometry, material: Paint) {
     super(geometry, material, 1);
   }
   paint(hex: number, k = 1): this {

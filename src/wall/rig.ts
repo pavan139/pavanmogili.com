@@ -5,11 +5,11 @@
  * z out of the page. The page scales it to the slot the layout gives it, so nothing in a rig
  * needs to know where it is.
  */
-import { Group, type Object3D } from 'three';
-import { Builder, placed, type Ink, type Place } from './build';
+import { Builder, type Ink, type Place } from './build';
 import type { Print } from './labels';
 import { Copies, Part } from './parts';
-import { LAYER, type Stage } from './stage';
+import { Group } from './solid';
+import type { Stage } from './stage';
 
 /** Where the pointer is, in the rig's own units. */
 export interface Pointer {
@@ -52,6 +52,34 @@ export function seenAt(x: number, y: number, z: number, eye: Eye): { x: number; 
 export function pointAt(x: number, y: number, z: number, eye: Eye): { x: number; y: number } {
   const near = z / eye.z;
   return { x: x + (eye.x - x) * near, y: y + (eye.y - y) * near };
+}
+
+/** A wave that runs out over the page from (x, y), in page px. It has come as far as `r`. */
+export interface Wave {
+  x: number;
+  y: number;
+  r: number;
+}
+/** How far a wave pushes down what stands at (x, y), 0 to 1. */
+export const dip = (w: Wave | null, x: number, y: number, wide = 80): number => (w ? Math.exp(-(((Math.hypot(x - w.x, y - w.y) - w.r) / wide) ** 2)) : 0);
+
+/**
+ * A part that says what it is when somebody points at it (see explain.ts). It may move: its place
+ * can be changed at any time, and one that is away has no width.
+ */
+export interface Region {
+  /** its middle, how far its face stands out of the page, and its size */
+  x: number;
+  y: number;
+  z: number;
+  w: number;
+  h: number;
+  /** what it is called, in two or three words */
+  name: string;
+  /** what it is or does, in one sentence that needs no knowledge of the subject */
+  plain: string | (() => string);
+  /** and then the terms and numbers for those who know it */
+  exact?: string | (() => string);
 }
 
 export interface Rig {
@@ -98,6 +126,19 @@ export class Kit {
   right = 0;
   /** Call this when something outside the frame loop changes what the rig shows. */
   wake: () => void = () => {};
+  /**
+   * One plain sentence about what is happening at this moment. It stands under the instrument
+   * until the next one. Call it as often as is convenient: the same words again do nothing.
+   */
+  say: (text: string) => void = () => {};
+  /** the parts that explain themselves; the last one lies on top */
+  readonly parts: Region[] = [];
+  /** (for a crowd) finds the part at a point that is seen against the wall, before `parts` are looked through */
+  at?: (x: number, y: number, eye: Eye) => Region | null;
+  /** how fast its time goes while one of its parts is explained, so that the words can be followed */
+  tempo = 0.35;
+  /** Something heavy was set down here: a wave runs out from it, over the letters and keys of the page. */
+  splash: (x: number, y: number) => void = () => {};
 
   constructor(
     readonly stage: Stage,
@@ -115,7 +156,7 @@ export class Kit {
   }
 
   /** One part that moves on its own. `parent` lets parts ride on parts. */
-  part(build: (b: Builder) => void, place?: Place, parent: Object3D = this.root): Part {
+  part(build: (b: Builder) => void, place?: Place, parent: Group = this.root): Part {
     const b = new Builder(this.stage.labels);
     build(b);
     const p = new Part(b.geometry(), this.stage.solid);
@@ -125,7 +166,7 @@ export class Kit {
   }
 
   /** Many copies of one solid. They start in a heap at the origin: place each with `at`. */
-  copies(n: number, build: (b: Builder) => void, parent: Object3D = this.root): Copies {
+  copies(n: number, build: (b: Builder) => void, parent: Group = this.root): Copies {
     const b = new Builder(null);
     build(b);
     const c = new Copies(b.geometry(), this.stage.solid, n);
@@ -134,19 +175,17 @@ export class Kit {
   }
 
   /** Labels whose text or place changes: see Copies.print. */
-  prints(n: number, ink: Ink = 'dark', parent: Object3D = this.root): Copies {
+  prints(n: number, ink: Ink = 'dark', parent: Group = this.root): Copies {
     const c = new Copies(new Builder(null).blank(ink).geometry(), this.stage.ink, n);
-    this.over(c, 15);
     this.put(c, undefined, parent);
     return c;
   }
 
   /** A clear part. It casts no shadow. */
-  glass(build: (b: Builder) => void, place?: Place, parent: Object3D = this.root): Part {
+  glass(build: (b: Builder) => void, place?: Place, parent: Group = this.root): Part {
     const b = new Builder(this.stage.labels);
     build(b);
     const p = new Part(b.geometry(), this.stage.glass);
-    this.over(p, 20);
     this.put(p, place, parent);
     return p;
   }
@@ -156,24 +195,24 @@ export class Kit {
     return this.stage.labels.get(text, weight, 0, px * this.scale);
   }
 
-  private over(c: Copies, order: number): void {
-    c.layers.set(LAYER.over);
-    c.renderOrder = order;
+  /** Adds a part that explains itself, and hands it back so that it can be moved along. */
+  tell(region: Region): Region {
+    this.parts.push(region);
+    return region;
   }
+
   /** the labels of a finished builder ride on the part it made */
-  private printed(b: Builder, on: Object3D): void {
+  private printed(b: Builder, on: Group): void {
     if (!b.prints) return;
     const p = new Part(b.prints.geometry(), this.stage.ink);
     p.fixed = b.held;
-    this.over(p, 15);
     on.add(p);
     this.made.push(p);
   }
-  private put(c: Copies, place: Place | undefined, parent: Object3D): void {
-    if (place) {
-      placed(place, c.matrix);
-      c.matrix.decompose(c.position, c.quaternion, c.scale);
-    }
+  private put(c: Copies, place: Place | undefined, parent: Group): void {
+    if (place?.at) c.position.set(...place.at);
+    if (place?.rot) c.rotation.set(...place.rot);
+    if (place?.scale) c.scale.setScalar(place.scale);
     parent.add(c);
     this.made.push(c);
   }
@@ -255,6 +294,21 @@ export const ramp = (a: number, b: number, x: number): number => {
   const k = Number.isNaN(q) ? (x < a ? 0 : 1) : clamp(q);
   return k * k * k * (k * (6 * k - 15) + 10);
 };
+/**
+ * For a long way: 0 to 1 over `time` seconds, `t` seconds after it set off. It takes `soft` seconds
+ * to get going, runs at an even speed, and takes as long to stop. (A ramp is almost twice as fast
+ * halfway as on average.)
+ */
+export function glide(t: number, time: number, soft = 0.6): number {
+  const a = Math.min(soft, time / 2);
+  const k = clamp(t, 0, time);
+  // (stopping is starting backwards)
+  const s = Math.min(k, time - k);
+  const part = (s < a ? (s / a) ** 3 * (a - s / 2) : s - a / 2) / (time - a);
+  return k < time / 2 ? part : 1 - part;
+}
+/** The seconds a glide of this many px takes, at this speed once it is under way. */
+export const lasting = (way: number, speed: number, soft = 0.6): number => (way > speed * soft ? way / speed + soft : 2 * Math.sqrt((way * soft) / speed));
 /**
  * Moves x toward `to`, covering the same share of the gap per second at any frame rate. It starts
  * at full speed, so it is for light and color; what moves gets a Spring.

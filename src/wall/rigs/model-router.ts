@@ -3,7 +3,7 @@
  *
  * Every ball is a question. The router turns its red flap and sends the ball to the small or to the
  * large model, and what that costs comes out of the budget on the right. A question that is solved
- * goes on to the top tray. One that is not drops through a hole in the back of the model. The two
+ * goes on to the top tray. One that is not sinks into a hole in the back of the model. The two
  * trays below hold what the same 36 questions give without a router, to the same scale.
  *
  * The totals are those of the project's README, where responses and costs are simulated. It does
@@ -13,7 +13,7 @@
  */
 import { circle, rrect, sector, type V2, type V3 } from '../build';
 import type { Copies } from '../parts';
-import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, Track } from '../shared';
 import { Grain, HUE, M } from '../surf';
 
@@ -36,19 +36,37 @@ const FIRST = -142;
 const ROWS = [-44, -72, -100] as const;
 const placeX = (i: number): number => FIRST + i * PITCH;
 
-/** Seconds of a run: the top tray is cleared, the balls drop one by one, the chute is filled again. */
-const CLEAR = 0.5;
-const START = 1.1;
-const EVERY = 0.18;
-const REFILL = 12.1;
-const END = 13.8;
-/** about how fast a ball rolls, in px per second (see `speed` in build) */
-const ROLL = 210;
+/** Seconds of a run: the top tray is cleared, the balls leave the chute one by one, and in the end the budget is filled again. */
+const CLEAR = 0.1;
+const START = 0.5;
+const REFILL = 17.1;
+const END = 18.3;
+/** A ball leaves at every beat. When the next one goes to the other model, the flap has two beats more to turn. */
+const BEAT = 0.165;
+const TURN = 2;
+/** The last ball of the run leaves the chute, and the first of the next run reaches its end, this much later. */
+const NEXT = 3;
+/** about how fast every ball rolls, in px per second (see `speed` in build) */
+const ROLL = 125;
+/** the seconds a ball takes to get going, to come to rest, and to move on by a place in the chute */
+const GO = 0.4;
+const STOP = 0.6;
+const MOVE = 0.5;
+/** in a row one ball moves after the other */
+const LAG = 0.05;
+
+/** How far something has come after t seconds if it gathers speed for `over` seconds, up to 1, and then keeps it. Told backwards, this is how it comes to rest. */
+const gather = (t: number, over: number): number => {
+  const u = clamp(t / over);
+  return over * u ** 3 * (1 - u / 2) + Math.max(0, t - over);
+};
 
 const PLATE = 6;
 const HOLE = { c: 0x0c0d0f, r: 1, m: 0 };
+/** z at which a ball is out of sight behind the wall */
+const AWAY = -34;
 
-/** The way of a ball, kept as points about 3 px apart. */
+/** The way of a ball, kept as points about 1 px apart. */
 class Way {
   private readonly at: Float32Array;
   private readonly step: number;
@@ -56,7 +74,7 @@ class Way {
   constructor(points: readonly V3[], radius: number) {
     const track = new Track(points, radius);
     this.length = track.length;
-    const n = Math.ceil(track.length / 3);
+    const n = Math.ceil(track.length);
     this.step = track.length / n;
     this.at = new Float32Array((n + 1) * 3);
     for (let i = 0; i <= n; i++) {
@@ -81,33 +99,28 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ the ways of the balls
   /** the axle of the flap, on the ridge of the router */
   const axle = [-39, 54] as const;
-  const queue = new Way([[164, 113, Z], [-160, 104.5, Z], [-160, 89, Z], [-60, 84.2, Z]], 7.5);
+  // the chute (new balls come up behind the budget)
+  const queue = new Way([[164, 113, AWAY], [164, 113, Z], [-160, 104.5, Z], [-160, 89, Z], [-60, 84.2, Z]], 7.5);
   const small = { x0: -152, x1: -84, y0: 10, y1: 51, head: 13, px: 10.5 };
   const large = { x0: 6, x1: 128, y0: -10, y1: 51, head: 24, px: 17 };
-  /** over the flap and down one side of the router: -1 is left */
-  const over = (d: -1 | 1): V3[] => [
-    [-60, 84.2, Z],
-    [axle[0] - 3, 83.5, Z],
-    [axle[0], 78, Z],
-    [axle[0], 68.6, Z],
-    [axle[0] + d * 3, 63.5, Z],
-    [axle[0] + d * 10.5, 56, Z],
-  ];
-  const smallWay: V3[] = [...over(-1), [-84, 45.5, Z], [-144, 41.7, Z], [-144, 27, Z]];
-  const largeWay: V3[] = [...over(1), [6, 45.5, Z], [119.5, 41.6, Z], [119.5, 29.4, Z], [14.3, 26, Z], [14.3, 14, Z], [119.5, 10.5, Z], [119.5, -1.6, Z]];
-  const smallHole: V3 = [-93, 23.6, -8];
-  const largeHole: V3 = [17, -5, -8];
-  /** where the collector drops the balls on the top tray, to the right of the last one that stays */
-  const land = 82;
-  const collect: V3[] = [[74, -25, Z], [land, -29, Z], [land, ROWS[0], Z], [land - 8, ROWS[0], Z]];
+  // from the chute down the face of the flap, which leans to the other side, past its hub, and through one of the models
+  const smallWay: V3[] = [[-60, 84.2, Z], [-30, 83.5, Z], [-49.4, 56.1, Z], [-84, 45.5, Z], [-144.5, 41.7, Z], [-144.5, 27, Z]];
+  const largeWay: V3[] = [[-60, 84.2, Z], [-48, 83.7, Z], [-28.6, 56.1, Z], [6, 45.5, Z], [119.5, 41.6, Z], [119.5, 29.4, Z], [14.3, 26, Z], [14.3, 14, Z], [119.5, 10.5, Z], [119.5, -1.6, Z]];
+  const smallHole: V3 = [-93, 23.6, AWAY];
+  const largeHole: V3 = [17, -5, AWAY];
+  /** where the balls turn from the collector into the top tray: to the right of the last one that stays */
+  const land = 83;
+  const collect: V3[] = [[land, -26.4, Z], [land, ROWS[0], Z], [FIRST, ROWS[0], Z]];
   const solvedWays = [
-    new Way([...smallWay, [smallHole[0], 23.7, Z], [smallHole[0], 0.1, Z], ...collect], 4),
-    new Way([...largeWay, [largeHole[0], -4.9, Z], [largeHole[0], -16.4, Z], ...collect], 4),
+    new Way([...smallWay, [smallHole[0], 23.7, Z], [smallHole[0], 0.1, Z], ...collect], 8),
+    new Way([...largeWay, [largeHole[0], -4.9, Z], [largeHole[0], -16.4, Z], ...collect], 8),
   ];
   const missedWays = [
-    new Way([...smallWay, [smallHole[0] - 3, 23.6, Z], [smallHole[0], 23.6, Z], smallHole], 3),
-    new Way([...largeWay, [largeHole[0] + 3, -5, Z], [largeHole[0], -5, Z], largeHole], 3),
+    new Way([...smallWay, [smallHole[0], smallHole[1], Z], smallHole], 8),
+    new Way([...largeWay, [largeHole[0], largeHole[1], Z], largeHole], 8),
   ];
+  /** out of the top tray, from its last place on, and behind the count */
+  const leave = new Way([[placeX(QUESTIONS - 1), ROWS[0], Z], [-164, ROWS[0], Z], [-164, ROWS[0], AWAY]], 8);
 
   /** The steel bar a ball rolls on: it lies under the middles of the balls from a, on the left, to b. */
   const ledge = (a: V2, b: V2) => {
@@ -198,6 +211,7 @@ function build(k: Kit): Rig {
   // (they hide the balls that roll out of the top tray)
   const counts = new Flips(k, RESULTS.length, { w: 23, h: 20, px: 12.5 });
   RESULTS.forEach(({ solved }, row) => counts.at(row, -164, ROWS[row]! - 5, PLATE + 14).show(row, String(solved)));
+  counts.step(0, true);
 
   // ------------------------------------------------------------------ the budget
   const gauge = { x: 154.5, w: 43, y0: -26, y1: 119, z: PLATE + 20 };
@@ -224,7 +238,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the order of the questions
   // Two sets of 36 balls take turns: while one runs, the other shows the last result until the tray
-  // is cleared, and fills the chute when the run is over.
+  // is cleared, and fills the chute behind the last ball of the run.
   const balls = k.copies(QUESTIONS * 2, (b) => void b.ball(R, M.white, { segs: 12 }));
   const roll = dice(6637);
   const solved = new Set<number>();
@@ -232,80 +246,83 @@ function build(k: Kit): Rig {
   /** 1 for the large model; questions of a kind often come one after the other */
   const side: number[] = [];
   for (let n = 0; n < QUESTIONS; n++) side.push(n > 0 && roll() < 0.72 ? side[n - 1]! : roll() < 0.5 ? 1 : 0);
-  /** what is spent before question n, in units */
+  /** what a question costs, in units */
   const cheap = RESULTS[2].spent / QUESTIONS;
   const toLarge = side.filter((q) => q).length;
   const dear = (RESULTS[0].spent - cheap * (QUESTIONS - toLarge)) / toLarge;
-  const spentAt = [0];
-  for (const q of side) spentAt.push(spentAt.at(-1)! + (q ? dear : cheap));
 
   // On the collector a ball from the small model has to come half way between two from the large one.
   const longer = solvedWays[1]!.length - solvedWays[0]!.length;
-  const speed = longer / (EVERY * (Math.round(longer / ROLL / EVERY - 0.5) + 0.5));
-  const dropAt = (n: number): number => START + n * EVERY;
-  const landAt = (n: number): number => dropAt(n) + solvedWays[side[n]!]!.length / speed;
+  const speed = longer / (BEAT * (Math.round(longer / ROLL / BEAT - 0.5) + 0.5));
+  const dropAt: number[] = [];
+  side.forEach((q, n) => dropAt.push(n > 0 ? dropAt[n - 1]! + BEAT * (q === side[n - 1] ? 1 : 1 + TURN) : START));
+  const landAt = (n: number): number => dropAt[n]! + solvedWays[side[n]!]!.length / speed;
   /** the place of each solved question in the tray, in the order they arrive */
   const place = new Int16Array(QUESTIONS).fill(-1);
   [...solved].sort((a, b) => landAt(a) - landAt(b)).forEach((n, i) => (place[n] = i));
+  /** the way of each question, how far it goes on it, and when it has come to rest */
+  const trips = side.map((q, n) => {
+    const way = (place[n]! < 0 ? missedWays : solvedWays)[q]!;
+    const far = way.length - Math.max(0, place[n]!) * PITCH;
+    return { way, far, rest: dropAt[n]! + far / speed + (GO + STOP) / 2 };
+  });
 
   let clock = 0;
   /** the first ball of the set that runs */
   let set = 0;
   let settled = false;
-  let first = true;
   let hurry = false;
-  let lifted = 0;
+  let pace = 1;
+  const lifted = new Spring(0);
 
-  /** How far a ball has come since it left the chute: slowly at first. */
-  const run = (t: number): number => speed * t - 14 * (1 - Math.exp(-t * 12));
   const lean = (n: number): number => (side[n] ? 0.48 : -0.48);
 
-  /** Places every ball. Returns how many lie in the top tray. */
+  /** Places every ball. Returns what the count of the top tray says. */
   function moveBalls(): number {
     let count = 0;
-    const gone = clamp((clock - START) / EVERY, 0, QUESTIONS);
-    const away = 460 * Math.max(0, clock - CLEAR) ** 1.4;
-    const coming = queue.length * (1 - (1 - ramp(REFILL, END - 0.1, clock)) ** 1.6);
+    let old = false;
     for (let n = 0; n < QUESTIONS; n++) {
-      const stop = place[n]! < 0 ? null : placeX(place[n]!);
-      const way = (stop === null ? missedWays : solvedWays)[side[n]!]!;
-      const ball = set + n;
-      const t = clock - dropAt(n);
-      const along = run(t);
-      if (t <= 0) queue.put(balls, ball, queue.length - (n - gone) * PITCH);
-      else if (along < way.length) way.put(balls, ball, along);
-      else if (stop === null) balls.at(ball, 0, 0, -900);
-      else {
-        const x = land - 8 - (along - way.length);
-        balls.at(ball, Math.max(stop, x), ROWS[0], Z);
-        if (x <= stop) count++;
-      }
+      const { way, far, rest } = trips[n]!;
+      const t = clock - dropAt[n]!;
+      if (t < 1) {
+        // it moves on by a place after each ball that leaves, and then it leaves itself
+        let ahead = n;
+        for (let i = 0; i < n; i++) ahead -= ramp(0, MOVE, clock - dropAt[i]! - (n - i) * LAG);
+        const along = speed * gather(t, GO) - ahead * PITCH;
+        if (along < 0) queue.put(balls, set + n, queue.length + along);
+        else way.put(balls, set + n, along);
+      } else way.put(balls, set + n, far - speed * gather(rest - clock, STOP));
+      if (place[n]! >= 0 && clock > rest - 0.15) count++;
+
       // the ball of the other set: it rolls out of the tray behind the count, and later into the chute
       const other = QUESTIONS - set + n;
-      if (stop !== null && stop - away > -165) balls.at(other, stop - away, ROWS[0], Z);
-      else if (coming > n * PITCH) queue.put(balls, other, coming - n * PITCH);
-      else balls.at(other, 0, 0, -900);
+      const out = (QUESTIONS - 1 - place[n]!) * PITCH + speed * gather(clock - CLEAR - place[n]! * LAG, GO);
+      if (place[n]! >= 0 && out < leave.length) {
+        leave.put(balls, other, out);
+        old = true;
+      } else queue.put(balls, other, queue.length - n * PITCH - speed * gather(dropAt[QUESTIONS - 1]! + NEXT + n * LAG - clock, STOP));
     }
-    return clock < CLEAR ? RESULTS[0].solved : count;
+    return old ? RESULTS[0].solved : count;
   }
 
-  function draw(f: Frame, all: boolean): void {
-    counts.show(0, String(moveBalls())).step(f.dt, all);
+  function draw(f: Frame): void {
+    counts.show(0, String(moveBalls())).step(f.dt, f.calm);
 
-    // each question is paid for in the moment after it has dropped
-    const paid = clamp((clock - START - 0.2) / EVERY, 0, QUESTIONS);
-    const whole = Math.min(QUESTIONS - 1, Math.floor(paid));
-    const spent = mix(spentAt[whole]!, spentAt[whole + 1]!, clamp((paid - whole) * 1.6));
-    const high = Math.max(1 - spent / BUDGET, ramp(REFILL, END - 0.1, clock)) * BUDGET * perUnit;
+    // Each question is paid for in the moment after it has gone to its model. The flap turns when the
+    // last ball for one side has left it, and it is in place before the first for the other side comes.
+    let spent = 0;
+    let turn = lean(QUESTIONS - 1);
+    for (let n = 0; n < QUESTIONS; n++) {
+      const t = clock - dropAt[n]!;
+      spent += (side[n] ? dear : cheap) * ramp(0.35, 0.95, t);
+      turn += (lean(n) - lean((n || QUESTIONS) - 1)) * ramp(-0.12, 0.38, t);
+    }
+    const high = mix(clamp(1 - spent / BUDGET), 1, ramp(REFILL, END - 0.1, clock)) * BUDGET * perUnit;
     column.at(0, slotX, zero + high / 2 - 3, gauge.z - 4).stretch(0, 0, high);
-
-    // the flap turns when one ball has left it and the next is about to drop
-    const n = clamp(Math.floor((clock - START) / EVERY), 0, QUESTIONS - 1);
-    const turned = ramp(0.01, 0.15, clock - dropAt(n));
-    flap.rotation.z = mix(lean(n > 0 ? n - 1 : QUESTIONS - 1), lean(n), turned);
-    pull.position.x = axle[0] + TAIL * Math.sin(flap.rotation.z);
-    const near = f.pointer.over && Math.hypot(f.pointer.x - axle[0], f.pointer.y - axle[1]) < 34;
-    flap.position.z = PLATE + 2 + (lifted = ease(lifted, near ? 5 : 0, all ? 1e4 : 12, f.dt));
+    flap.rotation.z = turn;
+    pull.position.x = axle[0] + TAIL * Math.sin(turn);
+    lifted.to = f.pointer.over && Math.hypot(f.pointer.x - axle[0], f.pointer.y - axle[1]) < 34 ? 5 : 0;
+    flap.position.z = PLATE + 2 + (f.calm ? lifted.set(lifted.to).x : lifted.step(f.dt));
   }
 
   return {
@@ -315,25 +332,24 @@ function build(k: Kit): Rig {
         settled = true;
         // the result of a run, and the next 36 questions with a full budget
         clock = 0;
-        draw(f, true);
+        hurry = false;
+        draw(f);
         return false;
       }
       settled = false;
-      clock += f.dt * (hurry ? 3 : 1);
+      pace = ease(pace, hurry ? 1.5 : 1, 2.5, f.dt);
+      clock += f.dt * pace;
       if (clock >= END) {
         clock -= END;
         set = QUESTIONS - set;
         hurry = false;
       }
-      draw(f, first);
-      first = false;
+      draw(f);
       return true;
     },
     /** A click brings the end of the run, and then the next run, sooner. */
     press() {
-      settled = false;
-      hurry = clock > CLEAR;
-      clock = Math.max(clock, CLEAR);
+      hurry = true;
     },
   };
 }

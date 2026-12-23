@@ -5,8 +5,8 @@
  * drafted tokens into the nests of the press, one after the other. The larger model is the
  * transformer of the first screen (src/lm). It checks all four in one stroke: its own first
  * choices come down in the windows of the platen, each on top of the draft it is compared with.
- * Drafts that agree drop onto the tape. The first one that does not is tipped out with whatever
- * was drafted after it, and the larger model's own token, in red, falls into its place.
+ * Drafts that agree are let down onto the tape. The first one that does not is tipped back with
+ * whatever was drafted after it, and the larger model's own token, in red, takes its place.
  *
  * Both models are at work here. The pairs are counted in the browser from the definitions the
  * transformer was trained on, and the next step is worked out while the last one is played.
@@ -16,27 +16,56 @@ import { loadModel } from '../../lm/load';
 import type { SiteLm } from '../../lm/model';
 import { circle, rrect, slot, soften, type V2, type V3 } from '../build';
 import type { Print } from '../labels';
-import { clamp, ease, mix, ramp, SIZE, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { clamp, ease, mix, ramp, SIZE, Spring, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
 /** tokens drafted before each check */
 const DRAFTS = 4;
 
-/** Seconds. The carriage: to the first nest, from nest to nest, setting a tile down, and back. */
-const GO = 0.55;
-const NEXT = 0.44;
-const SET = 0.17;
-const BACK = 0.6;
+/** Seconds. The carriage: to the first nest, from nest to nest, and how long it stays at each. */
+const GO = 1.25;
+const BEAT = 0.8;
+const STAY = 0.2;
+/** a tile coming out of the hopper, and the same for pushing it into its nest */
+const SET = 0.5;
 /** the platen: down, resting on the tiles, up */
-const DOWN = 0.95;
-const HOLD = 0.95;
-const UP = 1.1;
-/** tiles tipping out, tiles falling, the extra token after four good drafts, and the pause */
-const TIP = 0.55;
-const FALL = 0.75;
-const EXTRA = 1.35;
-const REST = 2.6;
+const DOWN = 1.6;
+const HOLD = 0.8;
+const UP = 1.6;
+/** drafts tipping back, a trap door, a draft let down, and the larger model's token, which starts higher */
+const TIP = 0.9;
+const DOOR = 0.5;
+const SINK = 0.9;
+const LOWER = 1.3;
+/** the pause, and then what makes room for the next step */
+const REST = 2.2;
+const CLEAR = 0.8;
+/** when several tiles do the same, each sets off this much after the one before it */
+const WAVE = 0.09;
+/** the door under a tile is this far ahead of it */
+const AHEAD = 0.35;
+/**
+ * The long hauls, of the tape and of the carriage on its way back: places a second at the
+ * fastest, and the seconds until they are that fast.
+ */
+const HAUL = { speed: 2.8, soft: 0.7 };
+
+/** The seconds it takes to go this far. */
+const lasting = (way: number, { speed, soft }: typeof HAUL): number => (way > speed * soft ? way / speed + soft : 2 * Math.sqrt((way * soft) / speed));
+/**
+ * How much of the way is done after `t` of `time` seconds. Unlike with a ramp, which would be
+ * twice as fast halfway as on average, there is a stretch at an even speed between the slow
+ * start and the slow stop.
+ */
+function glide(t: number, time: number, soft: number): number {
+  const a = Math.min(soft, time / 2);
+  const k = clamp(t, 0, time);
+  // (stopping is starting backwards)
+  const s = Math.min(k, time - k);
+  const part = (s < a ? (s / a) ** 3 * (a - s / 2) : s - a / 2) / (time - a);
+  return k < time / 2 ? part : 1 - part;
+}
 
 // ---------------------------------------------------------------------------------------
 // The two models
@@ -170,7 +199,13 @@ async function build(k: Kit): Promise<Rig> {
   const lm = await loadModel();
   const { end, params } = lm.config;
   const pairs = new Pairs();
-  for (const c of concepts) pairs.read([...lm.encode(c.term), ...lm.encode(c.plain), end]);
+  /** the most tokens there are in a term */
+  let longest = 0;
+  for (const c of concepts) {
+    const term = lm.encode(c.term);
+    longest = Math.max(longest, term.length);
+    pairs.read([...term, ...lm.encode(c.plain), end]);
+  }
   const work = decode(lm, pairs);
 
   // ------------------------------------------------------------------ where things go
@@ -436,16 +471,38 @@ async function build(k: Kit): Promise<Rig> {
   // ------------------------------------------------------------------ the tape and the tiles
   const cleats = k.copies(Math.ceil((tapeR - tapeL) / pitch) + 4, (b) => void b.box(fit(2.6, 2), tile.h - 6, fit(10, 7), M.steel, { bevel: 0.6 }));
 
-  /** Tiles 0 to 3 are the drafts, 4 to 8 the larger model's tokens, and the rest are on the tape. */
-  const OWN = DRAFTS;
-  const TAPE = OWN + DRAFTS + 1;
-  const ROOM = 26;
-  const tiles = k.copies(TAPE + ROOM, (b) => void b.box(tile.w, tile.h, tile.t, M.white, { bevel: fit(1.8, 1.4) }));
-  const inks = [k.prints(tiles.max, 'dark'), k.prints(tiles.max, 'light')] as const;
-  const sheets = [tiles, ...inks];
-  const words: (Print | null)[] = Array.from({ length: tiles.max }, () => null);
-  const isLight = new Uint8Array(tiles.max);
-  const lifted = new Float32Array(tiles.max);
+  /** from the axis of a roller to the middle of a tile that goes round it */
+  const ring = mid - axisZ;
+  /** how far round the tiles go, in radians: a little less than half, so behind the belt they go on into the wall */
+  const WRAP = 2.7;
+  /** when the tape rests, the last tile that still lies flat is this far from the end */
+  const flat = (nestX(0) - tapeL) % pitch;
+  /** this far past the end of the tape they are inside the wall */
+  const gone = (WRAP + 1) * ring;
+  /** Where the tape carries something: `u` is its place on the straight run, or how far past its end. */
+  const spot = { x: 0, z: 0, turn: 0 };
+  function along(u: number, out: number): void {
+    const d = u > (tapeL + tapeR) / 2 ? 1 : -1;
+    const from = d > 0 ? tapeR : tapeL;
+    const past = d * (u - from);
+    // a tile is stiff and heavy: it gets into the turn slowly, from where the last one lies flat
+    const a = WRAP * glide(past + flat, fit(119, 73), fit(32, 23));
+    const ahead = past - a * ring;
+    spot.x = from + d * (out * Math.sin(a) + ahead * Math.cos(a));
+    spot.z = axisZ + out * Math.cos(a) - ahead * Math.sin(a);
+    spot.turn = d * a;
+  }
+
+  /**
+   * Every token has a tile of its own, from the moment it is drafted until it leaves the tape. The
+   * first four tiles are something else: the larger model's choices, in the windows of the platen.
+   * There are enough for the text on the left, two steps, and the term of the next text.
+   */
+  const tiles = k.copies(DRAFTS + Math.ceil((nestX(0) - tapeL + gone) / pitch) + 2 * (DRAFTS + 1) + longest, (b) => void b.box(tile.w, tile.h, tile.t, M.white, { bevel: fit(1.8, 1.4) }));
+  const letters = k.prints(tiles.max);
+  const words: Print[] = [];
+  /** a tile on the tape comes forward under the pointer */
+  const lifted = Array.from({ length: tiles.max }, () => new Spring(0, 0, 120));
   const pieces = lm.pieces.map((p) => p.trim() || p);
 
   /** The token that ends a text is gray, the others are white unless they are given a color. */
@@ -455,108 +512,151 @@ async function build(k: Kit): Promise<Rig> {
   }
   function tint(i: number, hue: number, paint = 1): void {
     tiles.tint(i, hue, paint);
-    isLight[i] = paint > 0.5 && hue !== HUE.gray ? 1 : 0;
+    letters.tint(i, M.inks.light, hue === HUE.gray ? 0 : paint);
   }
-  const hide = (i: number): void => {
-    for (const c of sheets) c.at(i, 0, 0, -900, 0);
-  };
   /** Stand a tile somewhere (its middle), turned about x or about y, with its print on its face. */
-  function put(i: number, x: number, y: number, z: number, rx = 0, ry = 0): void {
-    const word = words[i];
-    if (!word) return hide(i);
-    tiles.pose(i, x, y, z, rx, ry, 0);
-    const ink = inks[isLight[i] ? 1 : 0]!;
-    inks[isLight[i] ? 0 : 1]!.at(i, 0, 0, -900, 0);
-    ink.print(i, word, Math.min(tile.px, (tile.w - fit(9, 6)) / word.w), 0, 0, 0);
-    const up = ink.y[i * 4 + 3]!;
+  function put(i: number, x: number, y: number, z: number, rx = 0, ry = 0, s = 1): void {
+    const word = words[i]!;
+    tiles.pose(i, x, y, z, rx, ry, 0, s);
+    letters.print(i, word, Math.min(tile.px, (tile.w - fit(9, 6)) / word.w), 0, 0, 0);
+    const up = letters.y[i * 4 + 3]!;
     const out = tile.t / 2 + 0.3;
     const c = Math.cos(rx);
     const d = Math.sin(rx);
-    ink.pose(i, x + Math.sin(ry) * out, y + up * c - d * out, z + up * d + Math.cos(ry) * c * out, rx, ry, 0);
+    letters.pose(i, x + Math.sin(ry) * out, y + up * c - d * out, z + up * d + Math.cos(ry) * c * out, rx, ry, 0);
+  }
+  function hide(i: number): void {
+    tiles.at(i, 0, 0, -900, 0);
+    letters.at(i, 0, 0, -900, 0);
+  }
+  function carry(i: number, u: number, lift = 0): void {
+    if (u < tapeL - gone || u > tapeR + gone) return hide(i);
+    along(u, ring + lift);
+    put(i, spot.x, tapeY, spot.z, 0, spot.turn);
   }
 
-  /** Where the tape carries something: `u` is its place on the straight run, or how far past its end. */
-  const spot = { x: 0, z: 0, turn: 0 };
-  function along(u: number, out: number): void {
-    const over = u < tapeL ? u - tapeL : u > tapeR ? u - tapeR : 0;
-    const a = clamp(over / out, -Math.PI, Math.PI);
-    const past = over - a * out;
-    spot.x = (over < 0 ? tapeL : over > 0 ? tapeR : u) + out * Math.sin(a) - past;
-    spot.z = axisZ + out * Math.cos(a);
-    spot.turn = a;
+  // (until they are needed they stand in the beam of the platen, where nobody sees them)
+  for (let i = 0; i < DRAFTS; i++) dress(i, end, HUE.ink);
+  /** the tiles that are not in use, the one that has been out of sight the longest first */
+  const spare: number[] = [];
+  function drop(i: number): void {
+    hide(i);
+    lifted[i]!.set(0);
+    spare.push(i);
   }
-  /** Tiles that have gone round an end are out of sight behind the belt. */
-  const behind = Math.PI * (mid - axisZ) + tile.w * 0.6;
-  function carry(i: number, u: number, lift = 0): void {
-    if (u < tapeL - behind || u > tapeR + behind) return hide(i);
-    along(u, mid - axisZ + lift);
-    put(i, spot.x, tapeY, spot.z, 0, spot.turn);
+  for (let i = DRAFTS; i < tiles.max; i++) drop(i);
+  function make(id: number, hue?: number): number {
+    const i = spare.shift()!;
+    dress(i, id, hue);
+    return i;
   }
 
   // ------------------------------------------------------------------ what is being played
   let step: Step;
   let ahead: Step | null = null;
   let clock = 0;
+  let pace = 1;
   let hurry = false;
-  /** the tape: the first and the last token on it, and the one that comes to stand under nest 0 */
+  /** the tiles of this step: its drafts, and the larger model's own token (or -1) */
+  const drafts: number[] = [];
+  let own = -1;
+  /** the text on the tape: the tile of each token, or -1 for an empty place between two texts, and the number of the first */
+  const text: number[] = [];
   let first = 0;
-  let last = 0;
+  /** the number of the first token that this step adds */
   let base = 0;
+  /** the runs of the tape: from when on, for how many seconds, and which token is under nest 0 before and after */
+  const runs = [{ at: 0, time: 1, from: 0, to: 0 }];
   /** what the bars say: tokens written and strokes made before this step */
   let written = 0;
   let strokes = 0;
+  /** the strokes since the page was opened, so that the wheels go on from where they stand */
+  let turns = 0;
   /** the seats that went down with a draft when the last step ended, and come back up in this one */
   const sank = new Uint8Array(DRAFTS);
   /** when each part of this step begins, in seconds */
-  const at = { press: 0, land: 0, lift: 0, tip: 0, drop: 0, extra: 0, rest: 0, clear: 0, end: 0 };
+  const at = { press: 0, land: 0, lift: 0, tip: 0, drop: 0, extra: 0, own: 0, rest: 0, clear: 0, end: 0 };
+  let cleared = false;
 
-  const slotOf = (n: number) => TAPE + (n % ROOM);
-  /** Put a token at the end of the tape, or leave a place empty. */
-  function lay(id: number | null, hue?: number): void {
-    const i = slotOf(last++);
-    if (id === null) words[i] = null;
-    else dress(i, id, hue);
-    first = Math.max(first, last - ROOM);
-  }
   /** tokens that this step adds to the tape */
   const added = () => step.accepted + (step.own === null ? 0 : 1);
   const bonus = () => step.own !== null && step.accepted === DRAFTS;
+  /** when the carriage is at a nest */
+  const arrives = (i: number) => GO + i * BEAT;
+  /** when the door under a nest begins to open */
+  const opens = (i: number) => at.drop + i * WAVE;
+
+  function roll(from: number, places: number): void {
+    const { to } = runs[runs.length - 1]!;
+    runs.push({ at: from, time: lasting(places, HAUL), from: to, to: to + places });
+  }
+  /** which token is under nest 0 */
+  let now = 0;
+  function run(t: number): void {
+    now = runs[0]!.from;
+    for (const r of runs) if (t >= r.at) now = mix(r.from, r.to, glide(t - r.at, r.time, HAUL.soft));
+  }
+  /** where the tape has a token */
+  const on = (n: number): number => nestX(0) + (n - now) * pitch;
 
   /** Begin a step: everything it will show is known already. */
   function begin(next: Step): void {
     step = next;
-    clock = 0;
-    hurry = false;
+    hurry = cleared = false;
     if (step.term) written = strokes = 0;
+    base = first + text.length;
+    drafts.length = 0;
     step.drafted.forEach((id, i) => {
-      dress(i, id);
-      if (i < step.accepted) dress(OWN + i, id, HUE.ink);
+      drafts.push(make(id));
+      if (i < step.accepted) dress(i, id, HUE.ink);
     });
-    if (step.own !== null) dress(OWN + step.accepted, step.own, HUE.red);
-    at.press = GO + step.drafted.length * NEXT + 0.3;
+    own = step.own === null ? -1 : make(step.own, HUE.red);
+    // the carriage has left, and the platen comes down behind it
+    at.press = arrives(step.drafted.length - 1) + STAY + 0.55;
     at.land = at.press + DOWN;
     at.lift = at.land + HOLD;
-    at.tip = at.lift + UP * 0.8;
-    at.drop = at.tip + (step.accepted < step.drafted.length ? TIP : 0.1);
-    at.extra = at.drop + FALL;
-    at.rest = at.extra + (bonus() ? EXTRA : 0);
+    at.tip = at.lift + 0.5;
+    at.drop = at.lift + (step.accepted < step.drafted.length ? 0.95 : 0.7);
+    // when the accepted drafts are on the tape. After four of them it makes room for one more
+    at.extra = opens(step.accepted - 1) + AHEAD + SINK;
+    if (bonus()) roll(at.extra, 1);
+    at.own = bonus() ? at.extra + 0.3 : opens(step.accepted) + AHEAD;
+    at.rest = (own < 0 ? at.extra : at.own + LOWER) + 0.35;
     at.clear = at.rest + REST;
-    at.end = 1e9;
+    at.end = at.clear + CLEAR;
   }
-  /** Hand the new tokens to the tape and start on the next step. */
+  /** The tokens of this step belong to the text now. The tape takes them on, and then the term of a new text if this one is over. */
+  function clear(next: Step): void {
+    cleared = true;
+    run(at.clear);
+    while (on(first) < tapeL - gone) {
+      const i = text.shift()!;
+      if (i >= 0) drop(i);
+      first++;
+    }
+    for (let i = 0; i < step.accepted; i++) text.push(drafts[i]!);
+    if (own >= 0) text.push(own);
+    if (next.term) {
+      // it comes from behind the right end, so the tape stays empty up to there
+      while (on(first + text.length) < tapeR + pitch) text.push(-1);
+      for (const id of next.term) text.push(make(id, HUE.graphite));
+    }
+    roll(at.clear, first + text.length - runs[runs.length - 1]!.to);
+  }
+  /** On to the next step. What was tipped back is in the wall by now. */
   function finish(next: Step): void {
     for (let i = 0; i < DRAFTS; i++) {
       sank[i] = i >= step.accepted && i < step.drafted.length ? 1 : 0;
-      if (i < step.accepted) lay(step.drafted[i]!);
+      if (sank[i]) drop(drafts[i]!);
     }
-    if (step.own !== null) lay(step.own);
+    if (own >= 0) dress(own, step.own!);
     written += added();
     strokes++;
-    if (next.term) {
-      lay(null);
-      for (const id of next.term) lay(id, HUE.graphite);
-    }
-    base = last;
+    turns++;
+    // the tape may still be running
+    runs.splice(0, runs.length - 1);
+    runs[0]!.at -= at.end;
+    clock -= at.end;
     begin(next);
   }
   /** One small piece of the next step's work. */
@@ -569,24 +669,16 @@ async function build(k: Kit): Promise<Rig> {
     ahead = null;
     return next;
   };
-  /** how many places the tape has to move before the next step */
-  const room = (): number => added() + (ahead?.term ? ahead.term.length + 1 : 0);
 
   // ------------------------------------------------------------------ drawing it
-  /** the crank, in radians from its highest point: slow to start, then down hard */
-  function crank(t: number): number {
-    if (t <= at.press) return 0;
-    if (t < at.land) return Math.PI * ((t - at.press) / DOWN) ** 2.3;
-    // it rocks a little against the brake, which moves the platen by nothing
-    if (t < at.lift) return Math.PI + 0.06 * Math.exp(-8 * (t - at.land)) * Math.sin(26 * (t - at.land));
-    return Math.PI * (1 + ramp(at.lift, at.lift + UP, t));
-  }
+  /** the crank, in radians from its highest point: half a turn down, and the other half back up */
+  const crank = (t: number): number => Math.PI * (ramp(at.press, at.land, t) + ramp(at.lift, at.lift + UP, t));
   const wrist = (a: number): number => gear.y + crankR * Math.cos(a) - Math.sqrt(reach * reach - (crankR * Math.sin(a)) ** 2);
 
   function showPress(t: number): number {
     const a = crank(t);
     wheel.rotation.z = -a;
-    drive.rotation.z = (a * gear.teeth) / pinion + Math.PI / pinion + lean * (1 + gear.teeth / pinion);
+    drive.rotation.z = ((a + turns * Math.PI * 2) * gear.teeth) / pinion + Math.PI / pinion + lean * (1 + gear.teeth / pinion);
     rod.position.set(pressX + crankR * Math.sin(a), gear.y + crankR * Math.cos(a), rodZ);
     rod.rotation.z = Math.asin((-crankR * Math.sin(a)) / reach);
     const y = wrist(a) - wristAt;
@@ -595,23 +687,17 @@ async function build(k: Kit): Promise<Rig> {
     return y;
   }
 
+  /** how far the larger model's token for a nest has come out of the beam into its window */
+  const shown = (i: number, t: number): number => ramp(at.press + 0.35 + i * WAVE, at.press + 1.25 + i * WAVE, t);
+
   /** where the carriage is */
   function carriageX(t: number): number {
-    const n = step.drafted.length;
     if (t <= GO) return mix(parkX, nestX(0), ramp(0, GO, t));
-    const i = Math.min(n - 1, Math.floor((t - GO) / NEXT));
-    const since = t - GO - i * NEXT;
-    return i < n - 1 ? mix(nestX(i), nestX(i + 1), ramp(SET, NEXT, since)) : mix(nestX(i), parkX, ramp(SET, SET + BACK, since));
-  }
-
-  /** what is left of a fall from this height after this many seconds, with one small bounce */
-  const gravity = fit(1700, 1300);
-  function fall(height: number, since: number): number {
-    if (since <= 0) return height;
-    const lands = Math.sqrt((2 * height) / gravity);
-    if (since < lands) return height - (gravity * since * since) / 2;
-    const b = since - lands;
-    return Math.max(0, gravity * b * (lands * 0.12 - b / 2));
+    const i = Math.min(step.drafted.length - 1, Math.floor((t - GO) / BEAT));
+    const since = t - arrives(i) - STAY;
+    if (i < step.drafted.length - 1) return nestX(i) + pitch * ramp(0, BEAT - STAY, since);
+    const way = nestX(i) - parkX;
+    return nestX(i) - way * glide(since, lasting(way / pitch, HAUL), HAUL.soft);
   }
 
   function draw(f: Frame, all: boolean): void {
@@ -624,82 +710,78 @@ async function build(k: Kit): Promise<Rig> {
       cogs.pose(i, dx, cogY - table, front + 0.5, 0, 0, (cx + dx) / cog.r);
     }
 
-    // the tape makes room for the extra token of a full step, and at the end for the next step
-    const early = bonus() ? 1 : 0;
-    const total = room();
-    const moved = early * ramp(at.extra, at.extra + 0.45, t) + (total - early) * ramp(at.clear, at.end, t);
-    const leaving = ramp(at.clear, at.clear + 0.4, t);
+    run(t);
+    const leaving = ramp(at.clear, at.end, t);
+    // new tiles grow where nobody sees it, in the hopper and in the beam of the platen
+    const made = mix(0.2, 1, ramp(0, 0.7, t));
 
     // the drafts: out of the hopper, into the nest, and then onto the tape or out of line
-    const tip = ramp(at.tip, at.tip + TIP * 0.85, t);
     for (let i = 0; i < DRAFTS; i++) {
-      const open = i < Math.min(added(), DRAFTS) ? ramp(at.drop - 0.14, at.drop, t) - ramp(at.drop + 0.5, at.drop + 0.75, t) : 0;
+      // the larger model's token comes through the last door that is open
+      const last = own >= 0 && i === Math.min(step.accepted, DRAFTS - 1);
+      const shuts = last ? at.own + 0.85 : opens(i) + AHEAD + 0.5;
+      const open = last || i < step.accepted ? ramp(opens(i), opens(i) + DOOR, t) - ramp(shuts, shuts + DOOR, t) : 0;
       doors.pose(i, nestX(i), table - 0.5, lane, (open * Math.PI) / 2, 0, 0);
-      // a draft that is tipped out goes down into the bin at the end, and its seat comes back empty
+      // a draft that is tipped back goes down and into the wall at the end, and its seat comes back empty
       const out = i >= step.accepted && i < step.drafted.length;
-      const back = sank[i] ? 1 - ramp(0, GO, t) : 0;
-      const tilt = back * 0.86 + (out ? tip * (0.66 + 0.2 * leaving) : 0);
-      const sunk = (back + (out ? leaving * leaving : 0)) * fit(86, 65);
+      const wait = at.tip + (i - step.accepted) * WAVE;
+      const tip = out ? ramp(wait, wait + TIP, t) : 0;
+      const empty = sank[i] ? 1 - ramp(0, GO, t) : 0;
+      const full = out ? leaving : 0;
+      const tilt = tip * 0.66 + full * 1.24 + empty * 1.9;
+      const sunk = (full + empty) * fit(86, 65);
       seats.pose(i, nestX(i), armY - sunk, armZ, -tilt, 0, 0);
-      if (i >= step.drafted.length) {
-        hide(i);
-        continue;
-      }
-      const set = GO + i * NEXT;
-      if (t < set) {
-        put(i, cx, nestY + (1 - ramp(set - 0.26, set - 0.03, t)) * (tile.h + 6), carryZ);
-      } else if (i < step.accepted) {
-        if (t < at.drop) put(i, nestX(i), nestY, mix(carryZ, mid, ramp(set, set + SET, t)));
-        else if (t < at.extra) put(i, nestX(i), tapeY + fall(nestY - tapeY, t - at.drop), mid);
-        else carry(i, nestX(i) - moved * pitch);
+      if (i >= step.drafted.length || (cleared && !out)) continue;
+      const tileAt = drafts[i]!;
+      const set = arrives(i) - 0.05;
+      const x = t < arrives(i) ? cx : nestX(i);
+      const near = (carryZ - mid) * (1 - ramp(set, set + SET, t));
+      if (!out && t >= opens(i) + AHEAD + SINK) carry(tileAt, on(base + i));
+      else if (!out || t < at.tip) {
+        const down = out ? 0 : ramp(opens(i) + AHEAD, opens(i) + AHEAD + SINK, t);
+        put(tileAt, x, mix(nestY, tapeY, down) + (1 - ramp(set - SET, set, t)) * (tile.h + 6), mid + near, 0, 0, made);
       } else {
         const y = nestY - armY;
         const z = mid - armZ;
         const c = Math.cos(tilt);
         const d = Math.sin(tilt);
-        const near = (carryZ - mid) * (1 - ramp(set, set + SET, t));
-        put(i, nestX(i), armY - sunk + y * c + z * d, armZ + z * c - y * d + near, -tilt);
-        tint(i, HUE.gray, Math.max(tip * 0.45, step.drafted[i] === end ? 0.5 : 0));
+        put(tileAt, x, armY - sunk + y * c + z * d, armZ + z * c - y * d, -tilt);
+        tint(tileAt, HUE.gray, Math.max(tip * 0.45, step.drafted[i] === end ? 0.5 : 0));
       }
     }
 
     // the larger model's tokens come down in the windows with the platen, and go up again
-    const shown = ramp(at.press + DOWN * 0.3, at.press + DOWN * 0.92, t);
-    for (let i = 0; i <= DRAFTS; i++) {
-      const own = step.own !== null && i === step.accepted;
-      if (!own && i >= step.accepted) {
-        hide(OWN + i);
-        continue;
-      }
-      const w = Math.min(i, DRAFTS - 1);
-      // how far it is drawn up into the platen, out of sight
-      const up = own ? 1 - (i === DRAFTS ? ramp(at.extra + 0.4, at.extra + 0.7, t) : shown) : 1 - shown + (early ? ramp(at.extra, at.extra + 0.35, t) : leaving);
-      const leaves = i === DRAFTS ? at.extra + 0.72 : at.drop;
-      if (up >= 1) hide(OWN + i);
-      else if (!own || t < leaves) put(OWN + i, nestX(w), die + pane / 2 + up * (tile.h + 6), mid);
-      else if (t < at.rest) put(OWN + i, nestX(w), tapeY + fall(raised + pane / 2 - tapeY, t - leaves), mid);
+    const away = bonus() ? ramp(at.extra - 0.4, at.extra + 0.3, t) : leaving;
+    for (let i = 0; i < DRAFTS; i++) put(i, nestX(i), die + pane / 2 + (i < step.accepted ? 1 - shown(i, t) + away : 1) * (tile.h + 6), mid);
+    if (own >= 0 && !cleared) {
+      if (t >= at.own + LOWER) carry(own, on(base + step.accepted));
       else {
-        carry(OWN + i, nestX(0) + (i - moved) * pitch);
-        tint(OWN + i, HUE.red, 1 - ramp(at.clear, at.clear + 0.18, t));
+        const window = die + pane / 2 + (bonus() ? 1 : 1 - shown(step.accepted, t)) * (tile.h + 6);
+        put(own, nestX(Math.min(step.accepted, DRAFTS - 1)), mix(window, tapeY, ramp(at.own, at.own + LOWER, t)), mid, 0, 0, made);
       }
     }
-    if (early) {
-      const open = ramp(at.extra + 0.55, at.extra + 0.7, t) - ramp(at.extra + 1.1, at.extra + 1.3, t);
-      if (open > 0) doors.pose(DRAFTS - 1, nestX(DRAFTS - 1), table - 0.5, lane, (open * Math.PI) / 2, 0, 0);
-    }
+    // in the text it is a token like any other
+    if (own >= 0 && cleared) tint(own, leaving < 0.5 ? HUE.red : HUE.gray, leaving < 0.5 ? 1 - leaving * 2 : step.own === end ? leaving - 0.5 : 0);
 
     // the text so far
-    for (let n = first; n < last; n++) {
-      const u = nestX(0) + (n - base - moved) * pitch;
-      const i = slotOf(n);
-      const over = f.pointer.over && Math.abs(f.pointer.x - u) < pitch / 2 && Math.abs(f.pointer.y - tapeY) < tile.h / 2;
-      lifted[i] = ease(lifted[i]!, over ? 7 : 0, 14, f.dt);
-      carry(i, u, lifted[i]);
+    for (let n = 0; n < text.length; n++) {
+      const i = text[n]!;
+      if (i < 0) continue;
+      const u = on(first + n);
+      const lift = lifted[i]!;
+      lift.to = f.pointer.over && Math.abs(f.pointer.x - u) < pitch / 2 && Math.abs(f.pointer.y - tapeY) < tile.h / 2 ? 7 : 0;
+      carry(i, u, all ? lift.set(lift.to).x : lift.step(f.dt));
     }
-    const phase = moved - Math.floor(moved);
+    const lap = cleats.max * pitch;
     for (let i = 0; i < cleats.max; i++) {
-      along(nestX(0) + (i - 0.5 - phase) * pitch - Math.ceil((nestX(0) - tapeL) / pitch + 1) * pitch, lane + fit(4.5, 3) - axisZ);
-      cleats.pose(i, spot.x, tapeY, spot.z, 0, spot.turn, 0);
+      // one that leaves the tape on the left comes back on the right
+      const u = on(i - 0.5) - tapeL + gone;
+      const x = u - Math.floor(u / lap) * lap + tapeL - gone;
+      if (x > tapeR + gone) cleats.at(i, 0, 0, -900, 0);
+      else {
+        along(x, lane + fit(4.5, 3) - axisZ);
+        cleats.pose(i, spot.x, tapeY, spot.z, 0, spot.turn, 0);
+      }
     }
 
     bars.step(f.dt, all);
@@ -709,7 +791,8 @@ async function build(k: Kit): Promise<Rig> {
   const told = [-1, -1, -1];
   function report(t: number): void {
     const verdict = t >= at.lift + 0.3 ? step.accepted : t > GO ? -1 : told[0]!;
-    const total = written + (t >= at.drop + 0.3 ? step.accepted : 0) + (step.own !== null && t >= at.rest - 0.3 ? 1 : 0);
+    // (a bar has turned when the tiles it counts have come to rest)
+    const total = written + (t >= (bonus() ? at.extra - 0.25 : at.rest - 0.6) ? step.accepted : 0) + (own >= 0 && t >= at.rest - 0.6 ? 1 : 0);
     const passes = strokes + (t >= at.land ? 1 : 0);
     if (verdict !== told[0]) bars.show(0, verdict < 0 ? '' : `${verdict} of ${step.drafted.length}`);
     if (total !== told[1]) bars.show(1, String(total));
@@ -721,16 +804,17 @@ async function build(k: Kit): Promise<Rig> {
 
   function advance(dt: number): void {
     think();
-    clock += dt * (hurry ? 3 : 1);
+    // (after a click it runs at up to twice the speed)
+    pace = ease(pace, hurry ? 2 : 1, 2.5, dt);
+    clock += dt * pace;
     if (clock < at.clear) return;
     // it waits here if the next step is not worked out yet
     if (!ahead) {
       clock = at.clear;
       return;
     }
-    if (at.end > 1e8) at.end = at.clear + 0.5 + Math.min(1.5, 0.09 * room());
-    if (clock < at.end) return;
-    finish(thought());
+    if (!cleared) clear(ahead);
+    if (clock >= at.end) finish(thought());
   }
 
   // the first step has been taken when the page opens, so the tape is not empty
@@ -739,9 +823,8 @@ async function build(k: Kit): Promise<Rig> {
     think();
   }
   const opening = thought();
-  last = base = 0;
-  for (const id of opening.term ?? []) lay(id, HUE.graphite);
-  base = last;
+  for (const id of opening.term ?? []) text.push(make(id, HUE.graphite));
+  runs[0]!.from = runs[0]!.to = text.length;
   begin(opening);
   clock = at.clear - 0.7;
   report(clock);
@@ -754,7 +837,11 @@ async function build(k: Kit): Promise<Rig> {
         // the first step with a rejected draft, at rest
         if (settled) return false;
         settled = true;
-        while (step.accepted === step.drafted.length) finish(thought());
+        while (cleared || step.accepted === step.drafted.length) {
+          const next = thought();
+          if (!cleared) clear(next);
+          finish(next);
+        }
         clock = at.rest;
         report(clock);
         draw(f, true);
@@ -767,8 +854,9 @@ async function build(k: Kit): Promise<Rig> {
       return true;
     },
     press() {
-      hurry = true;
+      // at rest there is nothing to wait for
       if (clock >= at.rest && clock < at.clear) clock = at.clear;
+      else hurry = true;
     },
   };
 }

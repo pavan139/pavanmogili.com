@@ -446,9 +446,9 @@ function build(k: Kit): Rig {
     }
   }
   function step(dt: number): void {
-    // (a click takes it to the next rest at up to twice the speed)
+    // (a click takes it to the next rest at up to one and a half times the speed)
     if (clock >= done) hurry = false;
-    pace = ease(pace, hurry ? 2 : 1, 2.5, dt);
+    pace = ease(pace, hurry ? 1.5 : 1, 2.5, dt);
     clock += dt * pace;
     if (clock >= over) next();
     play(clock);

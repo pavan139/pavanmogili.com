@@ -36,10 +36,14 @@ const COOLDOWN = 2;
 
 /** How far the mean of the data has moved at each look. */
 const DRIFT = [0, 23, 48, 67, 80, 54, 25, 2];
-/** Seconds of a look: the pistons move, then the slide, then the result is known. */
-const LOOK = 1.2;
-const MOVED = 0.45;
-const READ = 0.85;
+/**
+ * Seconds of a look: the new batch passes through the pistons as a wave, from each to the next one,
+ * the slide sets off after it, and once it has arrived the result is known.
+ */
+const LOOK = 1.6;
+const EACH = 0.025;
+const FOLLOW = 0.35;
+const READ = 1.25;
 /** how much longer the look lasts that opens the alert */
 const STAY = 3;
 
@@ -47,7 +51,10 @@ const pistonX = (i: number): number => FIRST + i * PITCH;
 const bell = (x: number): number => PEAK * Math.exp(-((x - MIDDLE) ** 2) / (2 * SPREAD ** 2));
 
 interface Batch {
-  /** height of every piston, and the mean of the readings in px from the middle of the reference */
+  /**
+   * height of every piston (one that has nothing to show stands just clear of the console), and the
+   * mean of the readings in px from the middle of the reference
+   */
   heights: Float32Array;
   mean: number;
 }
@@ -65,7 +72,7 @@ function batchOf(seed: number, drift: number): Batch {
     const i = Math.round((MIDDLE + reading - FIRST) / PITCH);
     if (i >= 0 && i < COLUMNS) heights[i]! += each;
   }
-  return { heights, mean: sum / BATCH };
+  return { heights: heights.map((h) => Math.max(2, h)), mean: sum / BATCH };
 }
 
 function build(k: Kit): Rig {
@@ -155,8 +162,10 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the monitor
   let look = 0;
-  let clock = MOVED;
+  let clock = READ;
   let batch = batchOf(100, DRIFT[0]!);
+  /** the wave runs the way the data moved */
+  let rightward = true;
   let streak = 0;
   let open = false;
   let cooling = 0;
@@ -165,10 +174,11 @@ function build(k: Kit): Rig {
   let pushedTo = 0;
   let settled = false;
   let first = true;
-  const high = new Float32Array(COLUMNS);
-  let slideX = batch.mean;
-  let lifted = 0;
-  const signal = new Spring(0, 0, 70, 0.6);
+  const high = Array.from(batch.heights, (h) => new Spring(h, h, 70));
+  const mean = new Spring(batch.mean);
+  const lifted = new Spring(0);
+  const lit = new Float32Array(IN_A_ROW);
+  const signal = new Spring(0, 0, 40);
 
   /** The mean is known: count the look, and open or close the alert. */
   function judge(): void {
@@ -188,7 +198,9 @@ function build(k: Kit): Rig {
   function next(): void {
     look++;
     if (pushed > 0) pushed--;
+    const was = batch.mean;
     batch = batchOf(100 + look, pushed > 0 ? pushedTo : DRIFT[look % DRIFT.length]!);
+    rightward = batch.mean > was;
   }
   /** The monitor moves on by dt seconds. */
   function run(dt: number): void {
@@ -203,18 +215,21 @@ function build(k: Kit): Rig {
   }
 
   function draw(f: Frame, all: boolean): void {
-    const rate = all ? 1e4 : 11;
     for (let i = 0; i < COLUMNS; i++) {
-      const h = (high[i] = ease(high[i]!, batch.heights[i]!, rate, f.dt));
-      // a piston that has nothing to show stands just clear of the console
-      const tall = 14 + Math.max(2, h);
+      const h = high[i]!;
+      if (all || clock > (rightward ? i : COLUMNS - 1 - i) * EACH) h.to = batch.heights[i]!;
+      const tall = 14 + (all ? h.set(h.to).x : h.step(f.dt));
       pistons.at(i, pistonX(i), GROUND - 14 + tall / 2, pistonZ);
       pistons.stretch(i, 0, tall - 20.2);
     }
-    if (clock > MOVED * 0.7 || all) slideX = ease(slideX, batch.mean, all ? 1e4 : 12, f.dt);
-    const over = f.pointer.over && Math.abs(f.pointer.x - MIDDLE - slideX) < 18 && Math.abs(f.pointer.y - rails[0]) < 12;
-    slide.position.set(MIDDLE + slideX, 0, (lifted = ease(lifted, over ? 5 : 0, all ? 1e4 : 12, f.dt)));
-    for (let i = 0; i < IN_A_ROW; i++) looks.glow(i, streak > i ? 1 : 0);
+    if (all || clock > FOLLOW) mean.to = batch.mean;
+    const slideX = MIDDLE + (all ? mean.set(mean.to).x : mean.step(f.dt));
+    lifted.to = f.pointer.over && Math.abs(f.pointer.x - slideX) < 18 && Math.abs(f.pointer.y - rails[0]) < 12 ? 5 : 0;
+    slide.position.set(slideX, 0, all ? lifted.set(lifted.to).x : lifted.step(f.dt));
+    for (let i = 0; i < IN_A_ROW; i++) {
+      const to = streak > i ? 1 : 0;
+      looks.glow(i, (lit[i] = all ? to : ease(lit[i]!, to, 7, f.dt)));
+    }
 
     signal.to = open ? 1 : 0;
     const up = all || signal.still ? signal.set(signal.to).x : signal.step(f.dt);

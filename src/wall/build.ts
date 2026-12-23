@@ -6,11 +6,17 @@
  * shades as a round and costs two triangles.
  *
  * Units are pixels at the rig's design size. x is right, y is up, z comes out of the page.
+ *
+ * Edges are cut bright, whatever the faces are made of. So that the shader knows an edge from a
+ * face, every face has a mark that is the same at all its corners (the texture coordinates of a
+ * solid are free for that): 0, 0 or 1, 0 or 0, 1. A strip between two faces runs from one mark to
+ * another.
  */
-import { BufferAttribute, Euler, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three';
+import earcut from 'earcut';
 import { area, layout, letter, type V2 } from './glyph';
-import { M, type Surf } from './surf';
 import type { Labels, Print } from './labels';
+import { Attribute, compose, Geometry, matrix, multiply, Store, Vec } from './solid';
+import { M, type Surf } from './surf';
 
 export type { V2 };
 export type V3 = [number, number, number];
@@ -22,16 +28,15 @@ export interface Place {
   scale?: number;
 }
 
-const _m = new Matrix4();
-const _q = new Quaternion();
-const _e = new Euler();
-const _p = new Vector3();
-const _s = new Vector3();
-export const placed = (o: Place | undefined, out = new Matrix4()): Matrix4 => {
-  const a = o?.at;
-  const r = o?.rot;
-  const s = o?.scale ?? 1;
-  return out.compose(_p.set(a?.[0] ?? 0, a?.[1] ?? 0, a?.[2] ?? 0), _q.setFromEuler(_e.set(r?.[0] ?? 0, r?.[1] ?? 0, r?.[2] ?? 0)), _s.set(s, s, s));
+const _at = new Vec();
+const _turn = new Vec();
+const _size = new Vec();
+const _own = matrix();
+/** `o` as it stands in the frame `f`. */
+const placed = (f: readonly number[], o: Place | undefined, out: number[]): void => {
+  const [at, rot] = [o?.at, o?.rot];
+  compose(_own, _at.set(at?.[0] ?? 0, at?.[1] ?? 0, at?.[2] ?? 0), _turn.set(rot?.[0] ?? 0, rot?.[1] ?? 0, rot?.[2] ?? 0), _size.setScalar(o?.scale ?? 1));
+  multiply(out, f as number[], _own);
 };
 
 // ---------------------------------------------------------------------------------------
@@ -192,7 +197,11 @@ export interface PrismOpts extends Place {
 export interface SlabOpts extends PrismOpts {
   /** corner radius */
   r?: number;
+  /** how far the face sinks in toward its middle, as that of a key cap does */
+  dish?: number;
 }
+/** Blocks and plates are rounder than they were drawn, as far as there is room for it. */
+const SOFT = 1.5;
 export interface LatheOpts extends Place {
   segs?: number;
   bevel?: number;
@@ -239,11 +248,9 @@ export class Builder {
   private idx = new Uint32Array(grow * 3);
   private nv = 0;
   private ni = 0;
-  private frame = new Matrix4();
-  private readonly stack: Matrix4[] = [];
+  private frame = matrix();
   /** the transform of the solid being added */
-  private readonly mat = new Matrix4();
-  private readonly e = this.mat.elements;
+  private readonly e = matrix();
   private inv = 1;
   private cr = 0;
   private cg = 0;
@@ -264,17 +271,16 @@ export class Builder {
 
   /** Runs `fn` in a local frame. */
   in(o: Place, fn: (b: this) => void): this {
-    this.stack.push(this.frame.clone());
-    this.frame.multiply(placed(o, _m));
+    const was = this.frame;
+    placed(was, o, (this.frame = matrix()));
     fn(this);
-    this.frame = this.stack.pop()!;
+    this.frame = was;
     return this;
   }
 
   private begin(s: Surf, o?: Place): void {
-    this.mat.copy(this.frame);
-    if (o && (o.at || o.rot || o.scale)) this.mat.multiply(placed(o, _m));
-    const e = this.e;
+    const { e } = this;
+    placed(this.frame, o, e);
     this.inv = 1 / Math.hypot(e[0]!, e[1]!, e[2]!);
     this.dress(s);
   }
@@ -356,7 +362,9 @@ export class Builder {
     const rounds = bevel > 0 ? (o.round ?? (bevel > 3 ? 3 : 1)) : 0;
     const crease = Math.cos(((o.crease ?? 32) * Math.PI) / 180);
     const loops = [ccw(outline), ...(o.holes ?? []).map(cw)];
-    const caps: Vector2[][] = [];
+    /** the outline of the face, and of each hole in it, one after the other */
+    const caps: number[] = [];
+    const holes: number[] = [];
     const capIds: number[][] = [];
     const backIds: number[][] = [];
     for (const L of loops) {
@@ -376,7 +384,6 @@ export class Builder {
       // for each corner: the normal seen from the edge before it and from the edge after it
       const before: number[][] = [];
       const after: number[][] = [];
-      const cap: Vector2[] = [];
       const rings = rounds + 2;
       const inset: V2[] = [];
       if (o.side) this.dress(o.side);
@@ -394,11 +401,11 @@ export class Builder {
         const ring = (nx: number, ny: number): number[] => {
           const ids: number[] = [];
           const [x, y] = L[i]!;
-          ids.push(this.v(x, y, 0, nx, ny, 0));
+          ids.push(this.v(x, y, 0, nx, ny, 0, 0, 0));
           for (let r = 0; r <= rounds; r++) {
             const a = rounds ? (r / rounds) * (Math.PI / 2) : 0;
             const off = bevel * (1 - Math.cos(a));
-            ids.push(this.v(x - mx * off, y - my * off, t - bevel + bevel * Math.sin(a), nx * Math.cos(a), ny * Math.cos(a), Math.sin(a)));
+            ids.push(this.v(x - mx * off, y - my * off, t - bevel + bevel * Math.sin(a), nx * Math.cos(a), ny * Math.cos(a), Math.sin(a), 0, rounds ? r / rounds : 0));
           }
           return ids;
         };
@@ -423,32 +430,66 @@ export class Builder {
       const ids: number[] = [];
       const bids: number[] = [];
       if (o.side) this.dress(s);
+      if (caps.length) holes.push(caps.length / 2);
       for (let i = 0; i < n; i++) {
         const x = L[i]![0] - inset[i]![0] * bevel;
         const y = L[i]![1] - inset[i]![1] * bevel;
-        cap.push(new Vector2(x, y));
-        ids.push(this.v(x, y, t, 0, 0, 1));
+        caps.push(x, y);
+        ids.push(this.v(x, y, t, 0, 0, 1, 0, 1));
         if (o.back) bids.push(this.v(L[i]![0], L[i]![1], 0, 0, 0, -1));
       }
-      caps.push(cap);
       capIds.push(ids);
       backIds.push(bids);
     }
     const flat = capIds.flat();
     const flatBack = backIds.flat();
-    const faces = ShapeUtils.triangulateShape(caps[0]!, caps.slice(1));
-    this.reserve(0, faces.length * 6);
-    for (const f of faces) {
-      this.t(flat[f[0]!]!, flat[f[1]!]!, flat[f[2]!]!);
-      if (o.back) this.t(flatBack[f[2]!]!, flatBack[f[1]!]!, flatBack[f[0]!]!);
+    const { dish } = o as SlabOpts;
+    if (dish) return this.hollow(caps, t, dish);
+    const faces = earcut(caps, holes);
+    this.reserve(0, faces.length * 2);
+    for (let i = 0; i < faces.length; i += 3) {
+      const [p, q, r] = [faces[i]!, faces[i + 1]!, faces[i + 2]!];
+      this.t(flat[p]!, flat[q]!, flat[r]!);
+      if (o.back) this.t(flatBack[r]!, flatBack[q]!, flatBack[p]!);
     }
+    return this;
+  }
+
+  /** A face that sinks in toward its middle: rings of its outline, each smaller and deeper. */
+  private hollow(outline: readonly number[], t: number, deep: number): this {
+    const n = outline.length / 2;
+    const RINGS = 3;
+    let [X, Y] = [0, 0];
+    for (let i = 0; i < n; i++) {
+      X = Math.max(X, Math.abs(outline[i * 2]!));
+      Y = Math.max(Y, Math.abs(outline[i * 2 + 1]!));
+    }
+    this.reserve(n * RINGS + 1, n * RINGS * 6);
+    const middle = this.v(0, 0, t - deep, 0, 0, 1, 0, 1);
+    let last: number[] = [];
+    for (let k = 0; k < RINGS; k++) {
+      const s = 1 - k / RINGS;
+      const ring = Array.from({ length: n }, (_, i) => {
+        const x = outline[i * 2]! * s;
+        const y = outline[i * 2 + 1]! * s;
+        const nx = (-2 * deep * x) / (X * X);
+        const ny = (-2 * deep * y) / (Y * Y);
+        const l = Math.hypot(nx, ny, 1);
+        return this.v(x, y, t - deep * (1 - s * s), nx / l, ny / l, 1 / l, 0, 1);
+      });
+      for (let i = 0; i < n && k; i++) this.q(last[i]!, last[(i + 1) % n]!, ring[(i + 1) % n]!, ring[i]!);
+      last = ring;
+    }
+    for (let i = 0; i < n; i++) this.t(last[i]!, last[(i + 1) % n]!, middle);
     return this;
   }
 
   /** A plate with round corners, standing on z = 0, centered on x and y. */
   slab(w: number, h: number, t: number, s: Surf, o: SlabOpts = {}): this {
     if (!o.holes?.length && !(o.r && o.r > 0.6)) return this.box(w, h, t, s, { ...o, at: [o.at?.[0] ?? 0, o.at?.[1] ?? 0, (o.at?.[2] ?? 0) + t / 2], bevel: o.bevel ?? 1 }, o.rot ? 'base' : undefined);
-    return this.prism(rrect(w, h, o.r ?? 0), t, s, o);
+    const bevel = o.bevel ?? 1;
+    const at = { ...o, bevel: Math.max(bevel, Math.min(bevel * SOFT, (o.r ?? 0) * 0.9, t * 0.45)) };
+    return this.prism(rrect(w, h, o.r ?? 0), t, s, at);
   }
 
   /** A block centered on its middle. 24 corners and 44 triangles, edges softened. */
@@ -459,7 +500,8 @@ export class Builder {
     }
     this.begin(s, o);
     this.reserve(24, 132);
-    const b = Math.min(o.bevel ?? 1, w * 0.49, h * 0.49, d * 0.49);
+    const sharp = o.bevel ?? 1;
+    const b = Math.min(Math.max(sharp, Math.min(sharp * SOFT, w * 0.22, h * 0.22, d * 0.3)), w * 0.49, h * 0.49, d * 0.49);
     const X = w / 2;
     const Y = h / 2;
     const Z = d / 2;
@@ -469,8 +511,8 @@ export class Builder {
       const sy = c & 2 ? 1 : -1;
       const sz = c & 4 ? 1 : -1;
       id[c * 3] = this.v(sx * X, sy * (Y - b), sz * (Z - b), sx, 0, 0);
-      id[c * 3 + 1] = this.v(sx * (X - b), sy * Y, sz * (Z - b), 0, sy, 0);
-      id[c * 3 + 2] = this.v(sx * (X - b), sy * (Y - b), sz * Z, 0, 0, sz);
+      id[c * 3 + 1] = this.v(sx * (X - b), sy * Y, sz * (Z - b), 0, sy, 0, 1, 0);
+      id[c * 3 + 2] = this.v(sx * (X - b), sy * (Y - b), sz * Z, 0, 0, sz, 0, 1);
       if (sx * sy * sz > 0) this.t(id[c * 3]!, id[c * 3 + 1]!, id[c * 3 + 2]!);
       else this.t(id[c * 3]!, id[c * 3 + 2]!, id[c * 3 + 1]!);
     }
@@ -507,7 +549,7 @@ export class Builder {
     const from = o.from ?? 0;
     const to = o.to ?? Math.PI * 2;
     // points with their normals, in strips that share no normal across a hard corner
-    const pts: [number, number, number, number, number][] = [];
+    const pts: [r: number, z: number, nr: number, nz: number, mark: number][] = [];
     const N = profile.length;
     const seg = (i: number): [number, number, number] => {
       const a = profile[i]!;
@@ -517,25 +559,25 @@ export class Builder {
       const l = Math.hypot(dr, dz) || 1;
       return [dz / l, -dr / l, l];
     };
-    let run = 0;
+    let mark = 0;
     for (let i = 0; i < N; i++) {
       const [r, z] = profile[i]!;
       const a = i > 0 ? seg(i - 1) : null;
       const b = i < N - 1 ? seg(i) : null;
-      if (a) run += a[2];
-      if (!a) pts.push([r, z, b![0], b![1], run]);
-      else if (!b) pts.push([r, z, a[0], a[1], run]);
+      if (!a) pts.push([r, z, b![0], b![1], mark]);
+      else if (!b) pts.push([r, z, a[0], a[1], mark]);
       else if (a[0] * b[0] + a[1] * b[1] > 0.88) {
         const nx = a[0] + b[0];
         const nz = a[1] + b[1];
         const l = Math.hypot(nx, nz);
-        pts.push([r, z, nx / l, nz / l, run]);
+        pts.push([r, z, nx / l, nz / l, mark]);
       } else {
         const ba = Math.min(bevel, a[2] * 0.45);
         const bb = Math.min(bevel, b[2] * 0.45);
         // back along the first segment, on along the second
-        pts.push([r + a[1] * ba, z - a[0] * ba, a[0], a[1], run - ba]);
-        pts.push([r - b[1] * bb, z + b[0] * bb, b[0], b[1], run + bb]);
+        pts.push([r + a[1] * ba, z - a[0] * ba, a[0], a[1], mark]);
+        mark = 1 - mark;
+        pts.push([r - b[1] * bb, z + b[0] * bb, b[0], b[1], mark]);
       }
     }
     const R = pts.length;
@@ -546,7 +588,7 @@ export class Builder {
         const a = from + ((to - from) * k) / segs;
         const c = Math.cos(a);
         const d = Math.sin(a);
-        this.v(Math.max(0, r) * c, Math.max(0, r) * d, z, nr * c, nr * d, nz, a, u);
+        this.v(Math.max(0, r) * c, Math.max(0, r) * d, z, nr * c, nr * d, nz, u);
       }
     for (let j = 0; j + 1 < R; j++)
       for (let k = 0; k < segs; k++) {
@@ -568,12 +610,18 @@ export class Builder {
 
   /** A straight bar between two points. */
   rod(a: V3, b: V3, r: number, s: Surf, o: { segs?: number } = {}): this {
-    const d = _s.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    const len = d.length();
+    const d = sub(b, a);
+    const len = Math.hypot(...d);
     if (len < 1e-3) return this;
-    const q = new Quaternion().setFromUnitVectors(new Vector3(0, 0, 1), d.divideScalar(len));
-    const e = new Euler().setFromQuaternion(q);
-    return this.lathe([[0, 0], [r, 0], [r, len], [0, len]], s, { at: a, rot: [e.x, e.y, e.z], segs: o.segs ?? Math.max(8, Math.min(20, Math.round(7 + r * 1.2))), bevel: Math.min(0.8, r * 0.3) });
+    const [x, y, z] = [d[0] / len, d[1] / len, d[2] / len];
+    // the shortest turn that takes the z axis there
+    const k = 1 / (1 + z);
+    const turn = z < -0.99999 ? [-1, 0, 0, 0, 0, 1, 0, 0, 0, 0, -1, 0, ...a, 1] : [1 - k * x * x, -k * x * y, -x, 0, -k * x * y, 1 - k * y * y, -y, 0, x, y, z, 0, ...a, 1];
+    const was = this.frame;
+    multiply((this.frame = matrix()), was, turn);
+    this.lathe([[0, 0], [r, 0], [r, len], [0, len]], s, { segs: o.segs ?? Math.max(8, Math.min(20, Math.round(7 + r * 1.2))), bevel: Math.min(0.8, r * 0.3) });
+    this.frame = was;
+    return this;
   }
 
   /** A bent bar, pipe or cable through these points. */
@@ -584,35 +632,26 @@ export class Builder {
     const radial = o.radial ?? Math.max(6, Math.min(16, Math.round(6 + r)));
     const closed = o.closed ?? false;
     this.reserve((n + (closed ? 1 : 2)) * (radial + 1) + 2, (n + 1) * radial * 6);
-    const P = points.map((p) => new Vector3(...p));
-    const T = P.map((_, i) => {
-      const a = P[closed ? (i + n - 1) % n : Math.max(0, i - 1)]!;
-      const b = P[closed ? (i + 1) % n : Math.min(n - 1, i + 1)]!;
-      return new Vector3().subVectors(b, a).normalize();
-    });
-    const U = new Vector3();
+    const P = points;
+    const T = P.map((_, i) => norm(sub(P[closed ? (i + 1) % n : Math.min(n - 1, i + 1)]!, P[closed ? (i + n - 1) % n : Math.max(0, i - 1)]!)));
     // the first ring's "up": as close to z as the tangent allows
-    U.set(0, 0, 1).addScaledVector(T[0]!, -T[0]!.z);
-    if (U.lengthSq() < 1e-4) U.set(1, 0, 0).addScaledVector(T[0]!, -T[0]!.x);
-    U.normalize();
-    const W = new Vector3();
+    let U = along([0, 0, 1], T[0]!, -T[0]![2]);
+    if (dot(U, U) < 1e-4) U = along([1, 0, 0], T[0]!, -T[0]![0]);
     const count = closed ? n + 1 : n;
     const base = this.nv;
-    let len = 0;
     for (let i = 0; i < count; i++) {
       const p = P[i % n]!;
       const t = T[i % n]!;
-      if (i) len += p.distanceTo(P[i - 1]!);
-      U.addScaledVector(t, -U.dot(t)).normalize();
-      W.crossVectors(t, U);
+      U = norm(along(U, t, -dot(U, t)));
+      const W: V3 = [t[1] * U[2] - t[2] * U[1], t[2] * U[0] - t[0] * U[2], t[0] * U[1] - t[1] * U[0]];
       for (let k = 0; k <= radial; k++) {
         const a = (k / radial) * Math.PI * 2;
         const c = Math.cos(a);
         const d = Math.sin(a);
-        const nx = U.x * c + W.x * d;
-        const ny = U.y * c + W.y * d;
-        const nz = U.z * c + W.z * d;
-        this.v(p.x + nx * r, p.y + ny * r, p.z + nz * r, nx, ny, nz, a, len);
+        const nx = U[0] * c + W[0] * d;
+        const ny = U[1] * c + W[1] * d;
+        const nz = U[2] * c + W[2] * d;
+        this.v(p[0] + nx * r, p[1] + ny * r, p[2] + nz * r, nx, ny, nz);
       }
     }
     for (let i = 0; i + 1 < count; i++)
@@ -625,7 +664,7 @@ export class Builder {
         const p = P[end]!;
         const t = T[end]!;
         const g = end ? 1 : -1;
-        const c = this.v(p.x + t.x * g * r * 0.35, p.y + t.y * g * r * 0.35, p.z + t.z * g * r * 0.35, t.x * g, t.y * g, t.z * g);
+        const c = this.v(p[0] + t[0] * g * r * 0.35, p[1] + t[1] * g * r * 0.35, p[2] + t[2] * g * r * 0.35, t[0] * g, t[1] * g, t[2] * g);
         const ring = base + end * (radial + 1);
         for (let k = 0; k < radial; k++) {
           if (end) this.t(c, ring + k, ring + k + 1);
@@ -650,7 +689,7 @@ export class Builder {
     for (const [pr, pz] of p)
       for (let k = 0; k <= n; k++) {
         const a = (k / n) * Math.PI * 2;
-        this.v(pr * Math.cos(a), pr * Math.sin(a), pz, (pr / r) * Math.cos(a), (pr / r) * Math.sin(a), pz / r, a, pz);
+        this.v(pr * Math.cos(a), pr * Math.sin(a), pz, (pr / r) * Math.cos(a), (pr / r) * Math.sin(a), pz / r);
       }
     for (let j = 0; j + 1 < p.length; j++)
       for (let k = 0; k < n; k++) {
@@ -727,7 +766,7 @@ export class Builder {
     const pad = g.pad * k;
     this.held.push(g);
     const p = (this.prints ??= new Builder(null));
-    p.frame.copy(this.frame);
+    p.frame = [...this.frame];
     p.begin({ c: M.inks[o.ink ?? 'dark'], r: 0.55, m: 0 }, o);
     p.reserve(4, 6);
     const top = g.top * k + pad;
@@ -757,39 +796,29 @@ export class Builder {
     return this;
   }
 
-  /** The finished buffer. The builder can be thrown away after that. */
-  geometry(): InstancedBufferGeometry {
-    const g = new InstancedBufferGeometry();
+  /** The finished solid. The builder can be thrown away after that. */
+  geometry(): Geometry {
     const n = this.nv;
-    g.setAttribute('position', new BufferAttribute(this.pos.slice(0, n * 3), 3));
-    g.setAttribute('normal', new BufferAttribute(this.nor.slice(0, n * 4), 4, true));
-    g.setAttribute('aCol', new BufferAttribute(this.col.slice(0, n * 4), 4, true));
-    g.setAttribute('aSrf', new BufferAttribute(this.srf.slice(0, n * 4), 4, true));
-    g.setAttribute('aUv', new BufferAttribute(this.uv.slice(0, n * 2), 2));
-    const i = this.idx.subarray(0, this.ni);
-    g.setIndex(new BufferAttribute(n < 65536 ? new Uint16Array(i) : new Uint32Array(i), 1));
-    // every solid is drawn as copies of itself, if only one: one kind of drawing, one shader
-    for (const [name, value] of Object.entries(ONE)) g.setAttribute(name, value);
-    g.instanceCount = 1;
+    // The last part goes first: what is built later stands in front of what was there, and a
+    // pixel that is covered already costs nothing (see Stage.render).
+    const all = this.idx.subarray(0, this.ni).reverse();
+    for (let i = 0; i < all.length; i += 3) [all[i], all[i + 2]] = [all[i + 2]!, all[i]!];
+    const g = new Geometry(n < 65536 ? new Uint16Array(all) : new Uint32Array(all));
+    g.set('position', new Attribute(new Store(this.pos.slice(0, n * 3)), 3));
+    g.set('normal', new Attribute(new Store(this.nor.slice(0, n * 4)), 4));
+    g.set('aCol', new Attribute(new Store(this.col.slice(0, n * 4)), 4));
+    g.set('aSrf', new Attribute(new Store(this.srf.slice(0, n * 4)), 4));
+    g.set('aUv', new Attribute(new Store(this.uv.slice(0, n * 2)), 2));
     if (this.teeth) g.userData.teeth = this.teeth;
     return g;
   }
 }
 
-// (read once for every copy there is, however many)
-const one = (...v: number[]) => new InstancedBufferAttribute(new Float32Array(v), 4, false, 1e6);
-/** A single copy, where it stands: no turn, no paint, no stretch, its own label. */
-const ONE = {
-  iX: one(1, 0, 0, 0),
-  iY: one(0, 1, 0, 0),
-  iZ: one(0, 0, 1, 0),
-  iTint: one(0, 0, 0, 0),
-  iExt: one(0, 0, 0, 0),
-  iUv: one(0, 0, 1, 1),
+const sub = (a: V3, b: V3): V3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+const dot = (a: V3, b: V3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+/** `a`, and from there `k` times `d` */
+const along = (a: V3, d: V3, k: number): V3 => [a[0] + d[0] * k, a[1] + d[1] * k, a[2] + d[2] * k];
+const norm = (a: V3): V3 => {
+  const l = Math.hypot(...a) || 1;
+  return [a[0] / l, a[1] / l, a[2] / l];
 };
-
-/** Frees a solid. The attributes in ONE belong to every solid, so they are let go first. */
-export function discard(g: InstancedBufferGeometry): void {
-  for (const [name, value] of Object.entries(ONE)) if (g.attributes[name] === value) g.deleteAttribute(name);
-  g.dispose();
-}

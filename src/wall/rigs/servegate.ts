@@ -4,8 +4,8 @@
  * Requests roll down four lanes, one lane to a tenant, and wait at the wheel. At every step one
  * finger opens, lane after lane, so a long queue gets no more than its turn. The pockets carry the
  * requests round to a tray with eight places, which runs in step with the wheel like a rack under
- * a pinion. A full tray goes to one of two workers and drops all eight at once, and one bar closes
- * over them: one call. The red request comes in on the lane with the shortest queue.
+ * a pinion. A full tray goes to one of two workers and lets all eight down at once, and one bar
+ * closes over them: one call. The red request comes in on the lane with the shortest queue.
  *
  * Batches of eight, two workers and the counts (128 requests, 16 backend calls) are those of the
  * saved run in the project's README. The two bars have the same scale. They say how many calls
@@ -29,21 +29,30 @@ const SHORT = LANES - 1;
 /** as many of one lane can be on the wheel, in the tray and with the workers at the same time */
 const UNDERWAY = 7;
 
-/** One step: a finger opens, its request rolls into a pocket, then the wheel turns by one pocket. */
-const OPEN = 0.12;
-const PICK = 0.13;
-const STEP = 0.35;
-/** Seconds from the start of a round, for the first and the second worker. */
-const FILL = [0.6, 5.15] as const;
-const DROP = [3.85, 8.95] as const;
-const GONE = [6.4, 12.3] as const;
-const END = 13.8;
-const FALL = 0.32;
-const SHUT = 0.35;
-/** the way down a lane, from the inlet to the wheel */
-const ROLL = 1.1;
+/** One step, in seconds: a request rolls into a pocket, and while it settles there the wheel turns by one pocket. */
+const STEP = 0.5;
+const PICK = 0.36;
+const TURNS = 0.12;
+/** Its finger is open by then: it sets off this much earlier. */
+const OPEN = 0.35;
+/** The queue moves on by a place, one request after the other. */
+const MOVE = 0.55;
+const LATE = 0.05;
+/** A new one comes up inside the inlet before it rolls out of it. */
+const RISE = 0.4;
+/** Seconds from the start of a round, for the first and the second worker: its tray fills, stands over it, and its call is answered. */
+const FILL = [0.5, 7.2] as const;
+const THERE = [5.1, 12.25] as const;
+const GONE = [9.1, 16.75] as const;
+const END = 18.4;
+/** Seconds after the tray has come: its floor opens, the eight are let down, the bar shuts, the floor closes, and the tray goes back. */
+const FLAP = [0, 0.55] as const;
+const DOWN = [0.3, 1.1] as const;
+const SHUT = [0.8, 1.35] as const;
+const LEVEL = [0.95, 1.6] as const;
+const BACK = 1.25;
 /** The state for a still picture: the last eight are with their worker. */
-const TELLING = 10.6;
+const TELLING = 15.5;
 
 const POCKETS = 20;
 const TURN = (Math.PI * 2) / POCKETS;
@@ -102,7 +111,7 @@ function build(k: Kit): Rig {
     b.box(3, 15, 5, M.steelY, { at: [0, -6, 0], bevel: 0.8 });
     b.cyl(3.6, 7, M.rod, { at: [0, 0, -3], segs: 14 });
   });
-  const nudges = heads.map(() => new Spring(0, 0, 160, 0.6));
+  const nudges = heads.map(() => new Spring(0));
 
   // ------------------------------------------------------------------ the wheel
   s.cyl(70, 7, M.ink, { at: [hx, hy, 0], segs: 60, bevel: 1.2 });
@@ -187,11 +196,13 @@ function build(k: Kit): Rig {
     return from(r) + FILL[n < BATCH ? 0 : 1] + (n % BATCH) * STEP;
   };
   const isRed = (j: number) => j % ROUND === SHORT;
+  /** how long it rolls from the inlet to the end of its queue */
+  const rolls = reach.map((back, i) => Math.max(0.7, ((back - QUEUE[i]! + 1) * PLACE) / 125));
   /** When it rolls in: as a place in its queue comes free. The first two of the short lane, red and
    * white, come at the end of the round before, so that they wait there when the next one opens. */
   const arrives = (j: number) => {
     const n = j % ROUND;
-    if (j % LANES === SHORT && n < BATCH) return from(Math.floor(j / ROUND) - 1) + END - ROLL - 0.17 + (n - SHORT) * 0.03;
+    if (j % LANES === SHORT && n < BATCH) return from(Math.floor(j / ROUND) - 1) + END - rolls[SHORT]! - 0.4 + (n - SHORT) * 0.1;
     return taken(j - LANES * QUEUE[j % LANES]!) + PICK;
   };
   /** the step at which it reaches the tray, and the call it goes out with */
@@ -224,70 +235,69 @@ function build(k: Kit): Rig {
   /** Request j at second c. The wheel has made `steps` steps, and the tray stands at `tx`. */
   function place(j: number, c: number, steps: number, tx: number): void {
     const i = j % LANES;
-    const a = FIRST - i * 2 * TURN;
+    const [x, y] = heads[i]!;
     const since = c - taken(j);
     if (since < 0) {
-      // in its lane, or on the way in: it comes up inside the inlet and rolls out of it
+      // in its lane, or on the way in
       const came = c - arrives(j);
-      if (came < -0.25) return;
+      if (came < -RISE) return;
       const ahead = lastFrom(i, Math.floor(steps));
-      const waits = (j - ahead) / LANES - ramp(PICK, STEP, c - taken(ahead));
-      const back = Math.max(waits, mix(reach[i]!, 0, clamp(came / ROLL))) * PLACE;
-      return put(j, heads[i]![0] - Math.cos(SLOPE) * back, heads[i]![1] + Math.sin(SLOPE) * back, mix(AWAY, PEG.z, ramp(-0.25, 0, came)));
-    }
-    if (since < PICK) {
-      const q = since / PICK;
-      return put(j, mix(heads[i]![0], hx + R * Math.cos(a), q), mix(heads[i]![1], hy + R * Math.sin(a), q * q));
+      const n = (j - ahead) / LANES;
+      const waits = n - ramp(0, MOVE, c - taken(ahead) - 0.1 - (n - 1) * LATE);
+      const back = mix(reach[i]!, waits, ramp(0, rolls[i]!, came)) * PLACE;
+      return put(j, x - Math.cos(SLOPE) * back, y + Math.sin(SLOPE) * back, mix(AWAY, PEG.z, ramp(-RISE, 0, came)));
     }
     if (steps < step(j)) {
-      const b = a - (steps - j) * TURN;
-      return put(j, hx + R * Math.cos(b), hy + R * Math.sin(b));
+      const a = FIRST - (i * 2 + steps - j) * TURN;
+      const q = ramp(0, PICK, since);
+      return put(j, mix(x, hx + R * Math.cos(a), q), mix(y, hy + R * Math.sin(a), q));
     }
+    // out of its pocket into the tray, and down to the worker
     const call = callOf(j);
     const cell = (step(j) - 1) % BATCH;
-    const fell = c - during(call, DROP);
-    if (fell < 0) return put(j, tx + cell * PITCH, mix(hy - R, TRAY_Y, clamp((c - taken(step(j) - 1) - STEP) / 0.1) ** 2));
-    const z = mix(PEG.z, AWAY, ramp(0, 0.45, c - during(call, GONE)));
-    put(j, WORKERS[call % 2]! + cell * PITCH - middle, mix(TRAY_Y, WELL_Y, clamp(fell / FALL) ** 2), z);
+    const low = mix(hy - R, TRAY_Y, ramp(-0.1, 0.4, c - taken(step(j) - 1) - STEP));
+    const there = c - during(call, THERE);
+    if (there < DOWN[0]) return put(j, tx + cell * PITCH, low);
+    put(j, WORKERS[call % 2]! + cell * PITCH - middle, mix(low, WELL_Y, ramp(...DOWN, there)), mix(PEG.z, AWAY, ramp(0, 0.8, c - during(call, GONE))));
   }
 
   // ------------------------------------------------------------------ every part at second c
   const longest = Math.max(...QUEUE);
   /** the columns follow the number of calls */
-  const grown = new Spring(clock.n * 2, clock.n * 2, 60, 1);
+  const grown = new Spring(clock.n * 2);
   function pose(c: number): void {
     const base = clock.n * ROUND;
     const half = c < FILL[1] ? 0 : 1;
     const next = base + half * BATCH + clamp(Math.floor((c - FILL[half]) / STEP), -1, BATCH - 1);
-    const steps = next + ramp(PICK, STEP, c - taken(next));
+    const steps = next + ramp(TURNS, STEP, c - taken(next));
     wheel.rotation.z = -steps * TURN;
 
-    // the tray runs with the wheel, then to its worker, drops its load and comes back
+    // the tray runs with the wheel, then to its worker, lets its load down and comes back
     const start = hx + PITCH;
     const over = WORKERS[half]! - middle;
-    const back = half ? GONE[1] : DROP[0] + 0.55;
-    const full = FILL[half] + STEP * BATCH;
+    const back = half ? GONE[1] + 0.1 : THERE[0] + BACK;
+    const full = FILL[half]! + STEP * BATCH;
+    const there = c - THERE[half]!;
     let x = start - (steps - base - half * BATCH) * PITCH;
-    if (c > full) x = mix(x, over, ramp(full + 0.05, DROP[half] - 0.08, c));
-    if (c > back) x = mix(over, start, ramp(back, back + 0.65, c));
+    if (c > full) x = mix(x, over, ramp(full + 0.1, THERE[half]! + 0.05, c));
+    if (c > back) x = mix(over, start, ramp(back, half ? back + 0.6 : FILL[1], c));
     tray.position.x = x;
-    const fell = c - DROP[half];
-    floor.rotation.x = (Math.PI / 2) * ramp(-0.06, 0.1, fell) * ramp(0.52, 0.4, fell);
+    floor.rotation.x = (Math.PI / 2) * ramp(...FLAP, there) * ramp(LEVEL[1], LEVEL[0], there);
 
     for (let j = base - ROUND; j <= next + LANES * (longest + 1); j++) place(j, c, steps, x);
 
     for (let i = 0; i < LANES; i++) {
       const last = lastFrom(i, next);
-      const open = Math.max(ramp(OPEN, 0, taken(last + LANES) - c), ramp(0.3, 0.2, c - taken(last)));
+      const open = Math.max(ramp(OPEN, 0, taken(last + LANES) - c), ramp(0.7, 0.3, c - taken(last)));
       fingers.pose(i, heads[i]![0] + 9.4, heads[i]![1] + 9, 24, 0, 0, open * 1.1 + nudges[i]!.x);
     }
 
     // a call counts once its bar has closed; after the last one of the run the count starts over
     let calls = (clock.n % (RUN / ROUND)) * 2;
     WORKERS.forEach((wx, i) => {
-      const down = c - DROP[i]! - FALL;
-      if (down > SHUT) calls++;
-      bars.at(i, wx, mix(BAR.open, BAR.shut, ramp(0, SHUT, down) * ramp(GONE[i]! + 0.75, GONE[i]! + 0.4, c)), 0);
+      const there = c - THERE[i]!;
+      if (there > SHUT[1]) calls++;
+      bars.at(i, wx, mix(BAR.open, BAR.shut, ramp(...SHUT, there) * ramp(GONE[i]! + 1.15, GONE[i]! + 0.6, c)), 0);
     });
     grown.to = calls;
     COUNTS.forEach((q, i) => drums.show(i, String((calls * BATCH) / q.per)));

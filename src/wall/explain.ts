@@ -1,0 +1,165 @@
+/**
+ * The instruments explain themselves. A line under each one says in plain words what is happening
+ * at this moment. And a part that is pointed at, tapped, or reached with the keyboard says what it
+ * is: plain words first, then the terms and numbers for those who know them. Four red corners
+ * close around the part in question.
+ */
+import { Builder } from './build';
+import { Copies } from './parts';
+import { type Eye, type Kit, type Region, pointAt, Spring } from './rig';
+import { Group } from './solid';
+import type { Stage } from './stage';
+import { M } from './surf';
+
+/** how long the arms of a corner are, how thick, and how far outside the part they stand, in px */
+const ARM = 11;
+const THICK = 2.6;
+const ROOM = 5;
+/** the pointer has to stay on a part for this long, in seconds, so nothing flickers on its way across */
+const DWELL = 0.12;
+
+/** The part at a point of an instrument: the one added last lies on top. */
+export function partAt(kit: Kit, x: number, y: number, eye: Eye): Region | null {
+  const found = kit.at?.(x, y, eye);
+  if (found) return found;
+  for (let i = kit.parts.length - 1; i >= 0; i--) {
+    const r = kit.parts[i]!;
+    if (r.w <= 0) continue;
+    const p = pointAt(x, y, r.z, eye);
+    if (Math.abs(p.x - r.x) <= r.w / 2 && Math.abs(p.y - r.y) <= r.h / 2) return r;
+  }
+  return null;
+}
+
+const textOf = (s: string | (() => string) | undefined): string => (typeof s === 'function' ? s() : (s ?? ''));
+
+/** Changes the words of a line softly: the old ones fade before the new ones come. */
+export function reword(line: HTMLElement, write: () => void): void {
+  if (!line.hasChildNodes()) return write();
+  line.classList.add('is-changing');
+  setTimeout(() => {
+    write();
+    line.classList.remove('is-changing');
+  }, 150);
+}
+
+export class Explainer {
+  private readonly corners: Copies;
+  private readonly group = new Group();
+  /** the middle of the frame, its size, how far out it stands, and whether it is there: 0 to 1 */
+  private readonly x = new Spring(0, 0, 130);
+  private readonly y = new Spring(0, 0, 130);
+  private readonly w = new Spring(0, 0, 130);
+  private readonly h = new Spring(0, 0, 130);
+  private readonly z = new Spring(0, 0, 130);
+  private readonly open = new Spring(0, 0, 160);
+  /** the instrument and the part that are explained now, and the one the pointer has just come to */
+  private kit: Kit | null = null;
+  private part: Region | null = null;
+  private next: Region | null = null;
+  private waited = 0;
+  /** the words, and the figure they stand in */
+  private figure: Element | null = null;
+  private readonly words = document.createElement('p');
+  private said = '';
+
+  constructor(stage: Stage) {
+    const b = new Builder(null);
+    b.slab(ARM, THICK, THICK, M.red, { at: [ARM / 2, THICK / 2, 0], bevel: 0.8 });
+    b.slab(THICK, ARM - THICK, THICK, M.red, { at: [THICK / 2, (ARM + THICK) / 2, 0], bevel: 0.8 });
+    this.corners = new Copies(b.geometry(), stage.solid, 4);
+    this.group.add(this.corners);
+    this.words.className = 'tells';
+    this.words.ariaHidden = 'true';
+  }
+
+  /** What is explained now. */
+  get now(): Region | null {
+    return this.part;
+  }
+
+  /** Points at a part of an instrument, or at nothing. Returns true while something moves. */
+  update(dt: number, kit: Kit | null, part: Region | null, at: Element | null, soon = false): boolean {
+    if (part !== this.next) {
+      this.next = part;
+      this.waited = 0;
+    }
+    this.waited += dt;
+    if (part !== this.part && (soon || this.waited >= DWELL)) {
+      // (from one instrument to another it does not travel: it opens there anew)
+      if (part && kit && (kit !== this.kit || this.open.x < 0.02)) {
+        kit.root.add(this.group);
+        this.kit = kit;
+        this.x.set(part.x);
+        this.y.set(part.y);
+        this.z.set(part.z);
+        this.w.set(part.w + 26);
+        this.h.set(part.h + 26);
+        this.open.set(0);
+      }
+      this.part = part;
+    }
+    const p = this.part;
+    if (p) {
+      this.x.to = p.x;
+      this.y.to = p.y;
+      this.z.to = p.z + 3;
+      this.w.to = p.w;
+      this.h.to = p.h;
+    }
+    this.open.to = p ? 1 : 0;
+    this.tell(p, at);
+    if (this.next === this.part && [this.x, this.y, this.w, this.h, this.z, this.open].every((s) => s.still)) {
+      this.group.visible = this.open.x > 0.01;
+      return false;
+    }
+    for (const s of [this.x, this.y, this.w, this.h, this.z, this.open]) s.step(dt);
+    this.group.visible = this.open.x > 0.01;
+    const k = Math.max(0.01, this.open.x);
+    const px = 1 / (this.kit?.scale ?? 1);
+    for (let i = 0; i < 4; i++) {
+      const sx = i === 0 || i === 3 ? -1 : 1;
+      const sy = i < 2 ? -1 : 1;
+      this.corners.pose(i, this.x.x + sx * (this.w.x / 2 + ROOM * px), this.y.x + sy * (this.h.x / 2 + ROOM * px), this.z.x, 0, 0, (i * Math.PI) / 2, k * px);
+    }
+    return true;
+  }
+
+  /** Writes what a part is into the place of the lines under its instrument. */
+  private tell(part: Region | null, at: Element | null): void {
+    const figure = part ? at : null;
+    const key = part ? [part.name, textOf(part.plain), textOf(part.exact)].join('|') : '';
+    if (figure === this.figure && key === this.said) return;
+    if (figure !== this.figure) {
+      this.figure?.classList.remove('is-told');
+      this.figure = figure;
+      if (figure) {
+        // (measured, because where an element that floats "would have been" depends on the layout)
+        const lines = figure.querySelector<HTMLElement>('.says, figcaption');
+        lines?.before(this.words);
+        this.words.style.top = `${lines?.offsetTop ?? 0}px`;
+        figure.classList.add('is-told');
+        this.words.replaceChildren();
+      }
+    }
+    this.said = key;
+    if (!part || !figure) return;
+    const [name, plain, exact] = key.split('|');
+    reword(this.words, () => {
+      const strong = document.createElement('strong');
+      strong.textContent = `${name}.`;
+      const more = document.createElement('span');
+      more.textContent = exact!;
+      this.words.replaceChildren(strong, ` ${plain} `, more);
+    });
+  }
+
+  /** (the instrument is taken down) */
+  leave(kit: Kit): void {
+    if (this.kit !== kit) return;
+    this.group.removeFromParent();
+    this.kit = this.part = this.next = null;
+    this.open.set(0);
+    this.tell(null, null);
+  }
+}

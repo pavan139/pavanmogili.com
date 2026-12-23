@@ -11,6 +11,11 @@
  * is drawn on two walls of different colors, and each wall is drawn bare: where the two pictures
  * differ by as much as the bare walls do, the wall shows through, and where they are the same,
  * it does not. In between lie the shadows. That gives each pixel its opacity and its own color.
+ * (Steel mirrors the wall, but it is not clear: whatever has a color of its own is solid, and
+ * mirrors the first of the two walls.)
+ *
+ * The page's first instrument also gets a small picture, which stands in its place while the 3D is
+ * on its way (.sketch in page.css).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -19,12 +24,16 @@ import { startServer } from './shoot.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 /** room round the slot for shadows, as a share of its size (.still in page.css has the same) */
 const BLEED = 0.1;
-const WALLS = ['dfe1e3', '1b1c1f'];
+const WALLS = ['1b1c1f', 'dfe1e3'];
+/** width of the small picture, and how good it is */
+const SMALL = [780, 0.42];
+const QUALITY = 0.62;
 const OUT = 'public/stills';
 
 const base = await startServer();
 const html = await fetch(new URL('/', base)).then((r) => r.text());
 // (the page says which pictures it wants, and in which size: slot() in src/page/render.ts)
+const sketches = [...html.matchAll(/data-sketch="\.\/stills\/([\w-]+)-small\.webp"/g)].map((m) => m[1]);
 const all = [...html.matchAll(/\.\/stills\/(([\w-]+?)(-phone)?)\.webp" width="(\d+)" height="(\d+)"/g)].map(([, file, name, phone, w, h]) => ({ file, name, phone: !!phone, w: Number(w), h: Number(h) }));
 const only = process.argv.slice(2);
 const list = only.length ? all.filter((r) => only.includes(r.name)) : all;
@@ -57,8 +66,8 @@ for (const { file, name, phone, w, h } of list) {
       }),
     );
   }
-  const webp = await page.evaluate(
-    async ([[a, wallA], [b, wallB]]) => {
+  const files = await page.evaluate(
+    async ([[[a, wallA], [b, wallB]], sizes]) => {
       const pixels = async (url) => {
         const img = new Image();
         img.src = url;
@@ -82,22 +91,34 @@ for (const { file, name, phone, w, h } of list) {
         // (in steps of three, and solid when nearly so: the file is a third smaller for it)
         let alpha = (Math.round((1 - through) * edge * 85) * 3) / 255;
         alpha = alpha > 0.98 ? 1 : alpha < 0.02 ? 0 : alpha;
+        if (edge === 1 && alpha > 0.3 && Math.max(p.data[i], p.data[i + 1], p.data[i + 2]) - (1 - alpha) * wp.data[i + 1] > 8) alpha = 1;
         for (let c = i; c < i + 3; c++) out.data[c] = alpha ? Math.min(255, Math.max(0, (p.data[c] - (1 - alpha) * wp.data[c]) / alpha)) : 0;
         out.data[i + 3] = Math.round(alpha * 255);
       }
       const c = new OffscreenCanvas(p.width, p.height);
       c.getContext('2d').putImageData(out, 0, 0);
-      const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.72 });
-      let s = '';
-      for (const x of new Uint8Array(await blob.arrayBuffer())) s += String.fromCharCode(x);
-      return btoa(s);
+      const files = [];
+      for (const [width, quality] of sizes) {
+        const d = new OffscreenCanvas(width || c.width, Math.round((c.height * (width || c.width)) / c.width));
+        const g = d.getContext('2d');
+        g.imageSmoothingQuality = 'high';
+        g.drawImage(c, 0, 0, d.width, d.height);
+        const blob = await d.convertToBlob({ type: 'image/webp', quality });
+        let s = '';
+        for (const x of new Uint8Array(await blob.arrayBuffer())) s += String.fromCharCode(x);
+        files.push(btoa(s));
+      }
+      return files;
     },
-    shots,
+    [shots, [[0, QUALITY], ...(sketches.includes(file) ? [SMALL] : [])]],
   );
-  const data = Buffer.from(webp, 'base64');
-  bytes += data.length;
-  writeFileSync(`${OUT}/${file}.webp`, data);
-  console.log(`${file.padEnd(26)} ${String(Math.round(data.length / 1024)).padStart(4)} KB`);
+  files.forEach((f, i) => {
+    const data = Buffer.from(f, 'base64');
+    const as = i ? `${file}-small` : file;
+    bytes += data.length;
+    writeFileSync(`${OUT}/${as}.webp`, data);
+    console.log(`${as.padEnd(26)} ${String(Math.round(data.length / 1024)).padStart(4)} KB`);
+  });
 }
 console.log(`${list.length} pictures, ${Math.round(bytes / 1024)} KB`);
 await browser.close();

@@ -21,18 +21,23 @@ import { SIZE, Spring, clamp, ease, eyeDistance, ramp, seenAt, type Frame, type 
 import { Flips, plate } from '../shared';
 import { HUE, M } from '../surf';
 
-/** what one question does, in seconds from the moment it is asked */
-const SINK = 0.7;
-const RISE = 1;
-const COMPARE = 1.7;
-const REACH = 2.9;
-/** from one rod to the next, and how long one takes to get there */
-const EACH = 0.55;
-const GROW = 0.4;
-/** the answer stands for four seconds, and then it is cleared away */
+/**
+ * What one question does, in seconds from the moment it is asked: its ball sinks into the cup and
+ * comes up in the field, the wave runs out from it, and the rods set off, one every EACH seconds.
+ */
+const SINK = 0.65;
+const RISE = 1.1;
+const COMPARE = 1.65;
+const REACH = 3.35;
+const EACH = 0.7;
+/** the answer stands for a while, then it is cleared away: first the rods go back, then the ball */
 const NEAREST = data.questions[0]!.nearest.length;
-const DONE = REACH + NEAREST * EACH + 4;
-const NEXT = DONE + 1;
+const DONE = REACH + NEAREST * EACH + 4.2;
+const DOWN = DONE + 0.9;
+const NEXT = DONE + 2;
+/** a pin is up this long after the wave got to it, and down again after so long */
+const CREST = 0.45;
+const SWELL = 1.05;
 
 /** a hole or a groove, seen from above */
 const DARK = { c: HUE.ink, r: 0.8, m: 0 };
@@ -73,15 +78,15 @@ function build(k: Kit): Rig {
   const n = data.passages.length / 3;
   const x = new Float32Array(n);
   const y = new Float32Array(n);
-  /** the height its embedding gives it, the height it is raised to when found (or 0), and now */
+  /** the height its embedding gives it, the height it is raised to when found (or 0), and what moves it */
   const rest = new Float32Array(n);
   const raised = new Float32Array(n);
-  const z = new Float32Array(n);
+  const lift: Spring[] = [];
   /** the color of its ball: from 1, red, over 0, white, to -1, dark */
   const tone = new Float32Array(n);
   /** how dark the question leaves it: white if the similarity is 0.5 or more, dark if it is 0 */
   const shade = new Float32Array(n);
-  /** how far it is from the question */
+  /** how many seconds the wave takes to get to it */
   const away = new Float32Array(n);
   const names = data.repos.map(([name]) => name as string);
   const everything = `${names.length} READMEs`;
@@ -95,8 +100,9 @@ function build(k: Kit): Rig {
   for (let i = 0; i < n; i++) {
     x[i] = placeX(data.passages[i * 3]!);
     y[i] = placeY(data.passages[i * 3 + 1]!);
-    rest[i] = z[i] = placeZ(data.passages[i * 3 + 2]!);
-    pins.at(i, x[i]!, y[i]!, z[i]!);
+    rest[i] = placeZ(data.passages[i * 3 + 2]!);
+    lift[i] = new Spring(rest[i]!, rest[i]!, 120);
+    pins.at(i, x[i]!, y[i]!, rest[i]!);
   }
   const questions = data.questions.map((q) => ({
     text: q.text,
@@ -153,7 +159,7 @@ function build(k: Kit): Rig {
   }
   const marks = small ? null : k.copies(NEAREST, (b) => void b.box(7, 13, 9, M.white, { bevel: 1 }));
   const values = small ? null : k.prints(NEAREST, 'light');
-  const similarity = Array.from({ length: NEAREST }, () => new Spring(0, 0, 120, 0.85));
+  const similarity = Array.from({ length: NEAREST }, () => new Spring(0));
 
   // ------------------------------------------------------------------ what a question moves
   const waiting = k.part((b) => void b.ball(askR, M.red, { segs: 20 }), { at: [cupX, barY, 0] });
@@ -164,11 +170,11 @@ function build(k: Kit): Rig {
   });
   const rods = k.copies(NEAREST, (b) => void b.cyl(small ? 1.5 : 2.4, 1, M.red, { bevel: 0, segs: 9 }));
   /** how far each rod has come out, from 0 to 1 */
-  const reach = new Float32Array(NEAREST);
+  const reach = Array.from({ length: NEAREST }, () => new Spring(0, 0, 50));
   const under = -askR * 2;
-  const askLift = new Spring(under, under, 70, 0.8);
+  const askLift = new Spring(under, under, 50);
   const waitZ = cupZ + 2;
-  const waitLift = new Spring(waitZ, waitZ, 90, 0.85);
+  const waitLift = new Spring(waitZ);
 
   let which = 0;
   let clock = 0;
@@ -184,9 +190,9 @@ function build(k: Kit): Rig {
     const q = questions[which]!;
     asked.show(0, q.text);
     askLift.set(under);
-    ball.position.set(q.x, q.y, under);
+    ball.position.set(q.x, q.y, -900);
     for (let p = 0; p < n; p++) {
-      away[p] = Math.hypot(x[p]! - q.x, y[p]! - q.y);
+      away[p] = Math.hypot(x[p]! - q.x, y[p]! - q.y) / (small ? 200 : 290);
       shade[p] = Math.min(0, Number(q.tenths[p]) / 5 - 1);
     }
   }
@@ -212,33 +218,36 @@ function build(k: Kit): Rig {
   /** Everything as it is `clock` seconds after the question was asked. */
   function show(f: Frame, all: boolean): void {
     const { dt } = f;
-    const step = (v: Spring, to: number) => ((v.to = to), all ? v.set(to).x : v.step(dt));
+    const step = (v: Spring, to: number): number => {
+      v.to = to;
+      return all || v.still ? v.set(to).x : v.step(dt);
+    };
     const q = questions[which]!;
-    // (a click can end an answer at any moment, so all that is out goes back from where it is)
     const asking = clock < DONE;
-    const gone = asking ? clock > SINK : waitLift.to !== waitZ && clock < DONE + 0.7;
-    const up = asking ? clock > RISE : askLift.to === askZ && clock < DONE + 0.4;
-    waiting.position.z = step(waitLift, gone ? -askR - 4 : waitZ);
-    ball.position.z = step(askLift, up ? askZ : under);
+    waiting.position.z = step(waitLift, clock > SINK && clock < DOWN + 0.35 ? -askR - 4 : waitZ);
+    const ballZ = step(askLift, clock > RISE && clock < DOWN ? askZ : under);
+    // (once it is down through the plate it is out of the way)
+    ball.position.z = ballZ > -askR - 2 ? ballZ : -900;
+    const { z } = ball.position;
 
     q.nearest.forEach((p, j) => {
       const from = REACH + j * EACH;
-      const wanted = asking && clock > from;
-      reach[j] = all ? Number(wanted) : clamp(reach[j]! + (wanted ? dt : -dt) / GROW);
+      const wanted = asking ? clock > from : reach[j]!.to === 1 && clock < DONE + j * 0.08;
+      // (a rod that is not out stays inside the ball of the question)
+      const out = step(reach[j]!, wanted ? 1 : 0.01);
       // the pin rises before the rod reaches for it, and stays up until the rod has let go
-      const held = asking ? clock > from - 0.45 : raised[p.i]! > 0 && reach[j]! > 0;
+      const held = asking ? clock > from - 0.35 : raised[p.i]! > 0 && out > 0.5;
       raised[p.i] = held ? found + p.similarity * r * 2 : 0;
-      const out = ramp(0, 1, reach[j]!);
-      if (out < 0.01) rods.at(j, 0, 0, -900, 0);
-      else rods.aim(j, q.x, q.y, ball.position.z, q.x + (x[p.i]! - q.x) * out, q.y + (y[p.i]! - q.y) * out, ball.position.z + ((all ? raised[p.i]! : z[p.i]!) - ball.position.z) * out);
+      const pinZ = all ? raised[p.i]! : lift[p.i]!.x;
+      rods.aim(j, q.x, q.y, z, q.x + (x[p.i]! - q.x) * out, q.y + (y[p.i]! - q.y) * out, z + (pinZ - ballZ) * out);
 
-      const shown = reach[j] === 1;
-      rack.show(j, shown ? names[repo[p.i]!]! : '', shown ? 0 : j * 0.05);
+      const shown = wanted && out > 0.97;
+      rack.show(j, shown ? names[repo[p.i]!]! : '');
       const v = clamp(step(similarity[j]!, shown ? p.similarity : 0));
-      const at = cells[j]!.y + slide.dy;
-      marks?.at(j, slide.x + v * slide.w, at, 13.4).tint(j, HUE.red, ramp(0, 0.1, v));
+      const row = cells[j]!.y + slide.dy;
+      marks?.at(j, slide.x + v * slide.w, row, 13.4).tint(j, HUE.red, ramp(0, 0.1, v));
       if (v < 0.02) values?.at(j, 0, 0, -900, 0);
-      else values?.print(j, k.print(v.toFixed(2), 12.5), 12.5, W / 2 - 25, at, 8.3);
+      else values?.print(j, k.print(v.toFixed(2), 12.5), 12.5, W / 2 - 25, row, 8.3);
     });
 
     // (a pointer that only passes over the field does not disturb it)
@@ -247,21 +256,21 @@ function build(k: Kit): Rig {
     hovered = over === was ? hovered + dt : 0;
     if (hovered > 0.15) chosen = over < 0 ? -1 : repo[over]!;
     rack.show(NEAREST, chosen < 0 ? everything : names[chosen]!);
-    const front = (clock - COMPARE) * (small ? 330 : 460);
-    const wave = small ? 60 : 100;
     for (let i = 0; i < n; i++) {
       const kin = repo[i] === chosen;
-      const behind = (front - away[i]!) / wave;
-      const bump = behind > 0 && behind < 1 ? Math.sin(behind * Math.PI) * r * 6 : 0;
-      const want = raised[i]! || rest[i]! + bump + (i === over ? r * 3.2 : kin ? r * 1.2 : 0);
-      if (z[i] !== want) {
-        z[i] = all || Math.abs(want - z[i]!) < 0.02 ? want : ease(z[i]!, want, 11, dt);
-        pins.lift(i, z[i]!);
-      }
+      /** seconds since the wave got to it */
+      const age = clock - COMPARE - away[i]!;
+      const wave = asking ? r * 6 * ramp(0, CREST, age) * (1 - ramp(CREST, SWELL, age)) : 0;
+      const pin = lift[i]!;
+      pin.to = raised[i]! || rest[i]! + wave + (i === over ? r * 3.2 : kin ? r * 1.2 : 0);
+      if (all) pins.lift(i, pin.set(pin.to).x);
+      else if (!pin.still) pins.lift(i, pin.step(dt));
 
-      const to = raised[i] ? 1 : chosen >= 0 ? (kin || i === over ? 0 : -1) : asking && behind > 0 ? shade[i]! : 0;
+      // it goes dark on the crest of the wave, and light again from the question outward
+      const compared = asking ? (age > CREST ? shade[i]! : 0) : clock - DONE > away[i]! / 2 ? 0 : tone[i]!;
+      const to = raised[i] ? 1 : chosen >= 0 ? (kin || i === over ? 0 : -1) : compared;
       if (tone[i] === to) continue;
-      const v = all || Math.abs(to - tone[i]!) < 0.02 ? to : ease(tone[i]!, to, 10, dt);
+      const v = all || Math.abs(to - tone[i]!) < 0.02 ? to : ease(tone[i]!, to, 7, dt);
       tone[i] = v;
       pins.tint(i, v > 0 ? HUE.red : HUE.graphite, v > 0 ? v : v * -0.7);
     }
@@ -290,9 +299,9 @@ function build(k: Kit): Rig {
       return true;
     },
     press() {
-      // on to the next question, after what is out has gone back
+      // on to the next question, after what is out has gone back: the rods, or the ball alone before the first rod
       if (settled || clock < SINK) ask(which + 1);
-      else clock = Math.max(clock, DONE);
+      else clock = Math.max(clock, clock < REACH ? DOWN : DONE);
       settled = false;
     },
   };

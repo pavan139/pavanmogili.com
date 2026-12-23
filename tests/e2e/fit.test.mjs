@@ -100,11 +100,16 @@ const measure = (page) =>
     }
 
     const left = (sel) => [...document.querySelectorAll(sel)].filter(shown).map((el) => [name(el), el.getBoundingClientRect().left]);
+    // on a tablet the words of the first window stand beside the name, in a column of their own
+    const words = '.role, .job, .lede, .hero .actions, .hero .profiles';
+    const [big, role] = ['.name', '.role'].map((sel) => document.querySelector(sel).getBoundingClientRect());
+    const beside = role.top < big.bottom - 1;
     return {
       width: innerWidth,
       scroll: document.documentElement.scrollWidth,
       margin: parseFloat(getComputedStyle(document.querySelector('.bar')).paddingLeft),
-      lefts: left('.bar-name, .name, .role, .job, .lede, .hero .actions, .hero .profiles, .section:not(.contact) > .title, .section > .intro, .station, .path, .part, .group, .ask-form, .contact > :first-child, .footer p'),
+      lefts: left(`.bar-name, .name, ${beside ? '' : `${words}, `}.section:not(.contact) > .title, .section > .intro, .station, .path, .tools, .labs-list, .ask-form, .contact > :first-child, .footer p`),
+      column: beside ? { from: role.left, name: big.right, lefts: left(words) } : null,
       tools: document.querySelector('.bar-tools').getBoundingClientRect().right,
       lines: lines.length,
       touching,
@@ -134,6 +139,10 @@ describe('fit', () => {
         m.lefts.filter(([, x]) => !near(x, m.margin)).map(([what, x]) => `${what} begins at ${x}, not on the margin (${m.margin})`),
         [],
       );
+      if (m.column) {
+        assert.ok(m.column.from > m.column.name + 20, `the words begin at ${m.column.from}, the name ends at ${m.column.name}`);
+        assert.deepEqual(m.column.lefts.filter(([, x]) => !near(x, m.column.from)), [], 'not in the column beside the name');
+      }
       assert.ok(near(m.tools, width - m.margin), `the bar ends at ${m.tools}, not on the margin`);
       assert.deepEqual(await p.collect(), []);
       await p.close();

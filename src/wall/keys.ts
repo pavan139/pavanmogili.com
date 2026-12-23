@@ -3,12 +3,12 @@
  * down when it is pressed, and every [data-fader] range input is a slider in a slot. The
  * element underneath stays what it is, so the keyboard and screen readers work as always.
  */
-import { Group } from 'three';
 import { Builder } from './build';
 import { Copies } from './parts';
-import { clamp, Spring } from './rig';
-import { LAYER, type Stage } from './stage';
-import { HUE, M } from './surf';
+import { clamp, dip, Spring, type Wave } from './rig';
+import { Group } from './solid';
+import type { Stage } from './stage';
+import { Grain, HUE, M } from './surf';
 
 interface Key {
   el: HTMLElement;
@@ -41,13 +41,12 @@ const DOWN = 3.5;
 /** seconds a press takes to get there */
 const PRESS = 0.24;
 const R = 7;
-/** enamel with little lacquer, so a dark key stays dark under the soft box */
-const CAP = { ...M.white, k: 0.3 };
-/** paint and print for each sort of key, by day and by night */
+const CAP = { ...M.white, m: 1, g: Grain.brushX };
+/** the metal and the print of each sort of key, by day and by night */
 const PAINT = {
   '': [
     { cap: HUE.white, light: false },
-    { cap: 0x45474a, light: true },
+    { cap: 0x2c2d30, light: true },
   ],
   ink: [
     { cap: HUE.ink, light: true },
@@ -165,7 +164,7 @@ export class Keys {
     if (n && (!this.caps || this.caps.max < n)) {
       for (const c of [this.caps, this.dark, this.light]) c?.discard();
       const cap = new Builder();
-      cap.slab(R * 2 + 6, R * 2 + 6, UP + 6, CAP, { r: R, bevel: 1.7, at: [0, 0, -UP - 6] });
+      cap.slab(R * 2 + 6, R * 2 + 6, UP + 6, CAP, { r: R, bevel: 1.8, dish: 1.1, at: [0, 0, -UP - 6] });
       this.caps = this.add(cap, n, false);
       this.dark = this.add(new Builder().blank('dark'), n * LINES, true);
       this.light = this.add(new Builder().blank('light'), n * LINES, true);
@@ -178,7 +177,7 @@ export class Keys {
       slot.slab(12, 9, 2.4, M.ink, { r: 4.4, bevel: 0.8 });
       this.slots = this.add(slot, m, false);
       const knob = new Builder();
-      knob.slab(18, 30, 13, M.white, { r: 4, bevel: 1.6, at: [0, 0, 2] });
+      knob.slab(18, 30, 13, M.white, { r: 4, bevel: 1.8, dish: 0.8, at: [0, 0, 2] });
       knob.box(2.2, 22, 1.2, M.red, { at: [0, 0, 15.2], bevel: 0.4 });
       this.knobs = this.add(knob, m, false);
     }
@@ -186,10 +185,6 @@ export class Keys {
   }
   private add(b: Builder, n: number, print: boolean): Copies {
     const c = new Copies(b.geometry(), print ? this.stage.ink : this.stage.solid, n);
-    if (print) {
-      c.layers.set(LAYER.over);
-      c.renderOrder = 15;
-    }
     this.group.add(c);
     return c;
   }
@@ -199,7 +194,7 @@ export class Keys {
   }
 
   /** Returns true while something moves. */
-  update(dt: number, px: number, py: number, over: boolean): boolean {
+  update(dt: number, px: number, py: number, over: boolean, wave: Wave | null = null): boolean {
     let moved = !this.sent;
     const { caps, dark, light } = this;
     if (caps && dark && light) {
@@ -209,7 +204,7 @@ export class Keys {
       }
       this.keys.forEach((k, i) => {
         const hover = over && Math.abs(px - k.x) < k.w / 2 && Math.abs(py - k.y) < k.h / 2;
-        k.up.to = this.pressed === k.el || k.left > 0 ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP;
+        k.up.to = this.pressed === k.el || k.left > 0 ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP - 7 * dip(wave, k.x, k.y);
         const text = k.el.textContent!.trim();
         if (this.sent && k.up.still && k.left <= 0 && text === k.text) return;
         k.left -= dt;

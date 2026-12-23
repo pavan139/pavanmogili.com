@@ -16,19 +16,22 @@ export interface Device {
   why: string;
 }
 
+/** What the page asks of a canvas. (A canvas answers the first one who asks, for good. It is only
+    ever handed finished pictures: see Gl.screen.) */
+const ASKED: WebGLContextAttributes = { antialias: false, alpha: true, depth: false, stencil: false, powerPreference: 'high-performance' };
+export const contextOf = (canvas: HTMLCanvasElement): WebGL2RenderingContext | null => canvas.getContext('webgl2', ASKED);
+
 const SOFTWARE = /swiftshader|llvmpipe|softpipe|lavapipe|software|microsoft basic render|\bwarp\b/i;
 
 /** What draws WebGL 2 here, or null when nothing does. */
-function graphics(): string | null {
+function graphics(canvas: HTMLCanvasElement): string | null {
   try {
-    const gl = document.createElement('canvas').getContext('webgl2', { powerPreference: 'high-performance' });
+    const gl = contextOf(canvas);
     if (!gl) return null;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
     // the solids need a float render target
     const able = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
-    // give the context back at once: browsers cap how many may live
-    gl.getExtension('WEBGL_lose_context')?.loseContext();
     return able ? name : null;
   } catch {
     return null;
@@ -47,14 +50,19 @@ function guess(name: string): Quality {
   return 'mid';
 }
 
-export function device(): Device {
+/** (`canvas` is the one that will be drawn on: starting up a second one would cost time) */
+export function device(canvas: HTMLCanvasElement): Device {
   const asked = new URLSearchParams(location.search).get('wall');
   if (asked === 'off') return { quality: null, pinned: true, why: 'asked' };
   // colors the visitor has chosen for everything: a drawing would not follow them
   if (matchMedia('(forced-colors: active)').matches) return { quality: null, pinned: false, why: 'forced-colors' };
-  const name = graphics();
+  const name = graphics(canvas);
   if (name === null) return { quality: null, pinned: false, why: 'no-webgl2' };
   if (asked === 'low' || asked === 'mid' || asked === 'high') return { quality: asked, pinned: true, why: 'asked' };
-  if (SOFTWARE.test(name)) return { quality: null, pinned: false, why: 'software-gl' };
+  if (SOFTWARE.test(name)) {
+    // (its memory is wanted back)
+    contextOf(canvas)?.getExtension('WEBGL_lose_context')?.loseContext();
+    return { quality: null, pinned: false, why: 'software-gl' };
+  }
   return { quality: guess(name), pinned: false, why: '' };
 }

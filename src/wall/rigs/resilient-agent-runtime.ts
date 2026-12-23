@@ -59,6 +59,8 @@ const GAP = { x: -4, w: 60 };
 const FLOOR = -92;
 /** z of the copies, the kept message and the receipts, and where they are out of sight behind the wall */
 const Z = { copy: 5, kept: 22, receipt: 26, away: -34 };
+/** (what is all the way there waits much farther back, or it would be heard to jump to where it comes in) */
+const hidden = (z: number) => (z > Z.away ? z : -900);
 
 /** the head with the pins: its height when it is up and down, and how far loose pins hang below it */
 const HEAD = { up: 94, down: 80, reach: 17 };
@@ -185,7 +187,7 @@ function build(k: Kit): Rig {
   const lift = new Spring(0);
   const dip = new Spring(0);
   /** z of a receipt: it comes from behind the wall just before it leaves the inbox */
-  const out = (since: number, c: number) => mix(Z.away, Z.receipt, ramp(-0.9, -0.1, since) * ramp(RESET + 1, RESET, c));
+  const out = (since: number, c: number) => hidden(mix(Z.away, Z.receipt, ramp(-0.9, -0.1, since) * ramp(RESET + 1, RESET, c)));
   function pose(c: number): void {
     const second = c >= SEND[1] - RISE - 0.1;
     const t = c - SEND[second ? 1 : 0];
@@ -199,7 +201,7 @@ function build(k: Kit): Rig {
     const done = free + RISE;
     const since = t > done ? (second ? c - RESET : 0) : second && t < 0 ? t + RISE + 0.1 : done - t;
     const level = clamp(since / RISE);
-    message(COPY, t > done ? OUT.x : mix(OUT.x, IN.x, ramp(0, RIDE, t)), DECK - 40 * ramp(1, 0.32, level), mix(Z.away, Z.copy, ramp(0, 0.5, level)));
+    message(COPY, t > done ? OUT.x : mix(OUT.x, IN.x, ramp(0, RIDE, t)), DECK - 40 * ramp(1, 0.32, level), hidden(mix(Z.away, Z.copy, ramp(0, 0.5, level))));
 
     // the pins: loose the first time, locked from then on
     const down = ramp(RIDE - 0.15, READ, t) * ramp(free + 0.5, free - 0.3, t);

@@ -8,45 +8,11 @@
  * is drawn exactly where the style sheet put it, however the eye moves, and whatever stands
  * out of the page shifts against it. That is what lets real text and solid parts share a page.
  */
-import {
-  Color,
-  type Camera,
-  DepthTexture,
-  GLSL3,
-  HalfFloatType,
-  LessEqualCompare,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  Mesh,
-  NearestFilter,
-  NoBlending,
-  NoToneMapping,
-  CustomBlending,
-  OneFactor,
-  OneMinusSrcAlphaFactor,
-  OrthographicCamera,
-  PerspectiveCamera,
-  RawShaderMaterial,
-  RedFormat,
-  RGBAFormat,
-  Scene,
-  UnsignedByteType,
-  UnsignedIntType,
-  Vector2,
-  Vector3,
-  Vector4,
-  WebGLRenderer,
-  WebGLRenderTarget,
-  BackSide,
-  FrontSide,
-  BufferGeometry,
-  BufferAttribute,
-  type Texture,
-  DataTexture,
-} from 'three';
-import { studio } from './env';
+import { Room, type Studio } from './env';
+import { Gl, type Program, type Target, type Uniforms } from './gl';
 import { Labels } from './labels';
 import * as S from './shader';
+import { Attribute, Geometry, Group, matrix, Mesh, Store } from './solid';
 
 export type Quality = 'low' | 'mid' | 'high';
 
@@ -60,19 +26,30 @@ interface Spec {
   cap: number;
   field: number;
   soft: number;
-  /** most pixels the canvas may have */
+  /** and of the light on the solids, which is where nearly all of the work is */
+  light: number;
+  /** how often brushed metal looks at the room, across its lines */
+  looks: number;
+  /** pixels drawn for each px of the page: an ordinary screen gets at least this many, because thin
+      edges and small print gain from a picture finer than the screen can show */
+  least: number;
+  /** and the most the canvas may have */
   pixels: number;
 }
-const SPEC: Record<Quality, Spec> = {
-  low: { solid: [8, 9, 4, 2], page: 12, shadow: 0.9, cap: 0.4, field: 0.6, soft: 0.2, pixels: 1.3e6 },
-  mid: { solid: [14, 18, 6, 2], page: 16, shadow: 1.1, cap: 0.5, field: 0.9, soft: 0.25, pixels: 2.6e6 },
-  high: { solid: [20, 30, 6, 3], page: 24, shadow: 1.35, cap: 0.6, field: 1.2, soft: 0.33, pixels: 4.2e6 },
+export const SPEC: Record<Quality, Spec> = {
+  low: { solid: [8, 9, 4, 2], page: 12, shadow: 0.9, cap: 0.4, field: 0.6, soft: 0.2, light: 0.75, looks: 3, least: 1, pixels: 4.1e6 },
+  mid: { solid: [14, 18, 6, 2], page: 16, shadow: 1.1, cap: 0.5, field: 0.9, soft: 0.25, light: 1, looks: 3, least: 1.25, pixels: 5.2e6 },
+  high: { solid: [20, 30, 6, 3], page: 24, shadow: 1.35, cap: 0.6, field: 1.2, soft: 0.33, light: 1.25, looks: 5, least: 1.5, pixels: 8.4e6 },
 };
+/** How fine the maps are: a part of the spec, less on a machine that has to save. */
+type Maps = Pick<Spec, 'shadow' | 'cap' | 'field' | 'soft' | 'light'>;
 
 /** Nothing may stand farther out of the page than this. */
 export const TOP = 320;
 const PAD = 72;
+/** how many texels of a finer map go into one of a coarser map, across */
 const POOL = 4;
+const TALL = 8;
 
 export interface View {
   /** the area drawn, in page px */
@@ -85,149 +62,149 @@ export interface View {
   eyeZ: number;
 }
 
-/** what is drawn in which pass: prints and glass cast no shadow and leave no height */
-export const LAYER = { solid: 0, wall: 1, over: 2, wallCap: 3 } as const;
+/** What a solid is drawn with. Print and clear parts lie over the rest: they cast no shadow. */
+export class Paint {
+  constructor(
+    readonly program: Program,
+    readonly over = 0,
+  ) {}
+}
 
 export class Stage {
-  readonly renderer: WebGLRenderer;
-  readonly scene = new Scene();
-  readonly labels = new Labels();
-  /** what every solid is drawn with, and clear parts */
-  readonly solid: RawShaderMaterial;
-  readonly glass: RawShaderMaterial;
-  readonly ink: RawShaderMaterial;
-  readonly light = new Vector3(-0.47, 0.6, 0.86).normalize();
-  private readonly eye = new PerspectiveCamera();
-  private readonly front = new OrthographicCamera();
+  readonly gl: Gl;
+  readonly scene = new Group();
+  readonly labels: Labels;
+  /** what every solid is drawn with, and print, and clear parts */
+  readonly solid: Paint;
+  readonly ink: Paint;
+  readonly glass: Paint;
+  private readonly lamp: Program;
+  /** toward the key light */
+  readonly light = unit(-0.47, 0.6, 0.86);
   private readonly spec: Spec;
-  private readonly shade: RawShaderMaterial;
-  private readonly shadeBack: RawShaderMaterial;
-  private readonly cap: RawShaderMaterial;
-  private readonly pool: RawShaderMaterial;
-  private readonly veil: RawShaderMaterial;
-  private readonly soft: RawShaderMaterial;
-  private readonly field: RawShaderMaterial;
-  private readonly wallMat: RawShaderMaterial;
-  private readonly wallCap: RawShaderMaterial;
-  private readonly quadScene = new Scene();
-  private readonly quad: Mesh;
+  private readonly shade: Program;
+  private readonly shadeBack: Program;
+  private readonly cap: Program;
+  private readonly pool: Program;
+  private readonly tall: Program;
+  private readonly taller: Program;
+  private readonly high: Program;
+  private readonly block: Program;
+  private readonly near: Program;
+  private readonly veil: Program;
+  private readonly soft: Program;
+  private readonly field: Program;
+  private readonly wallMat: Program;
+  private readonly wallCap: Program;
+  private readonly room: Room;
+  private readonly rooms: (Studio | undefined)[] = [];
   private wall: Mesh | null = null;
-  private wall2: Mesh | null = null;
-  private shRT!: WebGLRenderTarget;
-  private backRT!: WebGLRenderTarget;
-  private poolRT!: WebGLRenderTarget;
-  private capRT!: WebGLRenderTarget;
-  private veilRT!: WebGLRenderTarget;
-  private softRT!: WebGLRenderTarget;
-  private fieldRT!: WebGLRenderTarget;
+  private shRT!: Target;
+  private backRT!: Target;
+  private poolRT!: Target;
+  private tallRT!: Target;
+  private tallerRT!: Target;
+  private highRT!: Target;
+  private capRT!: Target;
+  private blockRT!: Target;
+  private nearRT!: Target;
+  private veilRT!: Target;
+  private softRT!: Target;
+  private fieldRT!: Target;
+  private lightRT!: Target;
+  private readonly blocks: number;
+  private maps!: Maps;
   private size = '';
-  private env: ReturnType<typeof studio>[] = [];
   private readonly u;
-  private ratio = 1;
   /** 0 day, 1 night */
   private dark = -1;
   readonly stats = { ms: 0, calls: 0, triangles: 0 };
-  /** the driver refused a shader (three.js would log it, and draw nothing) */
-  private refused = false;
+  /** what is in sight: solids, and what lies over them */
+  private readonly solids: Mesh<Paint>[] = [];
+  private readonly overs: Mesh<Paint>[] = [];
 
-  constructor(canvas: HTMLCanvasElement, readonly quality: Quality) {
+  /** (`size` is what resize() takes. A driver that is busy with shaders keeps everyone waiting who
+      asks it for a canvas of another size, so that comes first.) */
+  constructor(canvas: HTMLCanvasElement, readonly quality: Quality, size: Parameters<Stage['resize']>) {
     this.spec = SPEC[quality];
-    const r = new WebGLRenderer({ canvas, antialias: true, alpha: false, stencil: false, powerPreference: 'high-performance' });
-    r.autoClear = false;
-    r.toneMapping = NoToneMapping;
-    r.setPixelRatio(1);
-    r.info.autoReset = false;
-    r.debug.onShaderError = (gl, program, vertex, fragment) => {
-      this.refused = true;
-      console.warn('[wall] no shader', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
-    };
-    this.renderer = r;
-    this.scene.matrixWorldAutoUpdate = true;
-
+    this.blocks = quality === 'high' ? 16 : 8;
+    const g = (this.gl = new Gl(canvas));
+    this.labels = new Labels(g, Math.max(size[2], SPEC[quality].least));
     const L = this.light;
     this.u = {
-      uEye: { value: new Vector3() },
+      uEye: { value: [0, 0, 0] },
       uL: { value: L },
-      uKey: { value: new Color(1, 1, 1) },
-      uSoft: { value: 0.15 },
-      uSky: { value: new Color(1, 1, 1) },
-      uSkyTilt: { value: new Vector3(-0.12, 0.42, 0.1) },
+      uKey: { value: [1, 1, 1] },
+      uSoft: { value: 0.19 },
+      uSky: { value: [1, 1, 1] },
+      uSkyTilt: { value: [-0.12, 0.42, 0.1] },
       uEnvI: { value: 1 },
-      uEnv: { value: null as Texture | null },
       uEnvLod: { value: 5 },
-      uSh: { value: null as Texture | null },
-      uShBack: { value: null as Texture | null },
-      uShMap: { value: new Vector4() },
-      uShZ: { value: new Vector2(TOP, 1 / (TOP + 24)) },
-      uSlope: { value: new Vector2(L.x / L.z, L.y / L.z) },
+      uShMap: { value: [0, 0, 0, 0] },
+      uShZ: { value: [TOP, 1 / (TOP + 24)] },
+      uSlope: { value: [L[0] / L[2], L[1] / L[2]] },
       uShCell: { value: 6 },
-      uCap: { value: null as Texture | null },
-      uCapMap: { value: new Vector4() },
+      uCapMap: { value: [0, 0, 0, 0] },
       uCapPx: { value: 0.5 },
-      uAtlas: { value: this.labels.texture },
-      uPic: { value: blank() },
-      uVeil: { value: null as Texture | null },
       uVeilPx: { value: 0.5 },
-      uSoftMap: { value: null as Texture | null },
-      uSoftUv: { value: new Vector4() },
-      uFieldMap: { value: null as Texture | null },
-      uFieldUv: { value: new Vector4() },
-      uFrom: { value: null as Texture | null },
-    };
+      uSoftUv: { value: [0, 0, 0, 0] },
+      uFieldUv: { value: [0, 0, 0, 0] },
+      uView: { value: matrix() },
+      uLightMap: { value: [0, 0, 1, 1] },
+      uLightPx: { value: [1, 1] },
+      uDeep: { value: [1, 1, 1] },
+    } satisfies Uniforms;
+    this.resize(...size);
     const taps = (n: [number, number, number, number], reach: number, stride = 3.1) => ({
+      SHORT: stride === 3.1 ? 1 : 0,
       SEEK: n[0],
       TAPS: n[1],
       DIRS: n[2],
       STEPS: n[3],
       STRIDE: stride.toFixed(1),
       REACH: reach.toFixed(1),
+      ...patterns(n[0], n[1], n[2]),
     });
-    const make = (vertexShader: string, fragmentShader: string, defines: Record<string, string | number> = {}) =>
-      new RawShaderMaterial({ glslVersion: GLSL3, uniforms: this.u, vertexShader, fragmentShader, defines, blending: NoBlending });
     const none = taps([1, 1, 1, 1], 8);
-    this.solid = make(S.SOLID_VERT, S.SOLID_FRAG, taps(this.spec.solid, 26));
-    this.glass = make(S.SOLID_VERT, S.GLASS_FRAG, none);
-    // printed labels: the solids' own light, with little to spend on a few thin strokes
-    this.ink = make(S.SOLID_VERT, S.SOLID_FRAG, { ...taps([5, 6, 4, 2], 26), PRINT: 1 });
-    this.ink.polygonOffset = true;
-    this.ink.polygonOffsetFactor = this.ink.polygonOffsetUnits = -1;
-    for (const m of [this.glass, this.ink]) Object.assign(m, { transparent: true, depthWrite: false, blending: CustomBlending, blendSrc: OneFactor, blendDst: OneMinusSrcAlphaFactor });
-    this.cap = make(S.CAP_VERT, S.CAP_FRAG, none);
-    this.shade = make(S.SHADOW_VERT, S.SHADOW_FRAG);
-    this.shade.colorWrite = false;
-    this.shade.side = FrontSide;
-    this.shadeBack = make(S.SHADOW_VERT, S.SHADOW_FRAG);
-    this.shadeBack.side = BackSide;
-    this.pool = make(S.QUAD_VERT, S.POOL_FRAG, { POOL });
-    this.veil = make(S.QUAD_VERT, S.VEIL_FRAG, none);
-    this.soft = make(S.QUAD_VERT, S.SOFT_FRAG, taps([48, 1, 16, 5], 42, 2.4));
-    this.field = make(S.QUAD_VERT, S.FIELD_FRAG, taps([1, this.spec.page, 1, 1], 42));
-    this.wallMat = make(S.WALL_VERT, S.WALL_FRAG, none);
-    this.wallCap = make(S.WALL_VERT, S.WALL_CAP_FRAG, none);
-    this.wallCap.allowOverride = false;
-    for (const m of [this.pool, this.veil, this.soft, this.field]) Object.assign(m, { depthTest: false, depthWrite: false });
-
-    const tri = new BufferGeometry();
-    tri.setAttribute('position', new BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
-    this.quad = new Mesh(tri, this.pool);
-    this.quad.frustumCulled = false;
-    this.quadScene.add(this.quad);
+    this.lamp = g.program(S.LIGHT_VERT, S.LIGHT_FRAG, taps(this.spec.solid, 26));
+    const looks = { ...none, LOOKS: this.spec.looks };
+    this.solid = new Paint(g.program(S.SOLID_VERT, S.SOLID_FRAG, looks));
+    // printed labels lie in the light of what they are printed on
+    this.ink = new Paint(g.program(S.SOLID_VERT, S.SOLID_FRAG, { ...looks, PRINT: 1 }), 1);
+    this.glass = new Paint(g.program(S.SOLID_VERT, S.GLASS_FRAG, none), 2);
+    this.cap = g.program(S.CAP_VERT, S.CAP_FRAG, none);
+    this.shade = g.program(S.SHADOW_VERT, S.SHADOW_FRAG);
+    this.shadeBack = this.shade;
+    const pool = (step: number, around = 0, height = '(t).r') => g.program(S.QUAD_VERT, S.POOL_FRAG, { STEP: step, AROUND: around, 'HEIGHT(t)': height });
+    const { shadow, cap } = this.spec;
+    this.pool = pool(POOL);
+    this.tall = pool(TALL, 0, '(uShZ.x - (t).r / uShZ.y)');
+    this.taller = pool(2);
+    // (as far as the widest shadow reaches, and as far as the longest look across the page)
+    this.high = pool(1, Math.ceil((52 * shadow) / (2 * TALL)));
+    this.block = pool(this.blocks, 0, '(t).a');
+    this.near = pool(1, Math.ceil(((this.spec.solid[3] > 2 ? 102 : 36) * cap) / this.blocks));
+    this.veil = g.program(S.QUAD_VERT, S.VEIL_FRAG, none);
+    this.soft = g.program(S.QUAD_VERT, S.SOFT_FRAG, taps([this.spec.page * 5, 1, 16, 5], 42, 2.4));
+    this.field = g.program(S.QUAD_VERT, S.FIELD_FRAG, taps([1, this.spec.page, 1, 1], 42));
+    this.wallMat = g.program(S.WALL_VERT, S.WALL_FRAG, none);
+    this.wallCap = g.program(S.WALL_VERT, S.WALL_CAP_FRAG, none);
+    this.room = new Room(g);
+    g.bind('uAtlas', this.labels.texture);
     this.setNight(0);
   }
 
-  /** Room light, 0 day to 1 night. Two studios are kept and the nearer one is reflected. */
+  /** Room light, 0 day to 1 night. */
   setNight(k: number): void {
     if (k === this.dark) return;
     this.dark = k;
-    const n = k > 0.5 ? 1 : 0;
-    this.env[n] ??= studio(this.renderer, this.light, n);
-    this.u.uEnv.value = this.env[n]!.texture;
-    this.u.uEnvLod.value = this.env[n]!.lod;
     // together, sky and key light a bare page to exactly 1 (see WALL_FRAG)
     const key = 0.6 + 0.06 * k;
-    this.u.uKey.value.setRGB(1.008, 1, 0.985).multiplyScalar(key / this.light.z);
-    this.u.uSky.value.setRGB(0.99, 1, 1.012).multiplyScalar((1 - key) / (1 + this.u.uSkyTilt.value.z * 0.78));
-    this.u.uEnvI.value = 1;
+    const { uKey, uSky, uSkyTilt } = this.u;
+    const strong = key / this.light[2];
+    uKey.value = [1.008 * strong, strong, 0.985 * strong];
+    const sky = (1 - key) / (1 + uSkyTilt.value[2]! * 0.78);
+    uSky.value = [0.99 * sky, sky, 1.012 * sky];
   }
 
   /** The page's own colors, as bands down the page: [bottom of the band in px, color]. */
@@ -243,95 +220,95 @@ export class Stage {
       for (let k = 0; k < 4; k++) col.push(...c);
       idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
     }
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
-    g.setAttribute('aWall', new BufferAttribute(new Float32Array(col), 3));
-    g.setIndex(idx);
-    if (!this.wall) {
-      this.wall = new Mesh(g, this.wallMat);
-      this.wall2 = new Mesh(g, this.wallCap);
-      for (const m of [this.wall, this.wall2]) m.frustumCulled = false;
-      this.wall.renderOrder = 10;
-      this.wall.layers.set(LAYER.wall);
-      this.wall2.layers.set(LAYER.wallCap);
-      this.scene.add(this.wall, this.wall2);
-    } else {
-      this.wall.geometry.dispose();
-      this.wall.geometry = this.wall2!.geometry = g;
-    }
+    this.wall?.geometry.free?.();
+    const g = new Geometry(new Uint16Array(idx));
+    g.set('position', new Attribute(new Store(new Float32Array(pos)), 3));
+    g.set('aWall', new Attribute(new Store(new Float32Array(col)), 3));
+    this.wall = new Mesh(g, null);
   }
 
-  /** The most pixels the canvas may have at this quality. */
-  get budget(): number {
-    return this.spec.pixels;
-  }
-
-  /** `ratio` is drawing-buffer pixels per CSS px (see Pace.ratio). */
-  resize(width: number, height: number, ratio: number): void {
-    this.ratio = ratio;
-    const key = `${width}|${height}|${this.ratio.toFixed(3)}`;
+  /** `ratio` is drawing-buffer pixels per CSS px, and `share` how much of the full work goes into
+      the light, 0 to 1 (see Pace). */
+  resize(width: number, height: number, ratio: number, share = 1): void {
+    this.gl.screen(Math.round(width * ratio), Math.round(height * ratio), ratio > 2.2);
+    const p = this.spec;
+    const s: Maps = (this.maps = {
+      shadow: Math.min(p.shadow, Math.max(0.9, p.shadow * share)),
+      cap: Math.max(0.4, p.cap * share),
+      field: Math.max(0.6, p.field * share),
+      soft: Math.max(0.2, p.soft * share),
+      light: Math.min(ratio, Math.max(0.5, p.light * share)),
+    });
+    const key = [width, height, ...Object.values(s).map((v) => v.toFixed(3))].join(' ');
     if (key === this.size) return;
-    const old = this.size.split('|');
     this.size = key;
-    this.renderer.setSize(Math.round(width * this.ratio), Math.round(height * this.ratio), false);
-    if (old[0] === String(width) && old[1] === String(height)) return;
-    for (const t of [this.shRT, this.backRT, this.poolRT, this.capRT, this.veilRT, this.softRT, this.fieldRT]) t?.dispose();
-    const s = this.spec;
+    for (const t of [this.shRT, this.backRT, this.poolRT, this.tallRT, this.tallerRT, this.highRT, this.capRT, this.blockRT, this.nearRT, this.veilRT, this.softRT, this.fieldRT, this.lightRT]) t?.free();
+    const g = this.gl;
     const up = (v: number, m: number) => Math.ceil(v / m) * m;
-    const reachX = Math.abs(this.u.uSlope.value.x) * TOP;
-    const reachY = Math.abs(this.u.uSlope.value.y) * TOP;
+    const reachX = Math.abs(this.u.uSlope.value[0]!) * TOP;
+    const reachY = Math.abs(this.u.uSlope.value[1]!) * TOP;
     const cell = 2 * POOL;
-    const sw = Math.min(4096, up((width + reachX + 80) * s.shadow, cell));
-    const sh = Math.min(4096, up((height + reachY + 80) * s.shadow, cell));
-    const depth = new DepthTexture(sw, sh, UnsignedIntType);
-    depth.compareFunction = LessEqualCompare;
-    depth.minFilter = depth.magFilter = LinearFilter;
-    this.shRT = new WebGLRenderTarget(sw, sh, { format: RedFormat, type: UnsignedByteType, minFilter: NearestFilter, magFilter: NearestFilter, depthTexture: depth, generateMipmaps: false });
-    const half = { format: RedFormat, type: HalfFloatType, generateMipmaps: false } as const;
-    this.backRT = new WebGLRenderTarget(sw / 2, sh / 2, { ...half, minFilter: NearestFilter, magFilter: NearestFilter });
-    this.poolRT = new WebGLRenderTarget(sw / cell, sh / cell, { ...half, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false });
+    const sw = Math.min(4096, up((width + reachX + 80) * s.shadow, 2 * TALL));
+    const sh = Math.min(4096, up((height + reachY + 80) * s.shadow, 2 * TALL));
+    this.shRT = g.target(sw, sh, 'shadow', { smooth: true });
+    this.backRT = g.target(sw / 2, sh / 2, 'number', { solid: true });
+    this.poolRT = g.target(sw / cell, sh / cell, 'number', { smooth: true });
+    this.tallRT = g.target(sw / TALL, sh / TALL, 'number');
+    this.tallerRT = g.target(sw / TALL / 2, sh / TALL / 2, 'number');
+    this.highRT = g.target(sw / TALL / 2, sh / TALL / 2, 'number');
     const cw = up((width + PAD * 2) * s.cap, 32);
     const ch = up((height + PAD * 2) * s.cap, 32);
-    this.capRT = new WebGLRenderTarget(cw, ch, { format: RGBAFormat, type: HalfFloatType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter });
-    this.veilRT = new WebGLRenderTarget(sw / 2, sh / 2, { format: RedFormat, type: UnsignedByteType, generateMipmaps: true, minFilter: LinearMipmapLinearFilter, magFilter: LinearFilter, depthBuffer: false });
-    const flat = { type: HalfFloatType, generateMipmaps: false, minFilter: LinearFilter, magFilter: LinearFilter, depthBuffer: false } as const;
-    this.softRT = new WebGLRenderTarget(Math.ceil(width * s.soft) + 4, Math.ceil(height * s.soft) + 4, { ...flat, format: RGBAFormat });
-    this.fieldRT = new WebGLRenderTarget(Math.ceil(width * s.field) + 2, Math.ceil(height * s.field) + 2, { ...flat, format: RedFormat });
-    this.u.uSh.value = depth;
-    this.u.uShBack.value = this.poolRT.texture;
-    this.u.uCap.value = this.capRT.texture;
-    this.u.uVeil.value = this.veilRT.texture;
-    this.u.uSoftMap.value = this.softRT.texture;
-    this.u.uFieldMap.value = this.fieldRT.texture;
+    this.capRT = g.target(cw, ch, 'color', { mips: true, solid: true });
+    this.blockRT = g.target(cw / this.blocks, ch / this.blocks, 'number');
+    this.nearRT = g.target(cw / this.blocks, ch / this.blocks, 'number');
+    this.veilRT = g.target(sw / 2, sh / 2, 'byte', { mips: true });
+    this.softRT = g.target(Math.ceil(width * s.soft) + 4, Math.ceil(height * s.soft) + 4, 'color', { smooth: true });
+    this.fieldRT = g.target(Math.ceil(width * s.field) + 2, Math.ceil(height * s.field) + 2, 'number', { smooth: true });
+    this.lightRT = g.target(Math.ceil(width * s.light), Math.ceil(height * s.light), 'color', { deep: true });
+    g.bind('uLight', this.lightRT.texture);
+    g.bind('uLightZ', this.lightRT.depth!);
+    g.bind('uSh', this.shRT.texture);
+    g.bind('uShBack', this.poolRT.texture);
+    g.bind('uHigh', this.highRT.texture);
+    g.bind('uNear', this.nearRT.texture);
+    g.bind('uCap', this.capRT.texture);
+    g.bind('uVeil', this.veilRT.texture);
+    g.bind('uSoftMap', this.softRT.texture);
+    g.bind('uFieldMap', this.fieldRT.texture);
     this.u.uVeilPx.value = s.shadow / 2;
     this.u.uShCell.value = cell / s.shadow;
     this.u.uCapPx.value = s.cap;
   }
 
-  private pass(target: WebGLRenderTarget | null, camera: Camera, over: RawShaderMaterial | null, layers: number[], clear?: [number, number, number, number]): void {
-    const r = this.renderer;
-    this.scene.overrideMaterial = over;
-    camera.layers.disableAll();
-    for (const l of layers) camera.layers.enable(l);
-    r.setRenderTarget(target);
-    if (clear) {
-      r.setClearColor(new Color().setRGB(clear[0], clear[1], clear[2]), clear[3]);
-      r.clear(true, true, false);
+  /** Finds everything that is to be drawn, and where it stands. */
+  private gather(q: Group): void {
+    if (!q.visible) return;
+    q.place();
+    if (q instanceof Mesh) {
+      this.gl.send(q.geometry);
+      ((q.material as Paint).over ? this.overs : this.solids).push(q as Mesh<Paint>);
     }
-    r.render(this.scene, camera);
+    for (const c of q.children) this.gather(c);
   }
-  private fill(target: WebGLRenderTarget, material: RawShaderMaterial): void {
-    this.quad.material = material;
-    this.renderer.setRenderTarget(target);
-    this.renderer.render(this.quadScene, this.front);
+  /** Draws everything that is solid. */
+  private all(p: Program): void {
+    p.use(this.u);
+    for (const m of this.solids) this.gl.draw(m, p);
   }
 
   render(v: View): void {
     const t0 = performance.now();
-    const { u, spec: s, front, eye } = this;
-    this.renderer.info.reset();
-    this.labels.flush(this.renderer);
-    u.uEye.value.set(v.eyeX, -v.eyeY, v.eyeZ);
+    const { u, maps: s, gl: g } = this;
+    const { gl } = g;
+    g.stats.calls = g.stats.triangles = 0;
+    this.labels.flush();
+    this.solids.length = this.overs.length = 0;
+    this.gather(this.scene);
+    const n = this.dark > 0.5 ? 1 : 0;
+    const room = (this.rooms[n] ??= this.room.build(this.light, n));
+    g.bind('uEnv', room.texture, gl.TEXTURE_CUBE_MAP);
+    u.uEnvLod.value = room.lod;
+    u.uEye.value = [v.eyeX, -v.eyeY, v.eyeZ];
     const y1 = -v.top;
     const y0 = y1 - v.height;
 
@@ -341,93 +318,172 @@ export class Stage {
     const cell = (2 * POOL) / s.shadow;
     const sw = this.shRT.width / s.shadow;
     const sh = this.shRT.height / s.shadow;
-    const sx = snap(-40 + Math.min(0, -u.uSlope.value.x * TOP), cell);
-    const sy = snap(y0 - 40 + Math.min(0, -u.uSlope.value.y * TOP), cell);
-    u.uShMap.value.set(1 / sw, 1 / sh, -sx / sw, -sy / sh);
+    const sx = snap(-40 + Math.min(0, -u.uSlope.value[0]! * TOP), cell);
+    const sy = snap(y0 - 40 + Math.min(0, -u.uSlope.value[1]! * TOP), cell);
+    u.uShMap.value = [1 / sw, 1 / sh, -sx / sw, -sy / sh];
 
     const big = 16 / s.cap;
     const cw = this.capRT.width / s.cap;
     const ch = this.capRT.height / s.cap;
     const cx = snap(-PAD, big);
     const cy = snap(y0 - PAD, big);
-    u.uCapMap.value.set(1 / cw, 1 / ch, -cx / cw, -cy / ch);
-    front.left = cx;
-    front.right = cx + cw;
-    front.bottom = cy;
-    front.top = cy + ch;
-    front.near = 0;
-    front.far = TOP + 60;
-    front.position.set(0, 0, TOP + 10);
-    front.updateProjectionMatrix();
+    u.uCapMap.value = [1 / cw, 1 / ch, -cx / cw, -cy / ch];
 
-    this.pass(this.shRT, front, this.shade, [LAYER.solid], [0, 0, 0, 0]);
-    this.scene.matrixWorldAutoUpdate = false;
-    this.pass(this.backRT, front, this.shadeBack, [LAYER.solid], [0, 0, 0, 0]);
-    u.uFrom.value = this.backRT.texture;
-    this.fill(this.poolRT, this.pool);
-    this.pass(this.capRT, front, this.cap, [LAYER.solid, LAYER.wallCap], [0, 0, 0, 0]);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    g.into(this.shRT);
+    this.all(this.shade);
+    gl.cullFace(gl.FRONT);
+    g.into(this.backRT);
+    this.all(this.shadeBack);
+    const reduce = (from: Target, to: Target, p: Program) => {
+      g.bind('uFrom', from.texture);
+      g.fill(to, p, u);
+    };
+    reduce(this.backRT, this.poolRT, this.pool);
+    reduce(this.shRT, this.tallRT, this.tall);
+    reduce(this.tallRT, this.tallerRT, this.taller);
+    reduce(this.tallerRT, this.highRT, this.high);
+
+    // straight from the front
+    const far = TOP + 60;
+    u.uView.value = [2 / cw, 0, 0, 0, 0, 2 / ch, 0, 0, 0, 0, -2 / far, 0, -1 - (2 * cx) / cw, -1 - (2 * cy) / ch, (2 * (TOP + 10)) / far - 1, 1];
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.cullFace(gl.BACK);
+    g.into(this.capRT);
+    this.all(this.cap);
+    if (this.wall) {
+      this.wallCap.use(u);
+      g.draw(this.wall, this.wallCap);
+    }
+    g.shrink(this.capRT);
+    reduce(this.capRT, this.blockRT, this.block);
+    reduce(this.blockRT, this.nearRT, this.near);
 
     // the light on the bare page (these maps move in whole texels too)
-    const over = (map: Vector4, t: WebGLRenderTarget, res: number, edge: number) => {
+    const over = (t: Target, res: number, edge: number) => {
       const w = t.width / res;
       const h = t.height / res;
-      map.set(1 / w, 1 / h, edge / res / w, -snap(y0 - edge / res, 1 / res) / h);
+      return [1 / w, 1 / h, edge / res / w, -snap(y0 - edge / res, 1 / res) / h];
     };
-    over(u.uSoftUv.value, this.softRT, s.soft, 1);
-    over(u.uFieldUv.value, this.fieldRT, s.field, 0);
-    this.fill(this.veilRT, this.veil);
-    this.fill(this.softRT, this.soft);
-    this.fill(this.fieldRT, this.field);
+    u.uSoftUv.value = over(this.softRT, s.soft, 1);
+    u.uFieldUv.value = over(this.fieldRT, s.field, 0);
+    g.fill(this.veilRT, this.veil, u);
+    g.fill(this.softRT, this.soft, u);
+    g.fill(this.fieldRT, this.field, u);
 
     // the window frame, seen from the eye
     const near = v.eyeZ - TOP - 8;
-    const k = near / v.eyeZ;
-    eye.position.copy(u.uEye.value);
-    eye.updateMatrixWorld();
-    eye.projectionMatrix.makePerspective((0 - v.eyeX) * k, (v.width - v.eyeX) * k, (y1 + v.eyeY) * k, (y0 + v.eyeY) * k, near, v.eyeZ + 60);
-    eye.projectionMatrixInverse.copy(eye.projectionMatrix).invert();
-    this.pass(null, eye, null, [LAYER.solid, LAYER.wall, LAYER.over], [0, 0, 0, 1]);
-    this.scene.matrixWorldAutoUpdate = true;
+    const end = v.eyeZ + 60;
+    u.uView.value = frustum(v.eyeX, -v.eyeY, v.eyeZ, v.width, y0, y1, near, end);
+    const { width: lw, height: lh } = this.lightRT;
+    const [px, py] = [v.width / lw, v.height / lh];
+    u.uLightMap.value = [px / 2, y0 + py / 2, px, py];
+    u.uLightPx.value = [lw / g.canvas.width, lh / g.canvas.height];
+    u.uDeep.value = [end * near, end, end - near];
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    // (of two parts at the same depth the first one drawn stays: see Builder.geometry)
+    gl.depthFunc(gl.LESS);
+    g.into(this.lightRT);
+    this.all(this.lamp);
+    g.into(null);
+    // (The side of a tall part right in front of the eye is a sliver, too thin for the graphics card
+    // to tell how deep it lies. Pushed back a little, it cannot show through what hides it.)
+    gl.enable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(0.05, 0);
+    this.all(this.solid.program);
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.polygonOffset(-1, -1);
+    gl.depthFunc(gl.LEQUAL);
+    if (this.wall) {
+      this.wallMat.use(u);
+      g.draw(this.wall, this.wallMat);
+    }
+    gl.enable(gl.BLEND);
+    gl.depthMask(false);
+    // print first, then clear parts, the farthest first
+    this.overs.sort((a, b) => a.material.over - b.material.over || a.matrixWorld.elements[14]! - b.matrixWorld.elements[14]!);
+    let paint: Paint | null = null;
+    for (const m of this.overs) {
+      if (m.material !== paint) {
+        paint = m.material;
+        paint.program.use(u);
+        if (paint === this.ink) gl.enable(gl.POLYGON_OFFSET_FILL);
+        else gl.disable(gl.POLYGON_OFFSET_FILL);
+      }
+      g.draw(m, paint.program);
+    }
+    gl.disable(gl.POLYGON_OFFSET_FILL);
+    gl.disable(gl.BLEND);
+    gl.depthMask(true);
+    g.show();
     this.stats.ms = performance.now() - t0;
-    this.stats.calls = this.renderer.info.render.calls;
-    this.stats.triangles = this.renderer.info.render.triangles;
+    this.stats.calls = g.stats.calls;
+    this.stats.triangles = g.stats.triangles;
   }
 
-  /** Compiles every shader without blocking the page. */
+  /** Waits for the shaders, without blocking the page. */
   async warm(): Promise<void> {
-    const all = new Scene();
-    const g = this.quad.geometry;
-    for (const m of [this.solid, this.ink, this.glass, this.cap, this.shade, this.shadeBack, this.pool, this.veil, this.soft, this.field, this.wallMat, this.wallCap]) all.add(new Mesh(g, m));
-    await this.renderer.compileAsync(all, this.front);
+    await this.gl.ready([this.lamp, this.solid.program, this.ink.program, this.glass.program, this.cap, this.shade, this.pool, this.tall, this.taller, this.high, this.block, this.near, this.veil, this.soft, this.field, this.wallMat, this.wallCap, ...this.room.programs]);
   }
 
   /**
-   * What is wrong with the picture just drawn, or null. A driver can refuse a shader or a render
-   * target without an exception, and the page would go black. Only for the first picture: it
-   * waits for the graphics card.
+   * What is wrong with the picture just drawn, or null. A driver can refuse a render target
+   * without an exception, and the page would go black. Only for the first picture: it waits for
+   * the graphics card.
    */
   fault(): string | null {
-    if (this.refused) return 'shader-refused';
-    const gl = this.renderer.getContext();
+    const { gl, canvas } = this.gl;
     const error = gl.getError();
     if (error === gl.INVALID_FRAMEBUFFER_OPERATION || error === gl.OUT_OF_MEMORY) return `webgl-error-${error}`;
     // a column of pixels near the left edge, where the wall is bare: dark by night, never black
-    const { height } = this.renderer.domElement;
-    const column = new Uint8Array(height * 4);
-    gl.readPixels(2, 0, 1, height, gl.RGBA, gl.UNSIGNED_BYTE, column);
+    const column = new Uint8Array(canvas.height * 4);
+    gl.readPixels(2, 0, 1, canvas.height, gl.RGBA, gl.UNSIGNED_BYTE, column);
     return column.some((v, i) => i % 4 < 3 && v > 8) ? null : 'black-picture';
   }
 
   dispose(): void {
-    for (const t of [this.shRT, this.backRT, this.poolRT, this.capRT, this.veilRT, this.softRT, this.fieldRT]) t?.dispose();
-    for (const e of this.env) e?.dispose();
-    this.labels.dispose();
-    this.renderer.dispose();
+    this.gl.dispose();
   }
 }
 
-function blank(): Texture {
-  const t = new DataTexture(new Uint8Array([200, 200, 200, 255]), 1, 1);
-  t.needsUpdate = true;
-  return t;
+/**
+ * Where the shaders take their samples: spread evenly over a circle, turn after turn by the
+ * golden angle, or in a ring of directions. Written out as numbers, so that no pixel has to work
+ * out a sine. A sample of a shadow counts the less the farther out it is.
+ */
+function patterns(seek: number, taps: number, dirs: number): Record<string, string> {
+  const at = (i: number, n: number, turn: number) => {
+    const r = Math.sqrt((i + 0.5) / n);
+    return [r * Math.cos(i * 2.399963 + turn), r * Math.sin(i * 2.399963 + turn), r] as const;
+  };
+  const list = (kind: string, n: number, row: (i: number) => readonly number[]) =>
+    `${kind}[${n}](${Array.from({ length: n }, (_, i) => `${kind}(${row(i).map((v) => v.toFixed(6)).join(', ')})`).join(', ')})`;
+  const counts = Array.from({ length: taps }, (_, i) => Math.exp((-1.5 * (i + 0.5)) / taps));
+  const all = counts.reduce((a, b) => a + b, 0);
+  return {
+    SEEK_LIST: list('vec3', seek, (i) => at(i, seek, 0.7)),
+    TAP_LIST: list('vec3', taps, (i) => [...at(i, taps, 2.1).slice(0, 2), counts[i]! / all]),
+    CLOSE_LIST: list('vec2', 5, (i) => at(i, 5, 2.1).slice(0, 2)),
+    WAY_LIST: list('vec2', dirs, (i) => [Math.cos(((i + 0.35) * 2 * Math.PI) / dirs), Math.sin(((i + 0.35) * 2 * Math.PI) / dirs)]),
+  };
+}
+
+const unit = (x: number, y: number, z: number): [number, number, number] => {
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l];
+};
+
+/** What the eye sees through the window: a frame as wide as the page, from y0 up to y1, on the wall. */
+function frustum(x: number, y: number, z: number, width: number, y0: number, y1: number, near: number, far: number): number[] {
+  // where the edges of the window are, one px in front of the eye
+  const [l, r, b, t] = [-x / z, (width - x) / z, (y0 - y) / z, (y1 - y) / z];
+  const [sx, sy] = [2 / (r - l), 2 / (t - b)];
+  const [ox, oy] = [(r + l) / (r - l), (t + b) / (t - b)];
+  const [c, d] = [-(far + near) / (far - near), (-2 * far * near) / (far - near)];
+  // (moving the eye to the origin comes first)
+  return [sx, 0, 0, 0, 0, sy, 0, 0, ox, oy, c, -1, -sx * x - ox * z, -sy * y - oy * z, -c * z + d, z];
 }

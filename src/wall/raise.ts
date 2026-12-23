@@ -3,11 +3,11 @@
  * selecting, finding and screen readers) and is drawn as solid letters cut from the same
  * outlines, in the same place, at the same size.
  */
-import { Group } from 'three';
-import { Builder, discard } from './build';
+import { Builder } from './build';
 import { known, letter, METRICS } from './glyph';
 import { Part } from './parts';
-import { Spring } from './rig';
+import { dip, Spring, type Wave } from './rig';
+import { Group } from './solid';
 import type { Stage } from './stage';
 import { M, type Surf } from './surf';
 
@@ -25,6 +25,10 @@ export class Raised {
   readonly group = new Group();
   private readonly letters: Letter[] = [];
   private readonly depth: number;
+  private readonly size: number;
+  /** the letters are there, or never will be */
+  ready = false;
+  private color = 0x1c1d20;
   private risen = false;
   /** seconds since it was told to rise */
   private age = -1;
@@ -32,35 +36,44 @@ export class Raised {
   top: number;
   bottom: number;
   left: number;
-  private readonly from: { x: number; y: number };
+  private readonly from = { x: 0, y: 0 };
   /** what the letters were cut for: as long as this is the same, they only have to be moved */
   private readonly cut: string;
 
   constructor(
     private readonly stage: Stage,
     readonly el: HTMLElement,
-    surf: Surf,
     /** page px of the document's top left corner in client coordinates */
     ox: number,
     oy: number,
     /** letters that answer to the pointer are drawn one by one; the rest in one piece */
     private readonly live: boolean,
   ) {
-    const css = getComputedStyle(el);
-    const fs = parseFloat(css.fontSize);
     const box = el.getBoundingClientRect();
+    const fs = (this.size = parseFloat(getComputedStyle(el).fontSize));
     this.cut = cutOf(el, box);
     this.top = box.top - oy;
     this.bottom = box.bottom - oy;
     this.left = box.left - ox;
-    this.from = { x: this.left, y: this.top };
     this.depth = Number(el.dataset.raise) ? Number(el.dataset.raise) * fs : fs * 0.2;
+    // The text itself is shown until there are letters. A translated page can have some that there
+    // is no outline for: then it stays.
+    el.classList.add('is-plain');
+    this.ready = [...el.textContent!].some((ch) => !known(ch));
+  }
+
+  /** Cuts the letters out. That takes a moment, so it is done when the heading comes near. */
+  cutOut(ox: number, oy: number): void {
+    const { el, stage, live, size: fs } = this;
+    this.ready = true;
+    this.follow(ox, oy);
+    this.group.position.set(0, 0, 0);
+    this.from.x = this.left;
+    this.from.y = this.top;
     stage.scene.add(this.group);
-    // A translated page can have letters there is no outline for: then the text itself is shown.
-    const plain = [...el.textContent!].some((ch) => !known(ch));
-    el.classList.toggle('is-plain', plain);
-    if (plain) return;
-    const bevel = Math.max(0.6, Math.min(3, fs * 0.014));
+    el.classList.remove('is-plain');
+    const surf = headingSurf;
+    const bevel = Math.max(0.7, Math.min(4, fs * 0.024));
     const steps = fs > 90 ? 12 : 7;
     const range = document.createRange();
     const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
@@ -84,7 +97,7 @@ export class Raised {
         const cy = live ? my : 0;
         for (const g of outlines) {
           const f = (p: readonly [number, number]): [number, number] => [x - cx + p[0] * fs, cy - y + p[1] * fs];
-          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: fs > 90 ? 2 : 1, crease: 28, back: live, side: SIDES });
+          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: bevel > 2 ? 3 : bevel > 1.2 ? 2 : 1, crease: 28, back: live, side: SIDES });
         }
         if (live) {
           const part = new Part(b.geometry(), stage.solid);
@@ -101,6 +114,8 @@ export class Raised {
     }
     all = null;
     for (const l of this.letters) l.part.scale.z = 0.001;
+    this.paint(this.color);
+    if (this.risen) this.settle();
   }
 
   /** The heading is somewhere else on the page now. False: it reads or breaks differently, so cut it again. */
@@ -116,6 +131,7 @@ export class Raised {
 
   /** Take the color the page asks for (ink by day, white by night). */
   paint(hex: number): void {
+    this.color = hex;
     for (const l of this.letters) l.part.paint(hex);
   }
 
@@ -135,7 +151,7 @@ export class Raised {
   }
 
   /** The pointer, in page px; returns false when nothing moved. */
-  update(dt: number, px: number, py: number, over: boolean, down: boolean): boolean {
+  update(dt: number, px: number, py: number, over: boolean, down: boolean, wave: Wave | null = null): boolean {
     if (!this.risen) return false;
     px -= this.group.position.x;
     py += this.group.position.y;
@@ -154,6 +170,7 @@ export class Raised {
         l.tiltY.to = (dx / reach) * k * 0.34;
         l.tiltX.to = (dy / reach) * k * 0.34;
         if (down && d < reach * 0.6) l.up.to = 0.35;
+        l.up.to *= 1 - 0.6 * dip(wave, l.x + this.group.position.x, l.y - this.group.position.y);
       }
       if (l.up.still && l.tiltX.still && l.tiltY.still) return;
       moved = true;
@@ -172,7 +189,7 @@ export class Raised {
   }
 
   dispose(): void {
-    for (const l of this.letters) discard(l.part.geometry);
+    for (const l of this.letters) l.part.discard();
     this.group.removeFromParent();
   }
 }
@@ -180,6 +197,6 @@ export class Raised {
 /** The words of a heading, their size, and the box they were broken into. */
 const cutOf = (el: HTMLElement, box: DOMRect): string => `${el.textContent} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
 
-/** Built as sign letters are: a satin face in the page's color, and steel around the sides. */
-export const headingSurf: Surf = { ...M.ink, r: 0.5, k: 0.1 };
-const SIDES: Surf = { c: 0xbfc2c6, r: 0.3, m: 1, p: 0 };
+/** Cut from thick plate: a brushed face in the page's color, and darker sides. */
+const headingSurf: Surf = { ...M.steelY, r: 0.36 };
+const SIDES: Surf = { c: 0x6e7176, r: 0.3, m: 1, p: 0 };

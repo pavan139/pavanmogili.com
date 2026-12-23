@@ -15,19 +15,21 @@ import { ask } from '../../content';
 import { watch, type Reading } from '../../page/search/live';
 import type { Answer } from '../../page/search/search';
 import { rrect, type V2 } from '../build';
-import { SIZE, Spring, clamp, ease, mix, seenAt, type Eye, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, ease, mix, ramp, seenAt, type Eye, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips } from '../shared';
 import { HUE, M } from '../surf';
 
 /** which of the questions under the search field comes first: this one has matches all over the wall */
 const FIRST = 2;
 /** seconds into an example: the scores come in, the passages are quoted, all go back, and the next one */
-const SCORE = 1.4;
-const QUOTE = 2.8;
-const BACK = 8;
-const NEXT = 9.8;
+const SCORE = 1.2;
+const QUOTE = 3.3;
+const BACK = 7.3;
+const NEXT = 10.7;
 /** and how long the examples hold off after someone has used the field or tapped a tile */
 const PAUSE = 6;
+/** seconds a tile takes to get to another height */
+const MOVE = 0.6;
 
 const NOTHING: Reading = { scores: null, quoted: [], answered: false };
 
@@ -39,6 +41,9 @@ async function build(k: Kit): Promise<Rig> {
   const s = k.still;
   /** the scale of everything that is not a tile */
   const u = small ? 0.58 : 1;
+  /** px per second: how fast word of a new question gets round, and how fast the head goes at the most */
+  const spread = small ? 450 : 830;
+  const pace = small ? 240 : 420;
 
   // ------------------------------------------------------------------ the frame
   const field = small ? { w: 340, h: 326, y: 24, cols: 25, gap: 1.5 } : { w: 1130, h: 242, y: 21, cols: 45, gap: 2.4 };
@@ -64,13 +69,15 @@ async function build(k: Kit): Promise<Rig> {
   const tile = { w: stepX - field.gap, h: stepY - field.gap, deep: 110 * u };
   const x = new Float32Array(n);
   const y = new Float32Array(n);
-  /** how tall it is when nothing is asked, how tall it is to be, when it hears of it, and now */
+  /** how tall it is when nothing is asked, how tall it is to be, what it has heard of that, and when it hears the rest */
   const rest = new Float32Array(n);
   const aim = new Float32Array(n);
   const goal = new Float32Array(n);
   const wait = new Float32Array(n);
-  const z = new Float32Array(n);
-  const speed = new Float32Array(n);
+  /** the height it comes from, the one it goes to, and how much of that is behind it, 0 to 1 */
+  const from = new Float64Array(n);
+  const to = new Float64Array(n);
+  const gone = new Float32Array(n).fill(1);
   /** its color, as it is to be and now: from 1, red, for a quoted one, to -1, dark, for one without a match */
   const hue = new Float32Array(n);
   const tone = new Float32Array(n);
@@ -85,11 +92,12 @@ async function build(k: Kit): Promise<Rig> {
     spot[i] = count[gray[i]!]!++;
     x[i] = -field.w / 2 + (Math.floor(i / rows) + 0.5) * stepX;
     y[i] = field.y + field.h / 2 - ((i % rows) + 0.5) * stepY;
-    rest[i] = aim[i] = goal[i] = z[i] = (9 + 38 * clamp((p.text.length - 25) / 190)) * u;
+    rest[i] = aim[i] = goal[i] = (9 + 38 * clamp((p.text.length - 25) / 190)) * u;
+    to[i] = rest[i]!;
   });
   readmes++;
   const sets = [M.white, M.enamel(0xc6cace)].map((surf, g) => k.copies(count[g]!, (b) => void b.box(tile.w, tile.h, tile.deep, surf, { at: [0, 0, -tile.deep / 2], bevel: small ? 0.8 : 1.2 })));
-  for (let i = 0; i < n; i++) sets[gray[i]!]!.at(spot[i]!, x[i]!, y[i]!, z[i]!);
+  for (let i = 0; i < n; i++) sets[gray[i]!]!.at(spot[i]!, x[i]!, y[i]!, rest[i]!);
 
   // ------------------------------------------------------------------ the bridge and the reading head
   const bridge = k.part((b) => {
@@ -109,9 +117,10 @@ async function build(k: Kit): Promise<Rig> {
     undefined,
     bridge,
   );
-  const start = x[Math.floor(n * 0.3)]!;
-  const headX = new Spring(start, start, 24, 1);
-  const headY = new Spring(field.y, field.y, 34, 1);
+  /** where the head is to go, and what moves it */
+  const target = { x: x[Math.floor(n * 0.3)]!, y: field.y };
+  const headX = new Spring(target.x, target.x, 36);
+  const headY = new Spring(target.y, target.y, 36);
 
   // ------------------------------------------------------------------ the bars
   const barH = small ? 19 : 25;
@@ -138,8 +147,9 @@ async function build(k: Kit): Promise<Rig> {
   /** what the page's search is reading, and what the wall shows: that, or an example */
   let page: Reading = NOTHING;
   let now: Reading = NOTHING;
-  /** the best match, or -1 */
+  /** the best match, or -1, and the tile that the head has come to */
   let best = -1;
+  let reached = -1;
   /** seconds since the last reading, and since the example began */
   let since = 0;
   let clock = 0;
@@ -166,7 +176,8 @@ async function build(k: Kit): Promise<Rig> {
     best = -1;
     if (scores) for (let i = 0; i < n; i++) if (scores[i]! > (best < 0 ? 0 : scores[best]!)) best = i;
     if (r.answered) best = r.quoted[0] ?? -1;
-    const from = best < 0 ? headX.x : x[best]!;
+    const fromX = best < 0 ? headX.x : x[best]!;
+    const fromY = best < 0 ? headY.x : y[best]!;
     const most = Math.max(6, best < 0 || !scores ? 0 : scores[best]!);
     for (let i = 0; i < n; i++) {
       // (without a match it stays a low part of the skyline)
@@ -174,7 +185,7 @@ async function build(k: Kit): Promise<Rig> {
       aim[i] = scores ? rest[i]! * 0.3 + 64 * u * match : rest[i]!;
       hue[i] = scores ? clamp(match * 2) - 1 : 0;
       // (a tile that is waiting already will hear of this in its turn)
-      if (wait[i]! <= 0) wait[i] = Math.abs(x[i]! - from) * (small ? 0.0014 : 0.0006) + 0.001;
+      if (wait[i]! <= 0) wait[i] = Math.hypot(x[i]! - fromX, y[i]! - fromY) / spread + 0.001;
     }
     r.quoted.forEach((i, place) => {
       hue[i] = 1;
@@ -248,37 +259,51 @@ async function build(k: Kit): Promise<Rig> {
       } else goal[i] = aim[i]!;
       const touched = i === over || i === picked;
       const want = touched ? Math.min(goal[i]! + 10 * u, roof) : goal[i]!;
-      const was = z[i]!;
-      speed[i]! += ((want - was) * 170 - speed[i]! * 20) * dt;
-      z[i]! += speed[i]! * dt;
-      if (all || (Math.abs(want - z[i]!) < 0.05 && Math.abs(speed[i]!) < 0.5)) {
-        z[i] = want;
-        speed[i] = 0;
-      } else moving = true;
       const set = sets[gray[i]!]!;
-      if (z[i] !== was) set.lift(spot[i]!, z[i]!);
+      // (one that is on its way comes to rest before it goes on)
+      if (to[i] !== want && (all || gone[i] === 1)) {
+        from[i] = to[i]!;
+        to[i] = want;
+        gone[i] = 0;
+      }
+      if (gone[i]! < 1) {
+        gone[i] = all ? 1 : Math.min(1, gone[i]! + dt / MOVE);
+        set.lift(spot[i]!, mix(from[i]!, to[i]!, ramp(0, 1, gone[i]!)));
+        moving = true;
+      }
       // (a tile that waits for its height waits for its color too)
-      const to = touched ? Math.max(0, hue[i]!) : hue[i]!;
-      if (tone[i] !== to && (all || wait[i]! <= 0)) {
-        const v = all || Math.abs(to - tone[i]!) < 0.02 ? to : ease(tone[i]!, to, 10, dt);
+      const color = touched ? Math.max(0, hue[i]!) : hue[i]!;
+      if (tone[i] !== color && (all || wait[i]! <= 0)) {
+        const v = all || Math.abs(color - tone[i]!) < 0.02 ? color : ease(tone[i]!, color, 7, dt);
         tone[i] = v;
         set.tint(spot[i]!, v > 0 ? HUE.red : HUE.graphite, v > 0 ? v : v * -0.5);
         moving = true;
       }
     }
 
-    // the head sets out when the best match has been the same for a moment
     const at = picked >= 0 ? picked : best;
-    if (at >= 0 && (all || since > 0.25)) {
-      headX.to = above(x[at]!, middle, aim[at]!);
-      headY.to = above(y[at]!, 0, aim[at]!);
+    if (at >= 0) {
+      const goX = above(x[at]!, middle, aim[at]!);
+      const goY = above(y[at]!, 0, aim[at]!);
+      // the head sets out when the best match has been the same for a moment
+      if (all || since > 0.25) {
+        target.x = goX;
+        target.y = goY;
+      }
+      if (all || Math.hypot(headX.x - goX, headY.x - goY) < 8) reached = at;
     }
-    if (all) [headX, headY].forEach((v) => v.set(v.to));
+    if (all) {
+      headX.set(target.x);
+      headY.set(target.y);
+    }
+    // (on a long way it keeps an even speed)
+    const most = pace * dt;
+    headX.to += clamp(target.x - headX.to, -most, most);
+    headY.to += clamp(target.y - headY.to, -most, most);
     bridge.position.x = headX.step(dt);
     head.position.y = headY.step(dt);
-    const there = Math.abs(headX.x - headX.to) < 8 && since > 0.25;
 
-    const named = over >= 0 && hovered > 0.12 ? over : at >= 0 && (there || all) ? at : -1;
+    const named = over >= 0 && hovered > 0.12 ? over : at === reached ? at : -1;
     flips[0]!.show(0, headline(named));
     flips[1]!.show(0, named < 0 ? '' : passages[named]!.repo);
     flips[2]!.show(0, named < 0 ? '' : passages[named]!.section, 0.06);

@@ -37,12 +37,12 @@ const TRAY = 3;
  */
 const GOOD = { lift: -0.45, end: 2.5 };
 const BAD = { lift: -2.1, eject: -1.7, open: -0.8, swing: 1.95, drop: 2.55, end: 6.1 };
-const SINK = 0.38;
 const PRESS = 1.3;
+/** When the lowest tile of the stack comes down, and by how much each one follows the one below it. */
+const SINK = 0.35;
+const WAVE = 0.12;
 /** Seconds that each thing takes: the two belts, a tile of the stack, the head, the gate, the tray. */
-const TAKES = { feed: 1.25, leave: 2.15, sink: 1, head: 0.75, gate: 1.25, tray: 0.9 };
-/** The tiles of the stack set off one after the other, from the lowest up. */
-const WAVE = 0.11;
+const TAKES = { feed: 1.25, leave: 2.15, sink: 1.15, head: 0.75, gate: 1.25, tray: 0.9 };
 
 interface Layout {
   /** thickness of plates and bars, 1 in the wide slot */
@@ -337,6 +337,8 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the cases
   const deep = high + 6 * u;
+  /** so far down, a tile with its pins is behind the wall */
+  const sunk = 45 * u;
   const field = (n: number) => k.copies(n * PINS, (b) => void b.cyl(L.pin, deep, M.white, { at: [0, 0, -deep], segs: 14, bevel: 1.1 * u }));
   const answers = k.copies(PAIRS, (b) => void b.prism(rrect(tile, tile, 5 * u), thick, M.gray, { bevel: 1.2 * u }));
   const answerPins = field(PAIRS);
@@ -476,19 +478,28 @@ function build(k: Kit): Rig {
       up.to = j === over ? 5 * u : 0;
       if (all) up.set(up.to);
       const x = j < 0 ? mix(comp, L.end, left) : j > 0 ? feed : mix(feed, comp, fed);
-      const z = j < 0 && left >= 1 ? -900 : belt + up.step(f.dt);
+      // a new pair comes up from behind the wall, under the cover, and one that has left is gone
+      const below = j < PAIRS - 2 ? 0 : sunk * (1 - ramp(GOOD.lift, SINK, clock));
+      const z = j < 0 && left >= 1 ? -900 : belt + up.step(f.dt) - below;
       layAnswer(q, x, tileY(j, 1), z);
-      layTile(inPair[q]!, x, tileY(j, 0), pairs[q]!.out ? -900 : z);
+      if (!pairs[q]!.out) layTile(inPair[q]!, x, tileY(j, 0), z);
     }
 
     // the cases in the tray move up toward the box, and the one that is taken out follows them
     const { out } = previous();
     const shifted = out ? ramp(BAD.eject, BAD.eject + TAKES.tray, clock) : 1;
     const down = out ? ramp(BAD.eject + 0.25, BAD.eject + 0.35 + TAKES.tray, clock) : 1;
+    // (it is over the belt for the first two thirds of its way)
     layTile(inTray[0]!, comp, mix(lane - row / 2, L.tray, down), mix(belt, floor, ramp(0.65, 1, down)));
     for (let q = 1; q < TRAY; q++) layTile(inTray[q]!, comp - L.shift * (q - 1 + shifted), L.tray, floor);
+    if (out) {
+      // the oldest one makes room in the box: it goes down behind the wall
+      const below = ramp(BAD.eject, BAD.eject + 0.5, clock);
+      layTile(inPair[(now - 1) % PAIRS]!, comp - L.shift * (TRAY - 1), L.tray, below < 1 ? floor - sunk * below : -900);
+    }
 
-    // the ribs run on as far as the tiles do, and go back to the start of their belt behind the wall
+    // The ribs run on as far as the tiles do, and go back to the start of their belt behind the wall.
+    // (The second belt counts from the first fault found here, which is the one in the still picture.)
     const run1 = (now + fed) * (comp - feed);
     const run2 = (now - ROUND * TRAY - FAULTY + left) * (L.end - comp);
     for (let i = 0; i < ribs1; i++) {

@@ -7,14 +7,17 @@
  *   [data-rig]    a slot for an instrument, named after its file in src/wall/rigs
  *   [data-key]    a link or button drawn as a key, and [data-fader], a slider (keys.ts)
  */
+import { Explainer, partAt, reword } from './explain';
 import { Keys } from './keys';
 import { Pace } from './pace';
-import { Kit, type Frame, type Rig, type RigModule, Spring, clamp, eyeDistance } from './rig';
-import { headingSurf, Raised } from './raise';
+import { Kit, type Frame, type Region, type Rig, type RigModule, Spring, clamp, dip, ease, eyeDistance, type Wave } from './rig';
+import { Raised } from './raise';
 import type { Near, Sound, Touch } from './sound';
-import { Stage, type Quality } from './stage';
+import { SPEC, Stage, type Quality } from './stage';
 
 const RIGS = import.meta.glob<{ default: RigModule }>('./rigs/*.ts');
+/** Fetches an instrument's file ahead of its turn. (Should that fail, the wall will ask again.) */
+export const ahead = (name: string): void => void RIGS[`./rigs/${name}.ts`]!().catch(() => {});
 
 interface Slot {
   el: HTMLElement;
@@ -35,6 +38,12 @@ interface Slot {
   frame: Frame;
   /** it said it has nothing more to do until something changes */
   resting: boolean;
+  /** the figure it stands in, the line under it, and what that says now */
+  figure: Element;
+  line: HTMLElement | null;
+  said: string;
+  /** how fast its time goes: slower while one of its parts is explained */
+  tempo: number;
 }
 
 export interface WallOptions {
@@ -50,26 +59,34 @@ export interface WallOptions {
 
 /** CSS colors the browser hands back are always rgb(): turn one into a number. */
 const probe = document.createElement('i');
+const hexes = new Map<string, number>();
 function toHex(css: string): number {
-  probe.style.color = '';
-  probe.style.color = css;
-  document.body.append(probe);
-  const m = getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['223', '225', '227'];
-  probe.remove();
-  return (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2]);
+  let hex = hexes.get(css);
+  if (hex === undefined) {
+    probe.style.color = '';
+    probe.style.color = css;
+    document.body.append(probe);
+    const m = getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['223', '225', '227'];
+    probe.remove();
+    hexes.set(css, (hex = (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2])));
+  }
+  return hex;
 }
 
-/**
- * Pixels drawn for each px of the page, at least. An ordinary screen gets a picture finer than it
- * can show: thin edges and small print gain the most from that.
- */
-const LEAST: Record<Quality, number> = { low: 1, mid: 1.25, high: 1.5 };
+/** A window nobody has touched for this long, in ms, stands still until somebody does. */
+const FORGOTTEN = 180_000;
+/** The least time between two pictures, in ms: some screens ask for 240 a second. A strong machine
+    may draw 120 or 144 of them, the others save their strength. */
+const APART: Record<Quality, number> = { low: 9, mid: 9, high: 5 };
 
 export class Wall {
   readonly stage: Stage;
   private readonly slots: Slot[] = [];
   private raised: Raised[] = [];
   private readonly keys: Keys;
+  private readonly explainer: Explainer;
+  /** the part that was tapped or reached with the keyboard, and until when it is explained */
+  private held: { slot: Slot; part: Region; until: number } | null = null;
   private readonly eyeX = new Spring(0, 0, 16);
   private readonly eyeY = new Spring(0, 0, 16);
   private pointer = { x: -1e4, y: -1e4, over: false, down: false };
@@ -80,7 +97,13 @@ export class Wall {
   private page = 0;
   private over = 0;
   private lastScroll = -1;
+  /** where the page was at the last picture */
+  private wasAt = 0;
   private last = 0;
+  /** when somebody was last here */
+  private seenAt = performance.now();
+  /** the shaders are ready, so it can draw */
+  private able = false;
   private dirty = 3;
   private raf = 0;
   private running = false;
@@ -100,43 +123,79 @@ export class Wall {
   private readonly near: (Near & Slot)[] = [];
   private readonly touch = matchMedia('(pointer: coarse)').matches;
   private first = true;
+  /** something was set down on the page: where, and how far the wave from it has come */
+  private wave: Wave | null = null;
   /** frames drawn (for tests) */
   frames = 0;
 
   constructor(private readonly o: WallOptions) {
     this.calm = o.calm;
-    this.stage = new Stage(o.canvas, o.quality);
+    this.over = this.touch ? 130 : 100;
+    this.page = o.root.offsetHeight;
+    this.stage = new Stage(o.canvas, o.quality, this.canvasSize(o.root.clientWidth, innerHeight));
+    this.explainer = new Explainer(this.stage);
     this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x, y) => this.touched(what, x, y));
-    this.over = this.touch ? 150 : 100;
-    for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) {
-      this.slots.push({
-        el,
-        name: el.dataset.rig!,
-        x: 0,
-        y: 0,
-        w: 0,
-        h: 0,
-        state: 'idle',
-        mod: null,
-        kit: null,
-        rig: null,
-        built: '',
-        rise: new Spring(0, 0, 22),
-        frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
-        resting: false,
-      });
-    }
+    for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) this.add(el, el.dataset.rig!);
+  }
+
+  /** One more place for an instrument. */
+  add(el: HTMLElement, name: string): void {
+    this.slots.push({
+      el,
+      name,
+      x: 0,
+      y: 0,
+      w: 0,
+      h: 0,
+      state: 'idle',
+      mod: null,
+      kit: null,
+      rig: null,
+      built: '',
+      rise: new Spring(0, 0, 22),
+      frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
+      resting: false,
+      figure: el.closest('figure') ?? el,
+      line: el.closest('figure')?.querySelector('.says') ?? null,
+      said: '',
+      tempo: 1,
+    });
+    if (this.able) this.relayout();
+  }
+
+  /** How large the canvas is for a window of this size, and how many pixels are drawn for each px. */
+  private canvasSize(width: number, height: number): [width: number, height: number, ratio: number, share: number] {
+    const H = Math.min(this.page, height + this.over * 2);
+    const { least, pixels } = SPEC[this.o.quality];
+    return [width, H, this.pace.ratio(Math.max(least, Math.min(devicePixelRatio || 1, 3)), width, H, pixels), this.pace.scale];
   }
 
   async start(): Promise<void> {
-    await this.stage.warm();
+    // the shaders are translated while the page is measured and the first things are built
+    let waiting = true;
+    const refused = this.stage
+      .warm()
+      .then(() => null, (err: unknown) => err)
+      .finally(() => (waiting = false));
     this.theme();
     this.layout();
+    this.listen();
+    while (waiting && !this.ended) {
+      this.prepare(-this.o.root.getBoundingClientRect().top);
+      await new Promise((next) => setTimeout(next, 4));
+    }
+    const why = await refused;
+    if (why) throw why;
+    this.able = true;
+    this.wake();
+  }
+
+  private listen(): void {
     const onMove = (e: PointerEvent) => {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
       this.pointer.over = e.pointerType !== 'touch';
-      this.wake();
+      this.visited();
     };
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerdown', (e) => {
@@ -148,7 +207,7 @@ export class Wall {
         const [x, y] = [e.clientX - box.left, e.clientY - box.top];
         if (this.raised.some((r) => r.group.visible && r.holds(x, y))) this.touched('letter', x, y);
       }
-      this.wake();
+      this.visited();
     }, { passive: true });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {
       this.pointer.down = false;
@@ -159,10 +218,10 @@ export class Wall {
       this.pointer.over = false;
       this.wake();
     });
-    addEventListener('scroll', () => this.wake(), { passive: true });
+    for (const n of ['scroll', 'keydown', 'focus']) addEventListener(n, () => this.visited(), { passive: true });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.stop();
-      else this.wake();
+      else this.visited();
       this.hear();
     });
     // the page moves under the canvas when text reflows, a fold opens or a picture arrives
@@ -173,7 +232,6 @@ export class Wall {
     const words = new MutationObserver(() => this.relayout());
     for (const el of this.o.root.querySelectorAll('[data-raise]')) words.observe(el, { childList: true, characterData: true, subtree: true });
     this.o.root.addEventListener('click', (e) => this.click(e));
-    this.wake();
   }
 
   /** Read the colors again after the lights change. */
@@ -274,10 +332,14 @@ export class Wall {
     this.o.canvas.width = this.o.canvas.height = 1;
   }
 
+  /** Somebody is here. */
+  private visited(): void {
+    this.seenAt = performance.now();
+    this.wake();
+  }
   wake(): void {
     this.dirty = Math.max(this.dirty, 2);
-    // (there is nothing to draw on before the page has been measured once)
-    if (this.running || this.ended || document.hidden || !this.height) return;
+    if (this.running || this.ended || document.hidden || !this.able) return;
     this.running = true;
     this.rested = true;
     this.last = performance.now();
@@ -323,8 +385,9 @@ export class Wall {
     this.sharp = devicePixelRatio;
     // a phone's address bar comes and goes: only a clear change of height counts there
     if (wide || Math.abs(h - this.height) > (this.touch ? 130 : 0)) this.height = h;
-    const H = Math.min(this.page, this.height + this.over * 2);
-    this.stage.resize(w, H, this.pace.ratio(Math.max(LEAST[this.o.quality], Math.min(this.sharp || 1, 2)), w, H, this.stage.budget));
+    const size = this.canvasSize(w, this.height);
+    const H = size[1];
+    this.stage.resize(...size);
     const c = this.o.canvas;
     c.style.width = `${w}px`;
     c.style.height = `${H}px`;
@@ -340,7 +403,7 @@ export class Wall {
           were.delete(el);
           return was;
         }
-        const r = new Raised(this.stage, el, headingSurf, box.left, box.top, el.tagName === 'H1');
+        const r = new Raised(this.stage, el, box.left, box.top, el.tagName === 'H1');
         this.colorOf(r);
         if (was || this.calm) r.settle();
         return r;
@@ -368,6 +431,8 @@ export class Wall {
     s.kit!.root.position.set(s.x + s.w / 2, -(s.y + s.h / 2), 0);
   }
   private drop(s: Slot): void {
+    if (s.kit) this.explainer.leave(s.kit);
+    if (this.held?.slot === s) this.held = null;
     s.rig?.dispose?.();
     s.kit?.dispose();
     s.kit = s.rig = null;
@@ -417,8 +482,18 @@ export class Wall {
         s.resting = false;
         this.wake();
       };
+      kit.splash = (x, y) => {
+        this.wave = { x: s.x + s.w / 2 + x * scale, y: s.y + s.h / 2 - y * scale, r: 0 };
+        this.wake();
+      };
+      kit.say = (text) => {
+        if (text === s.said || !s.line) return;
+        s.said = text;
+        reword(s.line, () => (s.line!.textContent = s.said));
+      };
       const rig = await mod.build(kit);
       kit.finish();
+      if (kit.parts.length) this.stepper(s);
       if (this.ended || key !== this.sizeKey(s)) {
         rig.dispose?.();
         kit.dispose();
@@ -446,23 +521,87 @@ export class Wall {
     this.wake();
   }
 
+  /** A button for the keyboard, seen by nobody: it goes through the parts of an instrument. */
+  private stepper(s: Slot): void {
+    if (s.el.querySelector('[data-parts]')) return;
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'visually-hidden';
+    button.dataset.parts = '';
+    button.textContent = 'Explain the next part';
+    const status = document.createElement('span');
+    status.className = 'visually-hidden';
+    status.role = 'status';
+    s.el.append(button, status);
+    button.addEventListener('click', () => {
+      const parts = s.kit?.parts.filter((p) => p.w > 0) ?? [];
+      const was = this.held?.slot === s ? parts.indexOf(this.held.part) : -1;
+      const part = parts[(was + 1) % parts.length];
+      if (!part) return;
+      this.held = { slot: s, part, until: Infinity };
+      const text = [`${part.name}.`, part.plain, part.exact].map((t) => (typeof t === 'function' ? t() : (t ?? '')));
+      status.textContent = text.join(' ');
+      this.visited();
+    });
+    button.addEventListener('blur', () => {
+      if (this.held?.slot === s) this.held = null;
+      this.wake();
+    });
+  }
+
   private click(e: MouseEvent): void {
+    if (this.touch) this.held = null;
     if ((e.target as HTMLElement).closest('a, button, input, select, summary, label')) return;
     const box = this.o.root.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
     for (const s of this.slots) {
-      if (!s.rig?.press || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
+      if (!s.rig || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
       const k = s.kit!.scale;
-      s.rig.press((x - s.x - s.w / 2) / k, (s.y + s.h / 2 - y) / k);
+      const [rx, ry] = [(x - s.x - s.w / 2) / k, (s.y + s.h / 2 - y) / k];
+      // a finger cannot point without pressing, so what it touched is explained for a while
+      const part = this.touch ? partAt(s.kit!, rx, ry, s.frame.eye) : null;
+      if (part) this.held = { slot: s, part, until: performance.now() + 8000 };
+      s.rig.press?.(rx, ry);
       s.resting = false;
       this.wake();
     }
   }
 
+  /**
+   * Gets things ready before they come into the window: fetches an instrument's file, cuts the
+   * letters of a heading, builds an instrument. One at a time, the closest first, because each
+   * takes a moment. Tells whether it did something.
+   */
+  private prepare(scroll: number): boolean {
+    const vh = this.height;
+    const away = (top: number, bottom: number) => Math.max(scroll - bottom, top - scroll - vh) / vh;
+    const box = this.o.root.getBoundingClientRect();
+    let cut: Raised | null = null;
+    let nearest = 0.9;
+    for (const r of this.raised) {
+      if (r.ready) continue;
+      const far = away(r.top, r.bottom);
+      // (one that can be seen does not wait for its turn)
+      if (far <= 0) r.cutOut(box.left, box.top);
+      else if (far < nearest) [cut, nearest] = [r, far];
+    }
+    let next: Slot | null = null;
+    for (const s of this.slots) {
+      if (!s.w) continue;
+      const far = away(s.y, s.y + s.h);
+      if (far < 2.5 && s.state === 'idle') void this.load(s);
+      if (far < nearest && s.state === 'loaded') [next, nearest] = [s, far];
+    }
+    if (next) void this.build(next, next.mod!);
+    else cut?.cutOut(box.left, box.top);
+    return !!next || !!cut;
+  }
+
   private readonly tick = (now: number): void => {
     this.raf = requestAnimationFrame(this.tick);
     const raw = now - this.last;
+    if (raw < APART[this.o.quality]) return;
     this.last = now;
     const dt = clamp(raw / 1000, 0.001, 0.05);
     if (this.o.adapt && !this.rested) {
@@ -480,6 +619,10 @@ export class Wall {
     const scroll = -box.top;
     const vh = this.height;
     let busy = false;
+    // (such a frame says nothing about how fast this machine draws)
+    if (this.prepare(scroll)) this.rested = busy = true;
+    // whatever nobody looks at rests; what is heard goes on
+    const still = this.paused || (!this.loud && now - this.seenAt > FORGOTTEN);
     if (scroll !== this.lastScroll) {
       this.lastScroll = scroll;
       this.dirty = 2;
@@ -499,28 +642,31 @@ export class Wall {
     const py = p.y - box.top;
     const far = eyeDistance(vh, this.calm);
 
+    if (this.wave) {
+      busy = true;
+      this.wave.r += dt * 820;
+      if (this.wave.r > Math.max(this.width, vh) * 1.4) this.wave = null;
+    }
+    const { wave } = this;
+
     // headings
     for (const r of this.raised) {
-      const seen = r.bottom > scroll - 60 && r.top < scroll + vh + 60;
+      const seen = r.ready && r.bottom > scroll - 60 && r.top < scroll + vh + 60;
       r.group.visible = seen;
       if (!seen) continue;
       if (r.top < scroll + vh * 0.92) r.rise(this.first ? 0.15 : 0);
-      if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down)) busy = true;
+      if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down, wave)) busy = true;
     }
 
-    if (this.keys.update(dt, px, py, p.over)) busy = true;
+    if (this.keys.update(dt, px, py, p.over, wave)) busy = true;
 
-    // instruments: fetch and build them before they arrive, move only the ones in the window
-    let next: Slot | null = null;
-    let nearest = 0.9;
+    // only the instruments in the window move
     this.near.length = 0;
+    if (this.held && (now > this.held.until || this.held.slot.state !== 'ready')) this.held = null;
+    let asked: Slot | null = this.held?.slot ?? null;
+    let part: Region | null = this.held?.part ?? null;
     for (const s of this.slots) {
-      if (!s.w) continue;
-      // how far it is outside of the window, in windows
-      const away = Math.max(scroll - s.y - s.h, s.y - scroll - vh) / vh;
-      if (away < 2.5 && s.state === 'idle') void this.load(s);
-      if (away < nearest && s.state === 'loaded') [next, nearest] = [s, away];
-      if (s.state !== 'ready') continue;
+      if (!s.w || s.state !== 'ready') continue;
       const seen = s.y + s.h > scroll - 160 && s.y < scroll + vh + 160;
       const kit = s.kit!;
       kit.root.visible = seen;
@@ -528,9 +674,9 @@ export class Wall {
       this.near.push(s as Near & Slot);
       const f = s.frame;
       if (s.y < scroll + vh * 0.94) s.rise.to = 1;
-      if (!s.rise.still) {
+      if (!s.rise.still || wave) {
         busy = true;
-        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt));
+        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt)) * (1 - 0.25 * dip(wave, s.x + s.w / 2, s.y + s.h / 2, s.w / 3));
       }
       const inside = p.over || p.down;
       const was = f.pointer.over;
@@ -543,35 +689,31 @@ export class Wall {
       f.eye.x = (this.width / 2 + this.eyeX.x - s.x - s.w / 2) / kit.scale;
       f.eye.y = (s.y + s.h / 2 - scroll - vh / 2 - this.eyeY.x) / kit.scale;
       f.eye.z = far / kit.scale;
+      if (f.pointer.over && p.over && !this.held) [asked, part] = [s, partAt(kit, f.pointer.x, f.pointer.y, f.eye)];
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
-      f.dt = this.paused ? 0 : dt;
+      s.tempo = ease(s.tempo, asked === s && part ? kit.tempo : 1, 3, dt);
+      f.dt = still ? 0 : dt * s.tempo;
       f.t += f.dt;
-      if (s.resting && !this.dirty) continue;
-      if (this.paused && !this.dirty) continue;
+      if ((s.resting || still) && !this.dirty) continue;
       try {
         s.resting = s.rig!.update?.(f) === false || this.calm;
       } catch (err) {
         this.fail(s, err);
         continue;
       }
-      if (!s.resting && !this.paused) busy = true;
+      if (!s.resting && !still) busy = true;
     }
 
-    // building one takes a frame or two, so they take turns, the one closest to the eye first
-    if (next) {
-      void this.build(next, next.mod!);
-      // (such a frame says nothing about how fast this machine draws)
-      this.rested = true;
-      busy = true;
-    }
+    if (this.explainer.update(dt, asked?.kit ?? null, part, asked?.figure ?? null, !!this.held)) busy = true;
+    if (this.held && this.held.until < Infinity) busy = true;
 
     if (busy) this.dirty = Math.max(this.dirty, 1);
     if (this.dirty > 0) {
       this.dirty--;
       this.draw(scroll, vh, far);
-      if (this.loud && !this.calm && !this.paused && this.audio?.state === 'running')
+      if (this.loud && !this.calm && !still && this.audio?.state === 'running')
         this.sound?.listen(dt, this.near, { top: scroll, width: this.width, height: vh, pointer: p.over ? { x: px, y: py } : null });
       if (this.first) {
         const fault = this.stage.fault();
@@ -587,7 +729,10 @@ export class Wall {
 
   private draw(scroll: number, vh: number, far: number): void {
     const H = Math.min(this.page, this.height + this.over * 2);
-    const top = Math.round(clamp(scroll - (H - vh) / 2, 0, Math.max(0, this.page - H)));
+    // a little ahead in the direction of travel: a phone scrolls faster than it can draw
+    const lead = clamp((scroll - this.wasAt) * 1.5, 20 - this.over, this.over - 20);
+    this.wasAt = scroll;
+    const top = Math.round(clamp(scroll + lead - (H - vh) / 2, 0, Math.max(0, this.page - H)));
     this.o.canvas.style.transform = `translate3d(0, ${top}px, 0)`;
     this.stage.render({
       top,

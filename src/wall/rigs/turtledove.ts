@@ -40,7 +40,7 @@ const VISITOR = 14;
 const SIGNAL = 1.1;
 /** seconds between one plug and the next: going in, coming out */
 const NEXT = { in: 0.09, out: 0.045 };
-/** The pins fit through shutters that are this far open. They get there after the plugs set off, so nobody has to wait. */
+/** The plugs set off when the shutters are this far open: they are out of the way by the time the first pin gets there. */
 const CLEAR = 0.78;
 /** a plug that has got this far is in */
 const IN = 0.9;
@@ -317,7 +317,10 @@ function build(k: Kit): Rig {
         live.copyWithin(1, 0, links.max - 1);
         live[0] = thumb.x > 0.7 ? 1 : 0;
       }
-    for (let i = 0; i < links.max; i++) links.tint(i, HUE.red, (red[i] = all ? live[i]! : ease(red[i]!, live[i]!, 8, dt)));
+    for (let i = 0; i < links.max; i++) {
+      red[i] = all ? live[i]! : ease(red[i]!, live[i]!, 8, dt);
+      links.tint(i, HUE.red, red[i]!);
+    }
     const approved = live[links.max - 1] === 1;
 
     // the crank follows it and takes the shutters along, but never while a plug is in their way
@@ -352,8 +355,8 @@ function build(k: Kit): Rig {
         else if (all || since > (c + r * 1.6) * (clear ? NEXT.in : NEXT.out)) v.to = clear && !held[i] ? 1 : 0;
         const a = REST * (1 - to(v));
         if (v.x > IN) full++;
-        // (the counter takes a moment to turn, so a plug is counted while it goes in)
-        if (v.to === 1 && v.x > 0.3) connected++;
+        // (the counter takes as long to turn as a plug to go in, so one is counted when it sets off)
+        if (v.to === 1) connected++;
         near[i]!.to = i === over && !trying ? 1 : 0;
         lean(i, a + to(near[i]!) * mix(0.12, -0.16, a / REST));
       }

@@ -39,11 +39,12 @@ function run(pace, { hz = 60, seconds = 20, cost, every }) {
 }
 /** a part of the work is the same at any resolution, the rest goes with the number of pixels */
 const gpu = (fixed, pixels) => (scale) => fixed + pixels * scale ** 2;
-/** the same for a canvas on a sharp screen, where the budget decides how many pixels there are */
+/** the same for the page on a sharp screen, where the budget decides how many pixels there are. The
+    light, two thirds of the work, goes with the scale, and edges and print with those pixels. */
 const canvas = (pace, { width, height, dpr, budget }, fixed, full) => {
   const at = () => pace.ratio(dpr, width, height, budget);
   const most = at() ** 2;
-  return () => fixed + (full - fixed) * (at() ** 2 / most);
+  return () => fixed + (full - fixed) * ((2 * pace.scale ** 2 + at() ** 2 / most) / 3);
 };
 
 test('a fast machine keeps every pixel', () => {
@@ -69,13 +70,26 @@ test('a slower one draws fewer pixels until its frames are on time', () => {
 });
 
 test('on a sharp screen a step down is one as well, although the budget has cut the picture before', () => {
-  for (const [width, height, budget] of [[1440, 990, 2.6e6], [1920, 1170, 2.6e6], [2560, 1500, 4.2e6]]) {
+  for (const [width, height, budget] of [[1440, 1100, 5.2e6], [1920, 1280, 5.2e6], [2560, 1640, 8.4e6]]) {
     for (const full of [30, 40, 60]) {
       const pace = new Pace();
       const r = run(pace, { seconds: 60, cost: canvas(pace, { width, height, dpr: 2, budget }, 4, full) });
+      const at = pace.ratio(2, width, height, budget);
       assert.equal(r.stopped, 0, `${width}x${height}, ${full} ms at first: gave up`);
-      assert.ok(r.ms < 19, `${width}x${height}, ${full} ms at first: ${r.ms.toFixed(1)} ms a frame in the end`);
+      // (print stays legible: it never gets fewer pixels than the page has)
+      assert.ok(at >= 1, `${width}x${height}, ${full} ms at first: ${at.toFixed(2)} pixels for each px`);
+      assert.ok(r.ms < 21, `${width}x${height}, ${full} ms at first: ${r.ms.toFixed(1)} ms a frame in the end`);
     }
+  }
+});
+
+test('a machine that is far behind is helped within a second or two', () => {
+  for (const [fixed, pixels] of [[4, 60], [6, 110]]) {
+    const pace = new Pace();
+    const r = run(pace, { seconds: 2.6, cost: gpu(fixed, pixels) });
+    const full = fixed + pixels;
+    assert.ok(fixed + pixels * pace.scale ** 2 < full * 0.36, `${full} ms at first, ${(fixed + pixels * pace.scale ** 2).toFixed(0)} ms after ${2.6} s`);
+    assert.ok(r.changes <= 3, `${r.changes} changes`);
   }
 });
 

@@ -10,23 +10,34 @@
 /** what to do next: nothing, draw at the new `scale`, or stop drawing in 3D */
 export type Verdict = 'keep' | 'change' | 'stop';
 
-/** frames that are judged together, and how many of the longest do not count (an instrument
-    being built, a garbage collection) */
+/** Frames that are judged together: this many, or as many as there are after this time, in ms,
+    but not fewer than FEW. A slow machine is helped sooner that way. */
 const WINDOW = 40;
-const SPARE = 4;
-/** the lowest share of the full resolution, and how far a step goes down and up */
+const SOON = 900;
+const FEW = 12;
+/** the share of them that counts: the longest do not (an instrument being built, a garbage
+    collection) */
+const KEPT = 0.9;
+/** the lowest share of the full resolution, and how far a step goes down and up. A machine that
+    is far behind takes one large step instead of several small ones. */
 const LEAST = 0.42;
 const DOWN = 0.8;
+const FAR = 0.5;
 const UP = 1.15;
+/** pixels for each px of the page that are never given up, unless the screen has fewer: small
+    print has to stay legible */
+const FLOOR = 1;
 /** a frame this long, in ms, is too long to look at (20 frames a second) */
 const LONG = 50;
 
 export class Pace {
-  /** share of the full resolution, along one side */
+  /** share of the full resolution, along one side. The light is worked out with all of it, which is
+      most of the work; edges and print give up less (see ratio). */
   scale = 1;
   /** how long a frame has to take here, in ms */
   private period = 1000 / 60;
   private readonly times: number[] = [];
+  private since = 0;
   private gaps = 0;
   /** the present way down, step by step: the scale, and the time of a frame there */
   private way: { scale: number; ms: number }[] = [];
@@ -38,10 +49,11 @@ export class Pace {
 
   /**
    * Pixels to draw for each px of a canvas: as many as the screen can show, within the budget,
-   * and of those the share this machine turned out to manage.
+   * and of those a share that goes with what this machine turned out to manage.
    */
   ratio(wanted: number, width: number, height: number, budget: number): number {
-    return Math.min(wanted, Math.sqrt(budget / (width * height))) * this.scale;
+    const full = Math.min(wanted, Math.sqrt(budget / (width * height)));
+    return Math.min(full, Math.max(FLOOR, full * Math.sqrt(this.scale)));
   }
 
   /** Takes the time between two frames, in ms. */
@@ -50,9 +62,11 @@ export class Pace {
     this.gaps = ms > 250 ? this.gaps + 1 : 0;
     if (this.gaps >= 10) return 'stop';
     if (this.gaps) return 'keep';
-    if (this.times.push(ms) < WINDOW) return 'keep';
-    const kept = this.times.sort((a, b) => a - b).slice(0, WINDOW - SPARE);
-    this.times.length = 0;
+    this.since += ms;
+    const n = this.times.push(ms);
+    if (n < WINDOW && (n < FEW || this.since < SOON)) return 'keep';
+    const kept = this.times.sort((a, b) => a - b).slice(0, Math.floor(n * KEPT));
+    this.times.length = this.since = 0;
     const now = kept.reduce((sum, t) => sum + t, 0) / kept.length;
     return now < this.period * 1.08 ? this.onTime(now) : this.late(now);
   }
@@ -78,7 +92,10 @@ export class Pace {
     this.way.push({ scale: this.scale, ms: now });
     const before = this.way.at(-3);
     const vain = !!before && now > before.ms * 0.9;
-    if (!vain && this.scale > LEAST) return this.to(Math.max(LEAST, this.scale * DOWN));
+    // (the time a frame takes goes with the square of the scale, at most. A little less, because
+    // a picture that only just fits comes late now and then.)
+    const step = Math.max(FAR, Math.min(DOWN, 0.95 * Math.sqrt(this.period / now)));
+    if (!vain && this.scale > LEAST) return this.to(Math.max(LEAST, this.scale * step));
     // Two steps down made no difference, or there is none left: something other than the pixels
     // sets the pace. The finest picture that was as fast as this one will do.
     if (now > LONG) return 'stop';

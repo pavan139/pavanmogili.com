@@ -91,7 +91,7 @@ export const VOICE_RULES = [
   {
     id: 'first-person',
     re: /\b(?:I|me|my|mine|we|our|ours)\b|\bus\b/,
-    except: /^(?:person\.(?:summary|lede|openTo)|(?:plandesk|lineages|turtledove)\.summary|labsIntro\.text|contact\.text)$/,
+    except: /^(?:person\.(?:summary|lede|openTo)|(?:plandesk|lineages|turtledove)\.summary|more\.text|tools\.title|contact\.text)$/,
     why: 'use the first person in personal introductions, project summaries, or contact copy',
   },
   { id: 'question', re: /\?/, why: 'no questions put to the reader' },

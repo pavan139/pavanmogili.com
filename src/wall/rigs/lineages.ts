@@ -54,10 +54,10 @@ const WAVE = 0.55;
 /** How long the balls on the floor take to roll on by one place, and how long before it is needed it is free. */
 const ROLL = 0.7;
 const FREE = 0.2;
-/** The ones with no label rise so long before the comb is past the red ones, and the first is down after AIR. */
+/** The ones with no label rise this long before the comb is past the red ones, and the first is down after AIR. */
 const EARLY = 0.8;
 const AIR = 1.45;
-/** What has to go far takes longer: px per second. */
+/** Those that have to go far get more time: px per second, on average. */
 const GLIDE = 180;
 
 const FLOOR: Surf = { c: 0x17181a, r: 0.75, m: 0 };
@@ -143,6 +143,7 @@ const height = (q: Flight, t: number) => q.high * Math.min(ramp(q.start, q.start
  * in the other direction, and the white ones roll back toward the comb.
  */
 function plan(spots: readonly Spot[], pitch: number, due: (x: number) => number): { balls: Ball[]; lanes: Lane[] } {
+  // (mixed like this, all of them have room on the way: with other seeds a few brush each other)
   const roll = dice(57);
   const count = GROUPS.map(() => 0);
   const balls: Ball[] = [];
@@ -206,17 +207,11 @@ const gathered = (t: number) => {
 
 /** Keeps the half of each ball that faces the viewer: the rest is never seen, and there are many. */
 function halve(balls: Copies): Copies {
-  const at = balls.geometry.getAttribute('position');
-  const all = balls.geometry.getIndex()!;
-  const tip = at.getZ(at.count - 1) - 0.01;
-  const keep: number[] = [];
-  for (let i = 0; i < all.count; i += 3) {
-    const t = [all.getX(i), all.getX(i + 1), all.getX(i + 2)];
-    const z = t.map((v) => at.getZ(v));
-    // (a triangle with two corners at the tip has no area)
-    if (z.every((v) => v > -0.01) && z.filter((v) => v > tip).length < 2) keep.push(...t);
-  }
-  balls.geometry.setIndex(keep);
+  const { array } = balls.geometry.attributes.position!;
+  const z = (corner: number) => array[corner * 3 + 2]!;
+  const tip = z(array.length / 3 - 1) - 0.01;
+  // (a triangle with two corners at the tip has no area)
+  balls.geometry.keep((...t) => t.every((i) => z(i) > -0.01) && t.filter((i) => z(i) > tip).length < 2);
   return balls;
 }
 

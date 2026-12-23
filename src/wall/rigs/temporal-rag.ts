@@ -58,15 +58,14 @@ const BED = 6;
 const STEP = 11;
 const topOf = (record: number): number => BED + STEP * (record + 1);
 
-/** Seconds: the slide runs from one date to the other, */
+/** seconds the slide takes from one date to the other */
 const RUN = 2.6;
-/** but the ring has to be off its plate; it lands while the slide comes to rest, and is down soon after */
+/** seconds the ring has to lift, how long before the end of the run it lands, and how long that takes */
 const LIFT = 0.35;
 const NEAR = 0.2;
 const LAND = 0.65;
-/** an answer stands */
+/** seconds an answer stands, and a bar takes to roll over (see Flips) */
 const HOLD = 3.1;
-/** a bar takes to roll over (see Flips) */
 const ROLL = 0.6;
 /** The date things are known by, when the slide is this many seconds along its run. */
 const knownAt = (along: number): number => mix(LOOKUPS[0].known, LOOKUPS[1].known, ramp(0, RUN, along));
@@ -212,7 +211,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ looking something up
   let which = 0;
-  /** `read`: the ring is down on a record; `run`: it is up, on its way to the next date; `land` */
+  /** `read`: the ring is down on a record; `run`: it is up, on its way to the next date; `land`: it comes down */
   let step: 'read' | 'run' | 'land' = 'read';
   let clock = 0;
   /** (the first answer stands for a moment only, so that something soon starts to move) */
@@ -221,8 +220,8 @@ function build(k: Kit): Rig {
   let holds: number = LOOKUPS[which]!.finds;
   const down = new Spring(topOf(holds));
   /**
-   * How far along its run the slide is, in seconds, and how these seconds go by: forward to the
-   * later date, back to the earlier one. They turn round slowly, so a slide that is sent back
+   * How far along its run the slide is, in seconds, and which way these go by: forward to the later
+   * date (1), back to the earlier one (-1). They turn round slowly, so a slide that is sent back
    * halfway does as well.
    */
   let along = 0;

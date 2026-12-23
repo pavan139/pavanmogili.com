@@ -16,6 +16,10 @@
  *    many samples; and which light rays are stopped above the page can be averaged beforehand,
  *    so that even a wide shadow is perfectly smooth.
  *  - The room itself (src/wall/env.ts) is a photographic studio, filtered for roughness.
+ *  - How much light arrives changes slowly across a face, and is by far the most work to find
+ *    out. So it is found out first, in a coarse picture of its own (LIGHT_FRAG). Edges, grain,
+ *    highlights and lettering are then drawn as finely as the screen can show, and each pixel
+ *    takes the light that was found on its own face (lightAt).
  *
  * There is no noise anywhere: the sampling patterns are fixed, so nothing shimmers.
  */
@@ -48,6 +52,8 @@ uniform vec4 uShMap;      // page to shadow map: scale xy, offset zw
 uniform vec2 uShZ;        // highest z, 1 / range
 uniform vec2 uSlope;      // how far the light moves across the page per px of height
 uniform float uShCell;    // size of a texel of the coarse map, in px
+uniform sampler2D uHigh;  // the highest point anywhere near, on the way to the light
+uniform sampler2D uNear;  // and as seen from the front
 
 uniform sampler2D uCap;
 uniform vec4 uCapMap;
@@ -64,11 +70,15 @@ vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), ste
 vec2 shUv(vec3 p) { return (p.xy - uSlope * p.z) * uShMap.xy + uShMap.zw; }
 vec2 capUv(vec2 p) { return p * uCapMap.xy + uCapMap.zw; }
 
-vec2 disc(int i, int n, float turn) {
-  float r = sqrt((float(i) + .5) / float(n));
-  float a = float(i) * 2.399963 + turn;
-  return r * vec2(cos(a), sin(a));
-}
+// The sampling patterns are worked out once (see patterns in stage.ts): where each sample lies in
+// a circle of radius 1, and how far out it is, or how much it counts.
+const vec3 SEEK_AT[SEEK] = SEEK_LIST;
+const vec3 TAP_AT[TAPS] = TAP_LIST;
+const vec2 CLOSE_AT[5] = CLOSE_LIST;
+const vec2 WAY_TO[DIRS] = WAY_LIST;
+
+/** Most points have nothing higher near them, so nothing can be in the way. One look tells. */
+bool free(vec2 c, float zr) { return textureLod(uHigh, c, 0.).r <= zr + .4; }
 
 /** How blurred the shadow on a point at this height is, in px. 0: nothing seems to be in the way. */
 float penumbra(vec2 c, float zr) {
@@ -76,46 +86,48 @@ float penumbra(vec2 c, float zr) {
   float sum = 0., cnt = 0.;
   float reach = clamp((uShZ.x - zr) * uSoft, uShCell, REACH);
   for (int i = 0; i < SEEK; i++) {
-    vec2 d = disc(i, SEEK, .7) * reach;
-    float over = textureLod(uShBack, c + d * uShMap.xy, 0.).r - zr - .4;
-    float w = smoothstep(-uShCell, uShCell * .5, over * uSoft - length(d) + uShCell * .7) * step(.0, over);
+    vec3 d = SEEK_AT[i] * reach;
+    float over = textureLod(uShBack, c + d.xy * uShMap.xy, 0.).r - zr - .4;
+    float w = smoothstep(-uShCell, uShCell * .5, over * uSoft - d.z + uShCell * .7) * step(.0, over);
     sum += over * w;
     cnt += w;
   }
-  return cnt > .01 ? clamp(sum / cnt * uSoft, .9, REACH) : 0.;
+  // (it grows as more of the cone is taken, so the edge of the search itself never shows)
+  return cnt > .01 ? max(.9, clamp(sum / cnt * uSoft, .9, REACH) * min(1., cnt * 1.5)) : 0.;
 }
 
-/** How much of the key light reaches a point: 0 to 1. */
-float keyLight(vec3 P, vec3 N) {
+/** How much of the key light reaches a point: 0 to 1. "even": it lies on a flat face. */
+float keyLight(vec3 P, vec3 N, bool even) {
   float nl = dot(N, uL);
   if (nl <= 0.) return 0.;
   // the receiving surface seen from the light: how its height changes across the map
   vec2 lean = clamp(-N.xy * uL.z / max(nl, .12), -3., 3.);
   float zr = P.z + .3 + .6 * (1. - nl);
   vec2 c = shUv(P);
+  bool open = free(c, zr);
+  // (something round can stand in its own light, so it is still looked at closely)
+  if (open && even) return 1.;
   vec2 k = uShMap.xy;
-  float pen = penumbra(c, zr);
-  float lit = 0., wt = 0.;
+  float pen = open ? 0. : penumbra(c, zr);
+  float lit = 0.;
   if (pen == 0.) {
     // out in the light, or beside something thin that the search missed: a close look will do
     for (int i = 0; i < 5; i++) {
-      vec2 d = disc(i, 5, 2.1) * 1.1;
+      vec2 d = CLOSE_AT[i] * 1.1;
       lit += .2 * inLight(c + d * k, zr + clamp(dot(lean, d), -8., 8.));
     }
     return lit;
   }
   for (int i = 0; i < TAPS; i++) {
-    vec2 d = disc(i, TAPS, 2.1);
-    float g = exp(-1.5 * dot(d, d));
-    d *= pen * 1.2;
-    float z = zr + clamp(dot(lean, d), -8., 8.);
-    lit += g * inLight(c + d * k, z);
-    wt += g;
+    vec2 d = TAP_AT[i].xy * pen * 1.2;
+    lit += TAP_AT[i].z * inLight(c + d * k, zr + clamp(dot(lean, d), -8., 8.));
   }
-  return lit / wt;
+  return lit;
 }
 
 vec3 skyFrom(vec3 d) { return uSky * max(.1, 1. + dot(uSkyTilt, d)); }
+/** The angle of a slope (0 and up), to a third of a degree. */
+float angle(float x) { return x < 1. ? x / (1. + .28 * x * x) : 1.570796 - x / (x * x + .28); }
 
 /**
  * Light from the room and from everything nearby, for a surface facing N. For each direction
@@ -127,28 +139,32 @@ vec3 roomLight(vec3 P, vec3 N, out float open) {
   float seenSum = 0., fullSum = 0.;
   float z0 = P.z + .8;
   vec2 c = capUv(P.xy + N.xy * 1.5);
+  // each step reads a copy of the picture that is as coarse as the step is long
+  float first = 5. * uCapPx * 5. / float(DIRS), fine = log2(max(1., first)), coarser = log2(STRIDE);
+  float b = max(N.z, 0.);
+  // (where nothing near stands higher, there is only the room to see)
+  bool bare = SHORT == 1 && textureLod(uNear, c, 0.).r <= z0;
   for (int i = 0; i < DIRS; i++) {
-    float an = (float(i) + .35) * 2. * PI / float(DIRS);
-    vec2 dir = vec2(cos(an), sin(an));
-    float a = dot(N.xy, dir), b = max(N.z, 0.);
+    vec2 dir = WAY_TO[i];
+    float a = dot(N.xy, dir);
     float full = a * .785398 + b * .5;
     if (full <= .01) continue;
     float th = 0.;
     vec3 col = vec3(0.);
-    float r = 5.;
-    for (int s = 0; s < STEPS; s++) {
-      vec4 t = textureLod(uCap, c + dir * r * uCapMap.xy, log2(max(1., r * uCapPx * 5. / float(DIRS))));
+    float r = 5., lod = fine;
+    if (!bare) for (int s = 0; s < STEPS; s++) {
+      vec4 t = textureLod(uCap, c + dir * r * uCapMap.xy, lod);
       float m = max(0., t.a - z0) / r;
       if (m > th) { th = m; col = t.rgb; }
       r *= STRIDE;
+      lod += coarser;
     }
     // what blocks the room gives back light of its own color, but never more than it blocked
     vec3 far = skyFrom(vec3(dir * .62, .78));
     float most = max(col.r, max(col.g, col.b));
     col *= min(.62, far.g * .8 / max(most, .001));
     float cs = 1. / (1. + th * th);
-    float sn = th * sqrt(cs);
-    float seen = clamp(a * (.785398 - .5 * atan(th) - .5 * sn * sqrt(cs)) + b * .5 * cs, 0., full);
+    float seen = clamp(a * (.785398 - .5 * (angle(th) + th * cs)) + b * .5 * cs, 0., full);
     E += seen * far + (full - seen) * col;
     seenSum += seen;
     fullSum += full;
@@ -165,10 +181,12 @@ vec3 roomLight(vec3 P, vec3 N, out float open) {
   return E;
 }
 
-/** Khronos neutral tone map: leaves colors alone until they are nearly white. */
+/** Khronos neutral tone map: leaves colors alone until they are nearly white. (It also takes off
+    what a shiny coat adds to a color. The coats here are satin, so half of that is enough, and
+    graphite stays gray.) */
 vec3 toneMap(vec3 c) {
   float x = min(c.r, min(c.g, c.b));
-  c -= x < .08 ? x - 6.25 * x * x : .04;
+  c -= .5 * (x < .08 ? x - 6.25 * x * x : .04);
   float p = max(c.r, max(c.g, c.b));
   if (p < .76) return c;
   float q = 1. - .0576 / (p + .24 - .76);
@@ -229,7 +247,7 @@ vec3 facing() {
 export const SOLID_VERT = /* glsl */ `
 precision highp float;
 ${ATTRIBUTES}
-uniform mat4 viewMatrix, projectionMatrix;
+uniform mat4 uView;
 // (centroid: a sliver of a bevel is lit where it is, not where the middle of its pixel is)
 centroid out vec3 vP, vN;
 out vec3 vL, vLn, vCol;
@@ -237,10 +255,13 @@ out vec4 vS;
 out vec2 vUv;
 out float vGlow;
 flat out int vG;
+flat out vec3 vX, vY;     // which way the part's own x and y point
 void main() {
   vP = solid(vL);
   vN = facing();
   vLn = normal.xyz;
+  vX = normalize(mat3(modelMatrix) * vec3(iX.x, iY.x, iZ.x));
+  vY = normalize(mat3(modelMatrix) * vec3(iX.y, iY.y, iZ.y));
   float paint = iTint.a * aCol.a;
   vCol = mix(aCol.rgb, iTint.rgb, paint);
   vS = aSrf;
@@ -249,7 +270,7 @@ void main() {
   vG = int(aSrf.w * 255. / 8.);
   vUv = aUv * iUv.zw + iUv.xy;
   vGlow = iExt.z;
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  gl_Position = uView * vec4(vP, 1.);
 }
 `;
 
@@ -257,14 +278,45 @@ export const SOLID_FRAG = /* glsl */ `
 ${COMMON}
 ${GLOSS}
 uniform sampler2D uAtlas;
-uniform sampler2D uPic;
+uniform sampler2D uLight;   // the coarse picture of the light: from the room, and how much of the key light
+uniform sampler2D uLightZ;  // and how far away the thing is that it was found on
+uniform vec4 uLightMap;     // its points on the page: where the first one is, and px from one to the next
+uniform vec2 uLightPx;      // its size in proportion to the canvas
+uniform vec3 uDeep;         // turns its depth into px from the eye
 centroid in vec3 vP, vN;
 in vec3 vL, vLn, vCol;
 in vec4 vS;
 in vec2 vUv;
 in float vGlow;
 flat in int vG;
+flat in vec3 vX, vY;
 out vec4 frag;
+
+/**
+ * The light at a point of a face. The coarse picture has four points around it. Those that lie on
+ * the same face count, and the others hardly: light does not run over an edge. (Something so thin
+ * that the coarse picture missed it stands in the light of the open room.)
+ */
+vec4 lightAt(vec3 P, vec3 N) {
+  vec2 q = gl_FragCoord.xy * uLightPx - .5, i = floor(q), f = q - i;
+  ivec2 last = textureSize(uLight, 0) - 1;
+  vec4 sum = vec4(skyFrom(N) * .8, .9) * 1e-4;
+  float all = 1e-4;
+  for (int k = 0; k < 4; k++) {
+    vec2 o = vec2(k & 1, k >> 1);
+    ivec2 at = clamp(ivec2(i + o), ivec2(0), last);
+    float deep = texelFetch(uLightZ, at, 0).r;
+    if (deep == 1.) continue;
+    float far = uDeep.x / (uDeep.y - deep * uDeep.z);
+    vec2 on = uLightMap.xy + vec2(at) * uLightMap.zw;
+    float off = dot(vec3(uEye.xy + (on - uEye.xy) * far / uEye.z, uEye.z - far) - P, N);
+    vec2 near = mix(1. - f, f, o);
+    float w = (near.x * near.y + .003) / (.03 + off * off);
+    sum += w * texelFetch(uLight, at, 0);
+    all += w;
+  }
+  return sum / all;
+}
 #ifdef PRINT
   #define OUT(c) frag = vec4(encode(toneMap(c)) * ink, ink)
 #else
@@ -278,9 +330,9 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 
-/** What a polished surface sees: the room, or the page and its neighbors where it looks at them. */
-vec3 mirror(vec3 P, vec3 R, float rough, float open) {
-  vec3 e = room(R, rough) * mix(open, 1., smoothstep(.1, .9, R.z) * .75);
+/** What a polished surface sees: the room (that is e), or the page and its neighbors where it looks at them. */
+vec3 mirror(vec3 P, vec3 R, vec3 e, float rough, float open) {
+  e *= mix(open, 1., smoothstep(.1, .9, R.z) * .75);
   if (R.z > .55) return e;
   float wide = rough * 1.1 + .05;
   float t = R.z < -.03 ? min(P.z / -R.z, 260.) : 260.;   // where the ray meets the page
@@ -304,12 +356,31 @@ void main() {
   vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   float fine = clamp(1.6 - px * .8, 0., 1.);
   vec3 emit = vec3(0.);
+  // which way the lines of a brushed face run, and how much its lines differ
+  vec3 along = vec3(0.);
+  float line = 0.;
 #ifdef PRINT
-  // printed lettering: ink laid over whatever is underneath
-  // (a little more weight than the outline has, which small print on a lit surface needs)
-  float ink = clamp(textureGrad(uAtlas, vUv, ux, uy).r * 1.25 - .06, 0., 1.);
+  // Printed lettering: ink laid over whatever is underneath. Four looks into each pixel, each at
+  // print twice as fine as the pixel, keep the strokes sharp.
+  float ink = 0.;
+  for (int k = 0; k < 4; k++) {
+    vec2 o = vec2(k == 0 ? -.125 : k == 1 ? .375 : k == 2 ? -.375 : .125, k == 0 ? -.375 : k == 1 ? -.125 : k == 2 ? .125 : .375);
+    ink += .25 * textureGrad(uAtlas, vUv + ux * o.x + uy * o.y, ux * .5, uy * .5).r;
+  }
   if (ink < .01) discard;
   G = 0;
+#else
+  // The edge between two faces is cut bright, down to the bare metal (see build.ts for the marks).
+  // Red and brass keep their color there.
+  vec2 e0 = vUv, e1 = vUv - vec2(1., 0.), e2 = vUv - vec2(0., 1.);
+  float cut = step(.5, metal) * smoothstep(.008, .05, min(dot(e0, e0), min(dot(e1, e1), dot(e2, e2))));
+  float top = max(base.r, max(base.g, base.b)), low = min(base.r, min(base.g, base.b));
+  float hue = smoothstep(.3, .6, (top - low) / max(top, .001));
+  base = mix(base, vec3(.52, .53, .55), cut * (1. - .85 * hue));
+  rough = mix(rough, .16, cut);
+  metal = mix(metal, 1., cut);
+  coat *= 1. - cut;
+  fine *= 1. - cut;
 #endif
 
   if (G == 1) {
@@ -320,15 +391,20 @@ void main() {
     N = normalize(N + vec3(h - noise(q + vec2(.4, 0.)), h - noise(q + vec2(0., .4)), 0.) * .018 * fine);
   } else if (G == 2 || G == 3) {
     vec2 q = (G == 2 ? vL.yx : vL.xy) + vL.zz;
-    float n = noise(vec2(q.x * 1.7, q.y * .035)) * .6 + noise(vec2(q.x * 4.3, q.y * .02 + 7.)) * .4 - .5;
-    N = normalize(N + (G == 2 ? vec3(0., n, 0.) : vec3(n, 0., 0.)) * .06 * fine);
-    rough = clamp(rough + n * .1 * fine, .03, 1.);
+    float n = LOOKS > 3
+      ? noise(vec2(q.x * 2.3, q.y * .03)) * .5 + noise(vec2(q.x * 5.1, q.y * .016 + 7.)) * .5 - .5
+      : (noise(vec2(q.x * 3.1, q.y * .025)) - .5) * .75;
+    N = normalize(N + (G == 2 ? vY : vX) * n * .05 * fine);
+    along = G == 2 ? vX : vY;
+    line = n * fine;
   } else if (G == 4) {
     // turned on a lathe: fine rings, so highlights open into a fan
     vec2 dir = normalize(vL.xy + 1e-5);
     float r = length(vL.xy);
     float n = noise(vec2(r * 2.3, 3.)) * .6 + noise(vec2(r * 5.1, 9.)) * .4 - .5;
-    N = normalize(N + vec3(dir * n, 0.) * .2 * fine * step(.5, abs(vLn.z)));
+    N = normalize(N + (vX * dir.x + vY * dir.y) * n * .12 * fine * step(.5, abs(vLn.z)));
+    along = vY * dir.x - vX * dir.y;
+    line = n * fine;
   } else if (G == 5) {
     base *= .97 + .05 * (noise(vL.xy * .9) * .5 + noise(vL.xy * .31 + 4.) * .5);
   } else if (G == 9) {
@@ -336,8 +412,6 @@ void main() {
     // (colored glass with no light behind it is dark)
     base *= mix(.1, .55, min(vGlow, 1.));
     rough = .25;
-  } else if (G == 10) {
-    base = lin(textureGrad(uPic, vUv, ux, uy).rgb);
   } else if (G == 11) {
     vec2 q = vec2(atan(vL.y, vL.x + 1e-5) * length(vL.xy), vL.z);
     vec2 k = sin(mat2(.7071, .7071, -.7071, .7071) * q * 2.2);
@@ -352,15 +426,24 @@ void main() {
   coat *= 1. - smoothstep(.02, .3, turn);
 
   float nv = clamp(dot(N, V), .02, 1.);
-  float open;
-  vec3 E = roomLight(vP, N, open);
+  vec4 light = lightAt(vP, G0);
+  vec3 E = light.rgb;
+  float lit = light.a;
+  // how much of the room is in sight here
+  float open = min(1., E.g / skyFrom(G0).g);
   float nl = max(dot(N, uL), 0.);
-  float lit = nl > 0. ? keyLight(vP, G0) : 0.;
 
+  // A brushed face is smooth along its lines and rough across them.
+  vec3 across = cross(G0, along);
+  float drawn = length(across);
+  across /= max(drawn, .001);
 #ifdef PRINT
   vec3 f0 = vec3(.012);   // ink is matte: small print must not catch the soft box
+  drawn = 0.;
 #else
-  vec3 f0 = mix(vec3(.04), base, metal);
+  // (the blackest metal still mirrors a little, or it would be a hole; red metal mirrors only red)
+  vec3 f0 = mix(vec3(.04), base + .02 * (1. - hue), metal);
+  drawn = metal > .3 && drawn > .5 ? 1. - cut : 0.;
 #endif
   vec3 col = base * (1. - metal) * (E + uKey * nl * lit);
 
@@ -369,27 +452,71 @@ void main() {
   float nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.);
   float a = clamp(rough * rough + uSoft * .3, .004, 1.);
   vec3 F = f0 + (1. - f0) * pow5(1. - vh);
-  // (brushed and turned metal keeps its grain where it faces the soft box: it must not burn out
-  // to white, or it would look like the enamel; polished rods keep their shine)
-  float worked = metal * smoothstep(.16, .22, vS.x);
-  col += F * ggx(nh, a) * vis(nl, nv, a) * nl * lit * uKey * PI * mix(1., sq(rough * rough / a), .6) * mix(1., .6, worked);
+  float spot = ggx(nh, a) * mix(1., sq(rough * rough / a), .6);
+  if (drawn > 0.) {
+    float wide = .4;
+    float q = sq(dot(H, cross(across, G0)) / a) + sq(dot(H, across) / wide) + nh * nh;
+    spot = mix(spot, 1. / (PI * a * wide * q * q) * (1. + .8 * line), drawn);
+    a = mix(a, sqrt(a * wide), drawn);
+  }
+  col += F * spot * vis(nl, nv, a) * nl * lit * uKey * PI;
 
   vec3 R = reflect(-V, coat > .05 && metal < .3 ? G0 : N);
   vec2 k = envFit(rough, nv);
   if (metal > .3 || coat < .05) {
-    vec3 seen = mirror(vP, R, rough, open);
-    float hi = max(seen.r, max(seen.g, seen.b));
-    float held = hi < .5 ? hi : .5 + (hi - .5) / (1. + (hi - .5) / .6);
-    col += seen * mix(1., held / max(hi, 1e-3), worked) * (f0 * k.x + k.y);
+    vec3 e = drawn < 1. ? room(R, rough) : vec3(0.);
+    if (drawn > 0.) {
+      // what it mirrors is drawn out across the lines: a few looks, each leaning a little farther
+      vec4 sum = vec4(0.);
+      for (int i = 0; i < LOOKS; i++) {
+        float t = 2. * float(i) / float(LOOKS - 1) - 1.;
+        sum += vec4(room(reflect(-V, normalize(N + across * t * .36)), rough + .16 / float(LOOKS)), 1.) * (1. - .5 * abs(t));
+      }
+      e = mix(e, sum.rgb / sum.a * (1. + .55 * line), drawn);
+    }
+    // (the soft box is far brighter than anything it falls on: held back, or faces would burn out)
+    float hi = max(e.r, max(e.g, e.b));
+    e *= mix(1., (hi < .9 ? hi : .9 + (hi - .9) / (1. + (hi - .9) / 1.1)) / max(hi, 1e-3), metal * smoothstep(.12, .2, rough));
+    col += mirror(vP, R, e, rough, open) * (f0 * k.x + k.y);
   }
   if (coat > .05) {
     float fc = (.04 + .96 * pow5(1. - nv)) * coat;
-    float ca = .012 + uSoft * .3;
+    float ca = .09 + uSoft * .3;
     // (the soft box is far brighter than anything painted: held back, or colors would wash out)
-    col = col * (1. - fc) + min(mirror(vP, R, .1, open), vec3(4.5)) * fc;
+    col = col * (1. - fc) + min(mirror(vP, R, room(R, .34), .34, open), vec3(3.)) * fc;
     col += coat * (.04 + .96 * pow5(1. - vh)) * ggx(nh, ca) * vis(nl, nv, ca) * nl * lit * uKey * PI * .25;
   }
+#ifndef PRINT
+  // a soft coat glows a little where the eye only grazes it, so every edge looks padded
+  col += (1. - metal) * sq(1. - nv) * .16 * E * mix(base, vec3(.5), .35);
+#endif
   OUT(col + emit);
+}
+`;
+
+/** The coarse picture of the light: what the room gives, and how much of the key light arrives. */
+export const LIGHT_VERT = /* glsl */ `
+precision highp float;
+${ATTRIBUTES}
+uniform mat4 uView;
+centroid out vec3 vP, vN;
+void main() {
+  vec3 l;
+  vP = solid(l);
+  vN = facing();
+  gl_Position = uView * vec4(vP, 1.);
+}
+`;
+export const LIGHT_FRAG = /* glsl */ `
+${COMMON}
+centroid in vec3 vP, vN;
+out vec4 frag;
+void main() {
+  vec3 N = normalize(vN);
+  vec3 turn = abs(dFdx(vN)) + abs(dFdy(vN));
+  float open;
+  vec3 E = roomLight(vP, N, open);
+  frag = vec4(E, keyLight(vP, N, turn.x + turn.y + turn.z < 1e-3));
 }
 `;
 
@@ -397,7 +524,7 @@ void main() {
 export const CAP_VERT = /* glsl */ `
 precision highp float;
 ${ATTRIBUTES}
-uniform mat4 viewMatrix, projectionMatrix;
+uniform mat4 uView;
 out vec3 vP, vN, vCol;
 out vec4 vS;
 out float vGlow;
@@ -410,7 +537,7 @@ void main() {
   vS = aSrf;
   vGlow = iExt.z;
   vG = int(aSrf.w * 255. / 8.);
-  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+  gl_Position = uView * vec4(vP, 1.);
 }
 `;
 export const CAP_FRAG = /* glsl */ `
@@ -462,16 +589,20 @@ out vec2 vQ;
 void main() { vQ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }
 `;
 
-/** The coarse map keeps the highest point of each block, so no thin part is ever missed. */
+/**
+ * A coarse map keeps the highest point of each block, so no thin part is ever missed. The maps
+ * that tell what is anywhere near look beyond their own blocks too (AROUND).
+ */
 export const POOL_FRAG = /* glsl */ `
 precision highp float;
 precision highp sampler2D;
 uniform sampler2D uFrom;
+uniform vec2 uShZ;
 out vec4 frag;
 void main() {
-  ivec2 o = ivec2(gl_FragCoord.xy) * POOL;
+  ivec2 o = ivec2(gl_FragCoord.xy) * STEP - AROUND, last = textureSize(uFrom, 0) - 1;
   float h = 0.;
-  for (int y = 0; y < POOL; y++) for (int x = 0; x < POOL; x++) h = max(h, texelFetch(uFrom, o + ivec2(x, y), 0).r);
+  for (int y = 0; y < STEP + 2 * AROUND; y++) for (int x = 0; x < STEP + 2 * AROUND; x++) h = max(h, HEIGHT(texelFetch(uFrom, clamp(o + ivec2(x, y), ivec2(0), last), 0)));
   frag = vec4(h, 0., 0., 1.);
 }
 `;
@@ -494,7 +625,8 @@ void main() {
   vec2 p = (vQ - uSoftUv.zw) / uSoftUv.xy;
   float open;
   vec3 E = roomLight(vec3(p, 0.), vec3(0., 0., 1.), open);
-  frag = vec4(E, max(.9, penumbra(shUv(vec3(p, 0.)), PAGE_Z)));
+  vec2 c = shUv(vec3(p, 0.));
+  frag = vec4(E, free(c, PAGE_Z) ? .9 : max(.9, penumbra(c, PAGE_Z)));
 }
 `;
 
@@ -510,23 +642,23 @@ in vec2 vQ;
 out vec4 frag;
 void main() {
   vec2 p = (vQ - uFieldUv.zw) / uFieldUv.xy;
-  float r = textureLod(uSoftMap, p * uSoftUv.xy + uSoftUv.zw, 0.).a * 1.2;
   vec2 c = shUv(vec3(p, 0.));
+  float r = textureLod(uSoftMap, p * uSoftUv.xy + uSoftUv.zw, 0.).a * 1.2;
+  // most of the page is all light or all shadow as far as the blur reaches, and one look tells
+  float all = textureLod(uVeil, c, ceil(log2(max(r * uVeilPx * 2., 1.)))).r;
+  if (all == 0. || all > .9999) { frag = vec4(1. - all); return; }
   // each sample stands for the area around it: that is how far the map has to be averaged
   float lod = log2(max(r * uVeilPx * 2.1 / sqrt(float(TAPS)), .01));
   float wide = smoothstep(-1., 0., lod);
-  float sum = 0., wt = 0.;
+  float sum = 0.;
   for (int i = 0; i < TAPS; i++) {
-    vec2 d = disc(i, TAPS, 2.1);
-    float g = exp(-1.5 * dot(d, d));
-    vec2 uv = c + d * r * uShMap.xy;
+    vec2 uv = c + TAP_AT[i].xy * r * uShMap.xy;
     float dark = 0.;
     if (wide > 0.) dark += wide * textureLod(uVeil, uv, max(lod, 0.)).r;
     if (wide < 1.) dark += (1. - wide) * (1. - inLight(uv, PAGE_Z));
-    sum += g * dark;
-    wt += g;
+    sum += TAP_AT[i].z * dark;
   }
-  frag = vec4(1. - sum / wt, 0., 0., 1.);
+  frag = vec4(1. - sum, 0., 0., 1.);
 }
 `;
 
@@ -535,10 +667,10 @@ export const WALL_VERT = /* glsl */ `
 precision highp float;
 in vec3 position;
 in vec3 aWall;
-uniform mat4 viewMatrix, projectionMatrix;
+uniform mat4 uView;
 out vec3 vP;
 out vec3 vC;
-void main() { vP = position; vC = aWall; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }
+void main() { vP = position; vC = aWall; gl_Position = uView * vec4(position, 1.); }
 `;
 export const WALL_FRAG = /* glsl */ `
 ${COMMON}
@@ -563,19 +695,26 @@ vec4 smooth4(sampler2D map, vec2 uv) {
     + g1.y * (g0.x * texture(map, vec2(h0.x, h1.y)) + g1.x * texture(map, h1));
 }
 
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
 void main() {
   vec3 E = smooth4(uSoftMap, vP.xy * uSoftUv.xy + uSoftUv.zw).rgb;
   float lit = texture(uFieldMap, vP.xy * uFieldUv.xy + uFieldUv.zw).r;
   // a bare, fully lit page shows exactly the color the style sheet gives it
   vec3 full = uSky * (1. + uSkyTilt.z * .78) + uKey * uL.z;
   vec3 col = lin(vC) * (E + uKey * uL.z * lit) / full;
-  // satin lacquer: a broad sheen that moves with the eye
+  // A sheet of metal, brushed upright: faint lines, and a broad sheen that stays with the window
+  // while the page moves. (Both are held so low that text on it reads as on plain paint.)
   vec3 V = normalize(uEye - vP);
-  vec3 H = normalize(V + uL);
-  float fr = .03 + .6 * sq(sq(1. - V.z));
-  vec3 sheen = (room(reflect(-V, vec3(0., 0., 1.)), .42) - uSky * .8) * fr * .5 + uKey * lit * exp2(-22. * (1. - H.z)) * .02;
-  // (held back on a dark wall, where it would wash out the text)
-  col += sheen * mix(.28, 1., smoothstep(.01, .4, col.g));
+  vec3 seen = room(reflect(-V, vec3(0., 0., 1.)), .5);
+  float line = (noise(vec2(vP.x * 1.7, vP.y * .012)) - .5) * .8;
+  float light = smoothstep(.02, .4, col.g);
+  col *= 1. + (seen.g - .75 * uEnvI) * mix(.5, .16, light) + line * mix(.12, .05, light);
   // a soft shoulder above the page's own white, so nothing clips
   vec3 over = max(col - .86, 0.);
   col = min(col, .86) + .14 * over / (over + .14);

@@ -144,8 +144,10 @@ function build(k: Kit): Rig {
   const digits = EVENTS.map((e) => k.print(String(e.value), 17));
   const starts = EVENTS.map((_, i) => EVENTS.slice(0, i).reduce((n, e) => n + e.value, 0));
   for (let q = 0; q < EVENTS[LATE].value; q++) rings.tint(starts[LATE]! + q, HUE.red);
-  const stand = (i: number, x: number, y: number, z: number) => {
+  const stand = (i: number, x: number, y: number, to: number) => {
     const { value } = EVENTS[i]!;
+    // (what is all the way behind the wall waits much farther back, or it would be heard to jump to the door)
+    const z = to > AWAY ? to : -900;
     for (let q = 0; q < value; q++) rings.at(starts[i]! + q, x, y + q * RING.h, z);
     knobs.at(i, x, y + value * RING.h, z);
     (i === LATE ? light : dark).print(i === LATE ? 0 : i, digits[i]!, 17, x, y + (value * RING.h) / 2, z + RING.flat + 0.3);

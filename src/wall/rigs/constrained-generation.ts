@@ -536,8 +536,8 @@ function build(k: Kit): Rig {
   const stands = KEYS.map(() => false);
   const clear = BARS.map(() => false);
   const since = BARS.map(() => 0);
-  /** a locked key that is pressed gives a little */
-  const pressed = KEYS.map(() => 0);
+  /** a key that cannot be chosen gives a little when it is pressed */
+  const give = KEYS.map(() => 0);
   /** A key stands up only once its bar is out of the way, and a bar goes back only when its keys are down. */
   function interlock(dt: number): void {
     changed += dt;
@@ -556,8 +556,8 @@ function build(k: Kit): Rig {
         late += WAVE;
         const up = stands[i]! && i !== red;
         // (under the pointer a free key comes up a little more, and a locked one stirs)
-        rise[i]!.to = +up + (i === under ? (up ? 0.15 : 0.08) : 0) - 0.2 * pressed[i]!;
-        pressed[i] = ease(pressed[i]!, 0, 4, dt);
+        rise[i]!.to = +up + (i === under ? (up ? 0.15 : 0.08) : 0) - 0.2 * give[i]!;
+        give[i] = ease(give[i]!, 0, 4, dt);
         if (rise[i]!.x > 0.3) down = false;
       }
       drawn[b]!.to = +(wanted || !down);
@@ -700,7 +700,7 @@ function build(k: Kit): Rig {
         script = [];
         byHand = true;
         choose(i);
-      } else if (i >= 0) pressed[i] = 1;
+      } else if (i >= 0) give[i] = 1;
       // beside the keys: the next program, or the next token, at once
       else if (clock > rest.from && clock < rest.to) clock = rest.to;
       else due = Math.min(due, Math.max(clock, ready));

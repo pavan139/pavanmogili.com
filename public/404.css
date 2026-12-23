@@ -1,6 +1,5 @@
 @font-face { font-family: 'Instrument Sans'; src: url('/fonts/instrument-sans-v2.woff2') format('woff2'); font-weight: 400 700; font-display: swap; }
-:root { color-scheme: light dark; --wall: #dfe1e3; --ink: #1a1b1e; --ink-2: #3f4247; --accent: #a52f17; }
-@media (prefers-color-scheme: dark) { :root { --wall: #1b1c1f; --ink: #eff0f2; --ink-2: #bfc3c8; --accent: #ff9479; } }
+:root { color-scheme: dark; --wall: #1b1c1f; --ink: #eff0f2; --ink-2: #bfc3c8; --accent: #ff9479; }
 html { background: var(--wall); color: var(--ink); }
 body { margin: 0; min-height: 100vh; display: grid; place-items: center; font: 400 1.0625rem/1.6 'Instrument Sans', system-ui, sans-serif; }
 main { padding: 32px; max-width: 32rem; }

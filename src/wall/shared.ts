@@ -1,8 +1,8 @@
 /** Parts that more than one instrument uses, so that they look and move alike everywhere. */
-import type { Object3D } from 'three';
 import { type Builder, rrect, type V2, type V3 } from './build';
 import type { Copies, Part } from './parts';
 import { ease, type Kit, ramp, Spring, clamp } from './rig';
+import type { Group } from './solid';
 import { HUE, M, type Surf } from './surf';
 
 // ---------------------------------------------------------------------------------------
@@ -43,7 +43,7 @@ export class Dial {
   readonly face: number;
   readonly front: number;
 
-  constructor(k: Kit, o: DialLook, parent: Object3D = k.root) {
+  constructor(k: Kit, o: DialLook, parent: Group = k.root) {
     const { r, at } = o;
     const deep = Math.max(9, r * 0.42);
     const lip = r - Math.max(2, r * 0.085);
@@ -99,7 +99,7 @@ export class Dial {
 }
 
 /** Signal lamps: a lens in a steel collar, standing on z. Light one with `glow(i, 1)`. */
-export const lamps = (k: Kit, n: number, r = 7, hue: number = HUE.red, parent: Object3D = k.root): Copies =>
+export const lamps = (k: Kit, n: number, r = 7, hue: number = HUE.red, parent: Group = k.root): Copies =>
   k.copies(
     n,
     (b) => {
@@ -140,7 +140,7 @@ export class Flips {
     private readonly k: Kit,
     readonly n: number,
     private readonly o: FlipLook,
-    private readonly parent: Object3D = k.root,
+    private readonly parent: Group = k.root,
   ) {
     this.bars = k.copies(n, (b) => void b.box(o.w, o.h, o.h, o.surf ?? M.white, { bevel: o.bevel ?? Math.min(2, o.h * 0.07) }), parent);
     this.cells = Array.from({ length: n }, () => ({ x: 0, y: 0, z: 0, now: '', next: '', then: null, turn: 1, wait: 0, light: false, stale: true }));
@@ -247,17 +247,24 @@ export interface Spot {
 export class Track {
   private readonly p: V3[] = [];
   private readonly d: number[] = [0];
+  /** which way it goes at each of the points `p` */
+  private readonly way: V3[] = [];
 
   constructor(points: readonly V3[], radius = 20) {
-    const { p } = this;
+    const { p, way } = this;
     points.forEach((b, i) => {
       const a = points[i - 1];
       const c = points[i + 1];
-      if (!a || !c) return void p.push([...b]);
+      const straight = () => {
+        p.push([...b]);
+        const { x, y, z } = a ? toward(a, b) : toward(b, c!);
+        way.push([x, y, z]);
+      };
+      if (!a || !c) return straight();
       const u = toward(b, a);
       const v = toward(b, c);
       const cos = Math.max(-1, Math.min(1, u.x * v.x + u.y * v.y + u.z * v.z));
-      if (cos < -0.999) return void p.push([...b]);
+      if (cos < -0.999) return straight();
       // a round corner of this radius starts this far before the corner
       const half = Math.acos(cos) / 2;
       const back = Math.min(radius / Math.tan(half), u.len * 0.48, v.len * 0.48);
@@ -265,14 +272,18 @@ export class Track {
       const s: V3 = [b[0] + u.x * back, b[1] + u.y * back, b[2] + u.z * back];
       const e: V3 = [b[0] + v.x * back, b[1] + v.y * back, b[2] + v.z * back];
       const w = Math.sin(half);
-      for (let q = 0; q <= n; q++) {
-        // a conic through the corner with this weight is a true arc
-        const t = q / n;
+      // a conic through the corner with this weight is a true arc
+      const on = (t: number): V3 => {
         const k0 = (1 - t) * (1 - t);
         const k1 = 2 * t * (1 - t) * w;
         const k2 = t * t;
-        const k = k0 + k1 + k2;
-        p.push([0, 1, 2].map((j) => (s[j]! * k0 + b[j]! * k1 + e[j]! * k2) / k) as V3);
+        return [0, 1, 2].map((j) => (s[j]! * k0 + b[j]! * k1 + e[j]! * k2) / (k0 + k1 + k2)) as V3;
+      };
+      for (let q = 0; q <= n; q++) {
+        const t = q / n;
+        p.push(on(t));
+        const d = toward(on(Math.max(0, t - 0.001)), on(Math.min(1, t + 0.001)));
+        way.push([d.x, d.y, d.z]);
       }
     });
     for (let i = 1; i < p.length; i++) this.d.push(this.d[i - 1]! + Math.hypot(p[i]![0] - p[i - 1]![0], p[i]![1] - p[i - 1]![1], p[i]![2] - p[i - 1]![2]));
@@ -292,10 +303,27 @@ export class Track {
       if (d[m]! <= s) lo = m;
       else hi = m;
     }
+    // from point to point along a curve, or what rides on it would be nudged at every one of them
     const a = p[lo]!;
     const b = p[hi]!;
-    const k = (s - d[lo]!) / Math.max(1e-6, d[hi]! - d[lo]!);
-    return { x: a[0] + (b[0] - a[0]) * k, y: a[1] + (b[1] - a[1]) * k, z: a[2] + (b[2] - a[2]) * k, a: Math.atan2(b[1] - a[1], b[0] - a[0]) };
+    const u = this.way[lo]!;
+    const v = this.way[hi]!;
+    const len = Math.max(1e-6, d[hi]! - d[lo]!);
+    const k = (s - d[lo]!) / len;
+    if (k <= 0 || k >= 1) {
+      const [from, to] = k <= 0 ? [a, u] : [b, v];
+      const by = k <= 0 ? s - d[lo]! : s - d[hi]!;
+      return { x: from[0] + to[0] * by, y: from[1] + to[1] * by, z: from[2] + to[2] * by, a: Math.atan2(to[1], to[0]) };
+    }
+    const at = (j: 0 | 1 | 2): number => {
+      const way = b[j] - a[j];
+      return a[j] + k * (u[j] * len + k * (3 * way - (2 * u[j] + v[j]) * len + k * ((u[j] + v[j]) * len - 2 * way)));
+    };
+    const going = (j: 0 | 1): number => {
+      const way = b[j] - a[j];
+      return u[j] * len + k * (2 * (3 * way - (2 * u[j] + v[j]) * len) + 3 * k * ((u[j] + v[j]) * len - 2 * way));
+    };
+    return { x: at(0), y: at(1), z: at(2), a: Math.atan2(going(1), going(0)) };
   }
 
   /** The whole path as points for Builder.tube, `off` px to its left and `lift` px higher. */
@@ -335,7 +363,7 @@ export class Round {
   constructor(private readonly end: number) {}
   /** Goes on, and says how many seconds of the story went by. */
   step(dt: number): number {
-    this.pace = ease(this.pace, this.hurry ? 2 : 1, 2.5, dt);
+    this.pace = ease(this.pace, this.hurry ? 1.5 : 1, 1.8, dt);
     const by = dt * this.pace;
     this.at += by;
     if (this.at >= this.end) {

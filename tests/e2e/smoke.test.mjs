@@ -48,7 +48,7 @@ const complete = (page) =>
       email: vis('#main a[href^="mailto:"]'),
       linkedin: vis('#main a[href*="linkedin.com"]'),
       github: vis('#main a[href*="github.com/pavan139"]'),
-      sections: ['work', 'path', 'concepts', 'labs', 'ask', 'contact'].filter((id) => !vis(`#${id}`)),
+      sections: ['work', 'path', 'projects', 'ask', 'contact'].filter((id) => !vis(`#${id}`)),
     };
   });
 const COMPLETE = { name: true, job: true, email: true, linkedin: true, github: true, sections: [] };
@@ -139,7 +139,9 @@ describe('the page without 3D', () => {
     await p.page.waitForSelector('html.is-flat', { state: 'attached' });
     assert.deepEqual(await complete(p.page), COMPLETE);
     await p.page.waitForTimeout(500);
-    assert.equal(scripts.length, 1, `nothing 3D is fetched: ${scripts.join(', ')}`);
+    // (the page itself names the engine, so that everybody else has it early)
+    const named = await p.page.evaluate(() => [...document.querySelectorAll('script[src], link[as="script"]')].map((el) => new URL(el.src || el.href).pathname));
+    assert.deepEqual(scripts.filter((s) => !named.includes(s)), [], 'no instrument is fetched');
     assert.deepEqual((await stills(p.page)).missing, []);
     await clean(p);
   });
@@ -154,11 +156,10 @@ describe('the page without 3D', () => {
     await clean(p);
   });
 
-  it('switches the lights, and starts with the ones the system asks for', async () => {
+  it('is black steel at first, and a switch turns the lights up', async () => {
     const p = await openPage(h, { viewport: DESKTOP });
     const { page } = p;
-    await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
+    await page.goto(h.base, { waitUntil: 'load' });
     const wall = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
     assert.deepEqual(await wall(), ['night', 'rgb(27, 28, 31)']);
     // the button names what it switches to
@@ -218,7 +219,7 @@ describe('the page without 3D', () => {
           return { type: getComputedStyle(document.documentElement).fontSize, wide: document.documentElement.scrollWidth, words: words.length, touching: touching.length };
         });
         assert.equal(m.type, `${type}px`);
-        assert.ok(m.words >= 7, `${m.words} words in the bar`);
+        assert.ok(m.words >= 6, `${m.words} words in the bar`);
         assert.ok(m.wide <= width + 1, `${type}px type: the page is ${m.wide}px wide in a window of ${width}px`);
         assert.equal(m.touching, 0, `${type}px type at ${width}px: words of the bar lie on each other`);
         await clean(p);
@@ -242,7 +243,7 @@ describe('the page without 3D', () => {
       const p = await openPage(h, { viewport: DESKTOP });
       const { page } = p;
       await page.goto(h.base, { waitUntil: 'load' });
-      if (night) await page.getByRole('button', { name: 'Night colors' }).click();
+      if (!night) await page.getByRole('button', { name: 'Day colors' }).click();
       await page.emulateMedia({ media: 'print' });
       assert.deepEqual(await printed(page), []);
       await clean(p);

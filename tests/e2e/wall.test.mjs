@@ -164,8 +164,16 @@ for (const [label, opts, which, atLeast] of [
   });
 }
 
-/** Waits until the page draws nothing more. */
-const rest = (page) => page.waitForFunction(() => !window.wall.running, null, { timeout: SLOW, polling: 100 });
+/**
+ * Waits until the page draws nothing more. (Soft movements take a second or two to end. In
+ * software that would be minutes of pictures, so all but the last are left out.)
+ */
+async function rest(page) {
+  const still = () => page.waitForFunction(() => !window.wall.running, null, { timeout: SLOW, polling: 100 });
+  await undrawn(page, still);
+  await frames(page, 1);
+  await still();
+}
 
 describe('the controls', () => {
   it('pause the language model, change its term and set its temperature, by keyboard', async () => {
@@ -220,10 +228,10 @@ describe('the controls', () => {
     const p = await open({ viewport: { width: 900, height: 700 } });
     const { page } = p;
     const light = async () => imageStats(await picture(page, 'body')).mean;
-    const day = await light();
-    await page.getByRole('button', { name: 'Night colors' }).click();
-    await frames(page, 3);
     const night = await light();
+    await page.getByRole('button', { name: 'Day colors' }).click();
+    await frames(page, 3);
+    const day = await light();
     assert.ok(day > 170 && night < 90, `day ${day.toFixed(0)}, night ${night.toFixed(0)}`);
     // on paper there is no wall: the words that were drawn as solids are printed
     await page.emulateMedia({ media: 'print' });
@@ -309,7 +317,7 @@ describe('when the graphics fail', () => {
   it('goes back to the flat page, with its words and pictures', async () => {
     const p = await open({ viewport: { width: 1280, height: 800 } });
     const { page } = p;
-    await page.evaluate(() => window.wall.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext());
+    await page.evaluate(() => window.wall.stage.gl.gl.getExtension('WEBGL_lose_context').loseContext());
     await page.waitForSelector('html.is-flat', { state: 'attached' });
     const s = await page.evaluate(() => ({
       solid: document.documentElement.classList.contains('is-solid'),
@@ -317,7 +325,7 @@ describe('when the graphics fail', () => {
       name: getComputedStyle(document.querySelector('#name')).color,
       still: document.querySelector('[data-rig="model"] .still').getBoundingClientRect().width > 100,
     }));
-    assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(28, 29, 32)', still: true });
+    assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(223, 226, 229)', still: true });
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false, 'nothing is left that could stand still');
     assert.equal(await page.locator('[data-sound]').isVisible(), false, 'or be heard');
     await clean(p);
@@ -339,7 +347,7 @@ describe('when the graphics fail', () => {
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false);
     assert.equal(await page.locator('[data-sound]').isVisible(), false);
     // (the console says why, and that is all that went wrong)
-    const problems = (await p.collect()).filter((s) => !/\[wall\] no shader|program not valid/.test(s));
+    const problems = (await p.collect()).filter((s) => !/a shader was refused/.test(s));
     await p.close();
     assert.deepEqual(problems, []);
   });

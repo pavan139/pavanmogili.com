@@ -172,7 +172,7 @@ function build(k: Kit): Rig {
           const x = (c - (cols - 1) / 2) * PIN.pitch;
           const back = (r - (PIN.rows - 1) / 2) * PIN.pitch;
           const y = TRAY.lift + l * TRAY.pitch + back * cos;
-          pins.push({ x: p.x + x * u, y: p.y + y * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, phase: x / 11 + r * 0.5 + l * 1.1, up: new Spring(0, 0, 90) });
+          pins.push({ x: p.x + x * u, y: p.y + y * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, phase: x / 11 + r * 0.5 + l * 1.1, up: new Spring(0, 0, 260) });
         }
   });
   const side = PIN.pitch * 0.82;
@@ -215,8 +215,8 @@ function build(k: Kit): Rig {
       const all = f.calm || !placed;
       placed = true;
       const wish = f.calm ? end : called >= 0 ? stops[called]! : follow(f);
-      const far = SPEED[wide ? 'wide' : 'narrow'] * f.dt;
-      goal = all ? wish : goal + clamp(wish - goal, -far, far);
+      const stride = (wide ? SPEED.wide : SPEED.narrow) * f.dt;
+      goal = all ? wish : goal + clamp(wish - goal, -stride, stride);
       run.to = goal;
       run.step(f.dt);
       // (a spring takes a second over the last twentieth of a px, which nobody can see)

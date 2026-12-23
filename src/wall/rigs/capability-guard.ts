@@ -6,8 +6,8 @@
  *
  *  - in its own lock it turns a quarter. The wheel of the lock drives a rack, and the pen on the
  *    rack writes a line of 24 marks: the demo of the project appends 24 bytes;
- *  - that was its only write. The counter goes to 0 and a bolt drops into the wheel, so the key
- *    stops dead when it is turned again, as the project turns a repeated request away;
+ *  - that was its only write. The counter goes to 0 and a bolt sinks into the wheel. When the key is
+ *    turned again it only leans on the bolt, as the project turns a repeated request away;
  *  - the lock of note b has its groove on the other side. The rib on the blade meets the face of
  *    that lock, so the key does not go all the way in, and nothing behind it moves.
  *
@@ -15,7 +15,7 @@
  * the side on the way from one lock to the other. A click on a lock sends the key there.
  */
 import { circle, gearOutline, sector, soften, type Builder, type V2 } from '../build';
-import { SIZE, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips } from '../shared';
 import { Grain, M, type Surf } from '../surf';
 
@@ -42,11 +42,13 @@ const DEPTH = { own: OUT - FACE - KEY.collar - 1, other: OUT - FACE - KEY.rib };
 /** the wheel of a lock, and how far a quarter turn moves its rack */
 const WHEEL = { r: 41, teeth: 40 };
 const STROKE = WHEEL.r * QUARTER;
-/** the bolt leaves the wheel this much play, in radians */
-const PLAY = 0.075;
+/** the bolt leaves the wheel this much play, in radians, and the other lock leaves the key this much */
+const PLAY = { own: 0.095, other: 0.07 };
 
 /** the cards: their middle, and the height of the axis they turn on */
 const CARD = { y: -84, z: 29.5, w: 148, h: 40, t: 4, line: 8 };
+/** a mark, and the seconds its ink takes to spread */
+const MARK = { w: 1.4, h: 10, s: 0.4 };
 /** the joint of a pen on its rack, and how far the pen stands off when it is up, and out of the way */
 const PEN = { y: -27, z: 22, up: 0.42, away: 1.1 };
 
@@ -60,23 +62,47 @@ const TURNED: Surf = { c: 0xb9bcc0, r: 0.25, m: 1, g: Grain.turned };
 const STEEL: Surf = { c: 0xc2c5c9, r: 0.24, m: 1 };
 const DARK: Surf = { c: 0x7d8186, r: 0.36, m: 1 };
 
-/** One movement: for `s` seconds, to these places. What is not named stays where it is. */
+/** One movement. What it does not name goes on with what it was doing. */
 interface Move {
-  s: number;
+  /** seconds until the next one sets off, which may be while this one still comes to rest */
+  next: number;
+  /** seconds it takes to get to these places */
+  s?: number;
   /** the arm: -1 at the lock of note a, 1 at that of note b, 0 upright */
   side?: number;
   /** how deep the key is in */
   deep?: number;
   /** how far it is turned */
   turn?: number;
-  /** pushed twice against something that does not give, this far */
-  push?: number;
-  /** the pen is down */
-  write?: boolean;
-  /** the card turns its clean side to the front */
-  fresh?: boolean;
-  /** what has changed when it is over, even if the visitor has asked for something else since */
-  then?: () => unknown;
+  /** how far the card has turned over */
+  card?: number;
+  /** the pen, while it is not just off the paper: 0 to write, or out of the way */
+  pen?: number;
+}
+
+/**
+ * Something that is sent from place to place. The ways add up, so one that begins while the last is
+ * still under way takes over from it without a jerk.
+ */
+class Glide {
+  x = 0;
+  to = 0;
+  private readonly ways: { by: number; s: number; t: number }[] = [];
+  go(to: number | undefined, s = 0): void {
+    if (to === undefined) return;
+    this.ways.push({ by: to - this.to, s, t: 0 });
+    this.to = to;
+  }
+  /** Be there at once. */
+  set(x: number): void {
+    this.x = this.to = x;
+    this.ways.length = 0;
+  }
+  step(dt: number): void {
+    this.x = this.to;
+    for (const w of this.ways) this.x -= w.by * (1 - ramp(0, w.s, (w.t += dt)));
+    if (this.ways[0] && this.ways[0].t >= this.ways[0].s) this.ways.shift();
+  }
 }
 
 function build(k: Kit): Rig {
@@ -120,59 +146,75 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ note a
   const note = k.part((b) => card(b, 'note a'), { at: [-LOCK.x, CARD.y, CARD.z] });
-  const marks = k.copies(BYTES, (b) => void b.box(1.4, 10, 0.7, INK, { bevel: 0 }), note);
+  /** a line for each side of the card, and how much there is of each mark, 0 to 1 */
+  const marks = k.copies(BYTES * 2, (b) => void b.box(MARK.w, MARK.h, 0.7, INK, { bevel: 0 }), note);
+  const inked = new Float32Array(BYTES * 2);
   const markX = (i: number) => mix(-STROKE / 2 + 5, STROKE / 2 - 1.5, i / (BYTES - 1));
+  for (let i = 0; i < BYTES; i++) {
+    marks.at(i, markX(i), CARD.line, CARD.t / 2);
+    marks.at(BYTES + i, markX(i), -CARD.line, -CARD.t / 2);
+  }
 
   // ------------------------------------------------------------------ the arm and the key
   const arm = k.part(carrier);
   const key = k.part(cutKey, { at: [REACH, 0, 0] }, arm);
 
   // ------------------------------------------------------------------ what happens
-  const now = { side: 0, deep: 0, turn: 0 };
-  const from = { ...now };
+  const side = new Glide();
+  const deep = new Glide();
+  const turn = new Glide();
+  const flip = new Glide();
   let writes = 1;
   /** how far along the line the pen has written */
   let written = -STROKE;
+  /** how often the card has turned over */
+  let turned = 0;
 
   /** The key goes to a lock and does there what it can. */
-  function* visit(side: -1 | 1): Generator<Move> {
-    if (now.turn) yield { s: 0.55, turn: 0 };
-    if (now.deep && now.side !== side) yield { s: 0.45, deep: 0 };
-    if (now.side !== side) yield { s: 0.45 + 0.52 * Math.abs(side - now.side), side };
-    const own = side < 0;
-    if (!now.deep) yield { s: own ? 0.5 : 0.32, deep: own ? DEPTH.own : DEPTH.other };
-    if (!own || !writes) {
-      yield { s: 1, push: own ? PLAY : 0.03 };
-      return;
+  function* visit(lock: -1 | 1): Generator<Move> {
+    const own = lock < 0;
+    if (turn.to) {
+      const s = turn.to === QUARTER ? 1.3 : 0.6;
+      yield { s, turn: 0, next: s - 0.15 };
     }
-    yield { s: 0.25, write: true };
-    yield { s: 1.15, turn: QUARTER, write: true, then: () => (writes = 0) };
-    yield { s: 0.35 };
-    yield { s: 0.55, turn: 0 };
-    yield { s: 0.35 };
+    if (side.to !== lock) {
+      if (deep.to) yield { s: 0.8, deep: 0, next: 0.7 };
+      const s = 0.65 + 0.55 * Math.abs(side.to - lock);
+      yield { s, side: lock, next: s - 0.15 };
+    }
+    if (!deep.to) yield { s: 0.9, deep: own ? DEPTH.own : DEPTH.other, next: 0.7 };
+    if (own && writes) {
+      yield { pen: 0, next: 0.25 };
+      yield { s: 2, turn: QUARTER, pen: 0, next: 2 };
+      yield { next: 0.3 };
+      yield { s: 1.3, turn: 0, next: 1.6 };
+    } else {
+      // it leans on what does not give, and goes back as slowly as it came
+      yield { s: 0.6, turn: own ? PLAY.own : PLAY.other, next: 1 };
+      yield { s: 0.6, turn: 0, next: 0.5 };
+    }
   }
   /** The key goes back to its place, and everything stands still. Then the next note, and one more write. */
   function* home(): Generator<Move> {
-    if (now.deep) yield { s: 0.45, deep: 0 };
-    if (now.side) yield { s: 1, side: 0 };
-    yield { s: 2.4 };
-    if (!writes) yield { s: 0.8, fresh: true, then: renew };
-  }
-  function renew(): void {
-    writes = 1;
-    written = -STROKE;
+    if (deep.to) yield { s: 0.8, deep: 0, next: 0.7 };
+    if (side.to) yield { s: 1.2, side: 0, next: 1.2 };
+    yield { next: 2.3 };
+    if (writes) return;
+    // the pen makes room, and the card turns its clean side to the front
+    yield { pen: PEN.away, next: 0.2 };
+    yield { s: 1.15, card: flip.to + Math.PI, pen: PEN.away, next: 0.7 };
   }
   function* rounds(): Generator<Move> {
     for (;;) {
-      yield { s: 0.6 };
+      yield { next: 0.35 };
       yield* visit(-1);
       yield* visit(-1);
       yield* visit(1);
       yield* home();
     }
   }
-  function* asked(side: -1 | 1): Generator<Move> {
-    yield* visit(side);
+  function* asked(lock: -1 | 1): Generator<Move> {
+    yield* visit(lock);
     yield* home();
     yield* rounds();
   }
@@ -183,58 +225,69 @@ function build(k: Kit): Rig {
     yield* rounds();
   }
   let story = rounds();
-  let move: Move = { s: 0 };
-  let t = 0;
+  /** the movement that set off last, and the seconds until the next one does */
+  let move: Move = { next: 0 };
+  let left = 0;
   function advance(dt: number): void {
-    t += dt;
-    while (t >= move.s) {
-      t -= move.s;
-      now.side = move.side ?? now.side;
-      now.deep = move.deep ?? now.deep;
-      now.turn = move.turn ?? now.turn;
-      move.then?.();
+    left -= dt;
+    while (left <= 0) {
       move = story.next().value as Move;
-      Object.assign(from, now);
+      left += move.next;
+      side.go(move.side, move.s);
+      deep.go(move.deep, move.s);
+      turn.go(move.turn, move.s);
+      flip.go(move.card, move.s);
     }
-    const q = ramp(0, move.s, t);
-    now.side = mix(from.side, move.side ?? from.side, q);
-    now.deep = mix(from.deep, move.deep ?? from.deep, q);
-    now.turn = mix(from.turn, move.turn ?? from.turn, q);
+    side.step(dt);
+    deep.step(dt);
+    turn.step(dt);
+    flip.step(dt);
   }
 
-  let drop = 0;
-  let stylus = PEN.up;
-  let lean = 0;
+  const drop = new Spring(0);
+  const stylus = new Spring(PEN.up);
+  const lean = new Spring(0);
   function draw(f: Frame, all: boolean): void {
     const { pointer: p, dt } = f;
+    const to = (v: Spring, goal: number) => ((v.to = goal), all ? v.set(goal).x : v.step(dt));
     // at rest the key leans to the lock the pointer is on
-    const near = p.over && Math.abs(p.x) > 24 && now.side === 0 ? Math.sign(p.x) * 0.06 : 0;
-    lean = all ? 0 : ease(lean, near, 9, dt);
-    const side = now.side + lean;
-    const turn = now.turn + (move.push && !all ? move.push * shove(t / move.s) : 0);
+    const near = !all && p.over && Math.abs(p.x) > 24 && side.to === 0;
+    const at = side.x + to(lean, near ? Math.sign(p.x) * 0.06 : 0);
 
-    const swing = QUARTER - side * SWING;
-    arm.position.set(0, COLUMN, OUT - now.deep);
+    const swing = QUARTER - at * SWING;
+    arm.position.set(0, COLUMN, OUT - deep.x);
     arm.rotation.z = swing;
     // the wrist keeps the key upright, and turns it from its side to its tip on the way to a lock
-    key.rotation.set(QUARTER * (1 - ramp(0.4, 1, Math.abs(side))), 0, Math.PI - swing + turn);
+    key.rotation.set(QUARTER * (1 - ramp(0.1, 1, Math.abs(at))), 0, Math.PI - swing + turn.x);
 
-    const driven = side < -0.99 ? turn : 0;
+    const driven = side.x < -0.99 ? turn.x : 0;
     wheel.rotation.z = driven;
     const x = -STROKE / 2 + driven * WHEEL.r;
     racks.at(0, -LOCK.x + x, LOCK.y - WHEEL.r, 0).at(1, LOCK.x - STROKE / 2, LOCK.y - WHEEL.r, 0);
 
-    const flip = move.fresh && !all ? ramp(0, 1, t / move.s) * Math.PI : 0;
-    stylus = ease(stylus, move.write ? 0 : move.fresh ? PEN.away : PEN.up, all ? 1e4 : 16, dt);
-    pens.pose(0, -LOCK.x + x, PEN.y, PEN.z, -stylus, 0, 0).pose(1, LOCK.x - STROKE / 2, PEN.y, PEN.z, -PEN.up, 0, 0);
-    note.rotation.x = flip;
-    if (move.write) written = Math.max(written, x);
-    for (let i = 0; i < BYTES; i++) marks.at(i, markX(i), CARD.line, CARD.t / 2, markX(i) <= written ? 1 : 0);
+    pens.pose(0, -LOCK.x + x, PEN.y, PEN.z, -to(stylus, move.pen ?? PEN.up), 0, 0).pose(1, LOCK.x - STROKE / 2, PEN.y, PEN.z, -PEN.up, 0, 0);
+    if (move.pen === 0) written = Math.max(written, x);
+    // with the last mark the write is used up
+    if (written > markX(BYTES - 1)) writes = 0;
+    note.rotation.x = flip.x;
+    if (Math.round(flip.x / Math.PI) > turned) {
+      // the clean side has come to the front
+      turned++;
+      writes = 1;
+      written = -STROKE;
+    }
+    // each mark spreads from under the pen when it has got there. On the back it shrinks away twice as
+    // fast, or it would shine through while the card comes to rest
+    for (let i = 0; i < BYTES * 2; i++) {
+      const on = turned % 2 === (i < BYTES ? 0 : 1) && markX(i % BYTES) <= written;
+      inked[i] = all ? +on : clamp(inked[i]! + (on ? dt : dt * -2) / MARK.s);
+      const less = ramp(0, 1, inked[i]!) - 1;
+      marks.stretch(i, MARK.w * less, MARK.h * less);
+    }
 
     count.show(0, LEFT[writes]!).step(dt, all);
-    // the bolt can only drop when the notch in the wheel is under it
-    drop = ease(drop, !writes && now.turn === 0 ? 1 : 0, all ? 1e4 : 14, dt);
-    bolt.position.y = mix(58.5, 50, drop);
+    // the bolt can only sink when the notch in the wheel is under it
+    bolt.position.y = mix(58.5, 50, to(drop, !writes && turn.x <= PLAY.own ? 1 : 0));
   }
 
   let calm = false;
@@ -242,18 +295,17 @@ function build(k: Kit): Rig {
     update(f) {
       if (f.calm) {
         // after the round: the line is written, the counter is at 0, and the other card is blank
-        if (!calm) Object.assign(now, { side: 0, deep: 0, turn: 0 });
+        if (!calm) for (const v of [side, deep, turn, flip]) v.set(0);
         calm = true;
-        move = { s: 0 };
-        writes = 0;
+        move = { next: 0 };
+        turned = writes = 0;
         written = STROKE;
         draw(f, true);
         return false;
       }
       if (calm) {
         story = resumed();
-        move = { s: 0 };
-        t = 0;
+        left = 0;
       }
       calm = false;
       advance(f.dt);
@@ -261,17 +313,17 @@ function build(k: Kit): Rig {
       return true;
     },
     press(x) {
-      const side = Math.abs(x) > 24 ? (x < 0 ? -1 : 1) : writes ? -1 : 1;
-      if (calm) Object.assign(now, { side, deep: side < 0 ? DEPTH.own : DEPTH.other });
-      else story = asked(side);
+      const lock = Math.abs(x) > 24 ? (x < 0 ? -1 : 1) : writes ? -1 : 1;
+      if (calm) {
+        side.set(lock);
+        deep.set(lock < 0 ? DEPTH.own : DEPTH.other);
+        return;
+      }
+      story = asked(lock);
+      // what is under way comes to its end first, but a pause is over at once
+      if (!move.s) left = 0;
     },
   };
-}
-
-/** Two pushes, 0 to 1: quickly up to the stop, held against it, and let go. */
-function shove(t: number): number {
-  const u = (t * 2) % 1;
-  return ramp(0.04, 0.22, u) - ramp(0.6, 0.86, u);
 }
 
 /** One plate for everything: a lobe behind each lock, the cards below, and a tab for the counter. */

@@ -65,8 +65,8 @@ const RED = matte(M.red);
 /** where a row lies on the carriage, counted from the bottom */
 const layer = (n: number): number => Y.floor + n * ROW.pitch;
 /** the topmost row in the table, and from where on up a row is behind the header */
-const top = GOOD + PUBLISHED - 1;
-const behind = layer(top + 1);
+const topmost = GOOD + PUBLISHED - 1;
+const behind = layer(topmost + 1);
 
 function cells(b: Builder, middle: 'number' | 'wrong'): void {
   const z = rowTop;
@@ -213,7 +213,8 @@ function build(k: Kit): Rig {
     const go = ramp(PUBLISH, LOCKED, t);
     const back = ramp(RESET, RESET + 1.4, t);
 
-    // Rows that nobody can see, in the hood, behind the header or in the front of the rack, are left out
+    // Rows that nobody can see, in the hood, behind the header or in the front of the rack, wait far
+    // behind the wall: whatever is moved from there to here is not heard
     let n = 0;
     BATCH.forEach((fits, i) => {
       const since = t - starts[i]!;
@@ -221,27 +222,31 @@ function build(k: Kit): Rig {
       if (fits) {
         const row = inTable[n]!;
         const x = X.staged + go * STROKE;
-        const y = mix(checked, layer(n), ramp(FITS, DOWN, since)) + room(top - n, t) * stack;
-        rows.at(row, x, y, touch(f, row, x, y, since > DOWN && t < PUBLISH), since > 0 && (go < 1 || y < behind) ? 1 : 0);
+        const y = mix(checked, layer(n), ramp(FITS, DOWN, since)) + room(topmost - n, t) * stack;
+        const z = touch(f, row, x, y, since > DOWN && t < PUBLISH);
+        rows.at(row, x, y, since > 0 && (go < 1 || y < behind) ? z : -900);
         n++;
       } else {
         const row = inRack[0]!;
         const aside = ramp(ASIDE_AT[0], ASIDE_AT[1], since);
         const y = checked - room(ASIDE, t) * ROW.pitch;
-        wrong.at(row, mix(X.staged, X.aside, aside), y, touch(f, rows.max + row, X.aside, y, aside === 1 && t < RESET), since > 0 && y > rackY[3] ? 1 : 0);
+        const z = touch(f, rows.max + row, X.aside, y, aside === 1 && t < RESET);
+        wrong.at(row, mix(X.staged, X.aside, aside), y, since > 0 && y > rackY[3] ? z : -900);
         const home = ramp(ASIDE_AT[1] - 0.05, ASIDE_AT[2], since);
         pusher.position.set(mix(X.staged, X.aside, aside - home) + ROW.w / 2 + 8, Y.gauge, 0);
       }
     });
     for (let i = 0; i < PUBLISHED; i++) {
       const row = inTable[GOOD + i]!;
-      const y = layer(GOOD + i) + room(top - GOOD - i, t) * stack;
-      rows.at(row, X.table, y, touch(f, row, X.table, y, t < RESET), y < behind ? 1 : 0);
+      const y = layer(GOOD + i) + room(topmost - GOOD - i, t) * stack;
+      const z = touch(f, row, X.table, y, t < RESET);
+      rows.at(row, X.table, y, y < behind ? z : -900);
     }
     for (let i = 1; i <= ASIDE; i++) {
       const row = inRack[i]!;
       const y = rackY[i]! - room(ASIDE - i, t) * ROW.pitch;
-      wrong.at(row, X.aside, y, touch(f, rows.max + row, X.aside, y, t < RESET), y > rackY[3] ? 1 : 0);
+      const z = touch(f, rows.max + row, X.aside, y, t < RESET);
+      wrong.at(row, X.aside, y, y > rackY[3] ? z : -900);
     }
 
     carriage.position.x = (go - back) * STROKE;

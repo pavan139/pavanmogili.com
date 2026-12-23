@@ -431,9 +431,10 @@ function build(k: Kit): Rig {
     }
   }
 
-  /** The highest speed at which a bead still comes to rest within `d` px. It brakes evenly, and glides into its place. */
-  const brake = (d: number): number => (d < glide ? Math.max(0, d) * SETTLE : Math.sqrt(2 * g.push * (d - glide / 2)));
+  /** a bead brakes evenly, and over the last px, this many, it glides into its place */
   const glide = g.push / SETTLE ** 2;
+  /** The highest speed at which it still comes to rest within `d` px. */
+  const brake = (d: number): number => (d < glide ? Math.max(0, d) * SETTLE : Math.sqrt(2 * g.push * (d - glide / 2)));
 
   /** Each request rolls up to the gap and nudges those that lie there. Once it is closed they go on, one after the other. */
   function flow(dt: number): void {
@@ -820,9 +821,6 @@ function journal(k: Kit, g: typeof WIDE): Marks {
         if (back[j]! >= 1) written[j] = back[j] = 0;
         busy = true;
       }
-      const len = lines[j]! * ramp(0, 1, written[j]!) * (1 - ramp(0, 1, back[j]!));
-      // (it comes up out of the paper under the nib, and goes back into it)
-      ink.at(j, lineX + len / 2, lineY(j), mix(d - 8, d - 1, ramp(0, 10, len))).stretch(j, Math.max(0, len - 1));
     }
     // the pen goes to where the next line begins and is set down, and the line grows behind it
     let next = 0;
@@ -835,8 +833,15 @@ function journal(k: Kit, g: typeof WIDE): Marks {
       fromY = y;
     }
     come = all ? 1 : Math.min(1, come + dt / PEN);
-    up.to = due && come > 0.5 ? 0 : 4;
-    if (due && come === 1 && up.x < 1) written[row] = Math.min(1, written[row]! + dt / PEN);
+    const down = due && come > 0.6;
+    up.to = down ? 0 : 4;
+    if (down && come === 1 && up.x < 1) written[row] = Math.min(1, written[row]! + dt / PEN);
+    for (let j = 0; j < REQUESTS; j++) {
+      const len = lines[j]! * ramp(0, 1, written[j]!) * (1 - ramp(0, 1, back[j]!));
+      // (the ink comes up out of the paper while the nib is set down on it, and goes back into it at last)
+      const wet = down && j === row ? ramp(3, 1, up.x) : 0;
+      ink.at(j, lineX + len / 2, lineY(j), mix(d - 8, d - 1, Math.max(wet, ramp(0, 10, len)))).stretch(j, Math.max(0, len - 1));
+    }
     x = mix(fromX, 0, ramp(0, 1, come)) + (back[row] ? 0 : lines[row]! * ramp(0, 1, written[row]!));
     y = mix(fromY, lineY(row), ramp(0, 1, come));
     gantry.position.set(lineX + x + 10 * u, y0, d + 8);

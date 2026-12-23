@@ -1,5 +1,5 @@
 /* ==========================================================================
-   The page: light gray wall, near-black type, one red accent, one typeface.
+   The page: a wall of black steel, bright type, one red accent, one typeface.
 
    When the page is drawn in 3D (html.is-solid) the canvas behind the text shows the wall, the
    headings, the keys and the instruments, and this sheet stops painting them. Everything also
@@ -30,43 +30,36 @@
   --m: clamp(20px, 6.15vw, 24px);
   --bar-h: 52px;
   --gap: 24px;
+  color-scheme: dark;
+  --wall: #1b1c1f;
+  --dark-wall: #121315;
+  --letters: #dfe2e5;
+  --ink: #eff0f2;
+  --ink-2: #bfc3c8;
+  --ink-3: #a3a7ad;
+  --rule: rgba(255, 255, 255, 0.17);
+  --accent: #ff9479;
+  /* a key and its print: the plain ones and the one that matters most */
+  --key: #2f3134;
+  --key-text: #f0f1f2;
+  --key-main: #e4e6e9;
+  --key-main-text: #1a1b1e;
+}
+/* The wall is black steel. A switch in the bar turns the lights up, and then it is bright steel. */
+:root[data-theme='day'] {
   color-scheme: light;
   --wall: #dfe1e3;
-  --letters: #1c1d20;
+  --dark-wall: #26282c;
+  --letters: #26272a;
   --ink: #1a1b1e;
   --ink-2: #3f4247;
   --ink-3: #54585e;
   --rule: rgba(26, 27, 30, 0.17);
   --accent: #a52f17;
-  /* a key and its print: the plain ones and the one that matters most */
-  --key: #f0f1f2;
+  --key: #e4e6e9;
   --key-text: #1a1b1e;
   --key-main: #1a1b1e;
   --key-main-text: #f0f1f2;
-  --dark-wall: #26282c;
-}
-/* the lights: the visitor's system decides, and a switch in the bar overrides it */
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='day']) {
-    color-scheme: dark;
-    --wall: #1b1c1f;
-    --letters: #eceef0;
-    --dark-wall: #121315;
-    --key: #45474a;
-    --key-text: #f0f1f2;
-    --key-main: #f0f1f2;
-    --key-main-text: #1a1b1e;
-  }
-}
-:root[data-theme='night'] {
-  color-scheme: dark;
-  --wall: #1b1c1f;
-  --letters: #eceef0;
-  --dark-wall: #121315;
-  --key: #45474a;
-  --key-text: #f0f1f2;
-  --key-main: #f0f1f2;
-  --key-main-text: #1a1b1e;
 }
 @media (min-width: 640px) {
   :root {
@@ -78,33 +71,16 @@
   }
 }
 
-/* type on a dark wall */
-.labs {
+/* type on the darker of the two walls */
+.topic-dark {
   --wall: var(--dark-wall);
-  --letters: #eceef0;
+  --letters: #dfe2e5;
   --ink: #eff0f2;
   --ink-2: #bfc3c8;
   --ink-3: #a3a7ad;
   --rule: rgba(255, 255, 255, 0.17);
   --accent: #ff9479;
 }
-@media (prefers-color-scheme: dark) {
-  :root:not([data-theme='day']) {
-    --ink: #eff0f2;
-    --ink-2: #bfc3c8;
-    --ink-3: #a3a7ad;
-    --rule: rgba(255, 255, 255, 0.17);
-    --accent: #ff9479;
-  }
-}
-:root[data-theme='night'] {
-  --ink: #eff0f2;
-  --ink-2: #bfc3c8;
-  --ink-3: #a3a7ad;
-  --rule: rgba(255, 255, 255, 0.17);
-  --accent: #ff9479;
-}
-
 *,
 *::before,
 *::after {
@@ -236,6 +212,41 @@ input {
 /* the letters are drawn in 3D; the text stays for reading, finding and selecting */
 .is-solid [data-raise]:not(.is-plain) {
   color: transparent;
+}
+
+/* The sign that asks whether the page may be heard. It is drawn in 3D and hangs in front of all
+   else in the first window; its buttons follow their keys (src/wall/rigs/offer.ts). */
+.offer {
+  position: absolute;
+  z-index: 2;
+  top: max(24px, calc((100svh - var(--bar-h) - 492px) / 2));
+  left: calc(50% - 190px);
+  width: 380px;
+  height: 492px;
+}
+@media (max-width: 479px) {
+  .offer {
+    left: calc(50% - 160px);
+    top: max(24px, calc((100svh - var(--bar-h) - 440px) / 2));
+    width: 320px;
+    height: 440px;
+  }
+}
+.offer button {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  height: 50px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: none;
+  color: transparent;
+  cursor: pointer;
+}
+.offer button:focus-visible {
+  outline: 2px solid #f0f1f2;
+  outline-offset: 4px;
 }
 
 /* --------------------------------------------------------------------------
@@ -706,6 +717,9 @@ input {
     /* it runs under the rail, from the left margin on */
     margin: 14px 0 0 calc(-1 * (var(--copy) + var(--apart)));
   }
+  .machine .tells {
+    margin-left: calc(-1 * (var(--copy) + var(--apart)));
+  }
 }
 @media (min-width: 1180px) and (max-height: 719px) {
   /* a low window takes the name in two lines */
@@ -729,7 +743,7 @@ input {
 .section {
   padding: clamp(84px, 9.5vw, 168px) var(--m) 0;
 }
-.section:last-of-type {
+.contact {
   padding-bottom: clamp(84px, 9.5vw, 168px);
 }
 .title {
@@ -788,6 +802,55 @@ input {
   /* (below the shadow of whatever stands lowest) */
   margin-top: 26px;
 }
+/* What the instrument is doing now, and in the same place what the part is that somebody points at
+   (src/wall/explain.ts). Its room is kept, so nothing below it moves. */
+.says,
+.tells {
+  display: none;
+  max-width: 40rem;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+.says {
+  min-height: 3em;
+  margin-top: 26px;
+  font-weight: 600;
+  transition: opacity 0.15s;
+}
+/* (its room is there before the first picture is) */
+.js:not(.is-flat) .says,
+.js:not(.is-flat) .tells {
+  display: block;
+}
+.js:not(.is-flat) .says + figcaption {
+  margin-top: 6px;
+}
+.tells {
+  position: absolute;
+  right: 0;
+  left: 0;
+  transition: opacity 0.15s;
+}
+.machine {
+  position: relative;
+}
+.machine .tells {
+  max-width: none;
+}
+.tells span {
+  color: var(--ink-2);
+}
+.figure {
+  position: relative;
+}
+figure figcaption {
+  transition: opacity 0.15s;
+}
+.is-told > .says,
+.is-told > figcaption,
+.is-changing {
+  opacity: 0;
+}
 .slot {
   position: relative;
 }
@@ -831,12 +894,29 @@ input {
   height: 120%;
   object-fit: contain;
 }
-html:not(.js) .still,
 .is-flat .still,
-.is-failed .still,
-/* (the 3D is a long time coming: a picture until it is there) */
-.is-late [data-rig]:not(.is-built) .still {
+.is-failed .still {
   display: block;
+}
+/* (not "until the script has run": the browser would fetch pictures that are never shown) */
+@media (scripting: none) {
+  .still {
+    display: block;
+  }
+}
+/* a small picture of the first instrument, where the 3D takes its time, until it is there itself */
+.still.sketch {
+  display: block;
+  animation: sketch 0.7s backwards;
+  transition: opacity 0.8s;
+}
+.is-built > .sketch {
+  opacity: 0;
+}
+@keyframes sketch {
+  from {
+    opacity: 0;
+  }
 }
 /* (the width of the window decides which picture it is, and so the shape of the slot) */
 @media (min-width: 640px) {
@@ -981,7 +1061,8 @@ html:not(.js) .still,
 .case:last-of-type {
   border-bottom: 1px solid var(--rule);
 }
-.case summary {
+.case summary,
+.fold summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -990,11 +1071,13 @@ html:not(.js) .still,
   cursor: pointer;
   list-style: none;
 }
-.case summary::-webkit-details-marker {
+.case summary::-webkit-details-marker,
+.fold summary::-webkit-details-marker {
   display: none;
 }
 /* a plus that loses its upright when the case is open */
-.case summary::after {
+.case summary::after,
+.fold summary::after {
   flex: none;
   width: 14px;
   height: 14px;
@@ -1004,10 +1087,12 @@ html:not(.js) .still,
     linear-gradient(currentColor, currentColor) center / 2px 14px no-repeat;
   content: '';
 }
-.case[open] summary::after {
+.case[open] summary::after,
+.fold[open] summary::after {
   background: linear-gradient(currentColor, currentColor) center / 14px 2px no-repeat;
 }
-.case summary:hover {
+.case summary:hover,
+.fold summary:hover {
   color: var(--accent);
 }
 .case-q {
@@ -1098,28 +1183,62 @@ html:not(.js) .path li,
   padding: 0;
 }
 
-/* concepts: one instrument for each part, and the terms next to it */
-.part {
-  display: grid;
-  gap: 28px var(--gap);
-  margin-top: clamp(64px, 7vw, 120px);
+/* the tools under the career */
+.tools {
+  margin-top: clamp(40px, 5vw, 80px);
 }
-.part > .terms {
-  margin-top: 0;
+.tools h3 {
+  font-size: 1.375rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+}
+.tools dl {
+  display: grid;
+  gap: 0 var(--gap);
+  margin-top: 16px;
+}
+.tools dl > div {
+  padding: 14px 0 18px;
+  border-top: 1px solid var(--rule);
+}
+.tools dt {
+  font-weight: 600;
+}
+.tools dd {
+  margin-top: 4px;
+  color: var(--ink-2);
+}
+@media (min-width: 860px) {
+  .tools dl {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* more projects: a stretch of wall for each topic, and every other one is dark */
+.topic-dark {
+  margin-top: clamp(84px, 9.5vw, 168px);
+  padding-bottom: clamp(84px, 9.5vw, 168px);
 }
 .part-title {
-  font-size: clamp(1.75rem, 2.7vw, 2.5rem);
+  font-size: clamp(2rem, 3.6vw, 3.25rem);
   font-weight: 700;
   line-height: 1;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.012em;
   color: var(--letters);
 }
-.part .slot-m {
+.part-title + .lead {
+  margin-top: 20px;
+}
+.topic > .station:first-child {
+  margin-top: 0;
+}
+.topic .slot-m,
+.projects .slot-m {
   max-width: 760px;
 }
 /* (these stand farther out, so their shadows are longer) */
-.part .figure figcaption {
-  margin-top: 56px;
+.projects .station > .figure > .slot + * {
+  margin-top: 48px;
 }
 .used {
   color: var(--ink-2);
@@ -1127,10 +1246,31 @@ html:not(.js) .path li,
 .used a {
   font-weight: 600;
 }
-.terms {
-  display: grid;
-  gap: 0 var(--gap);
-  margin-top: 24px;
+/* the topics, as a way into them */
+.index {
+  margin-top: 26px;
+}
+.index li {
+  border-top: 1px solid var(--rule);
+}
+.index li:last-child {
+  border-bottom: 1px solid var(--rule);
+}
+.index a {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  color: var(--ink);
+  font-size: 1.1875rem;
+  font-weight: 600;
+  text-decoration: none;
+}
+.index a:hover {
+  color: var(--accent);
+}
+/* the definitions of a topic */
+.fold {
+  margin-top: 26px;
 }
 .terms > div {
   padding: 14px 0 18px;
@@ -1143,63 +1283,12 @@ html:not(.js) .path li,
   margin-top: 4px;
   color: var(--ink-2);
 }
-@media (min-width: 1180px) {
-  /* the words stand in the middle beside a taller instrument */
-  .part {
-    grid-template: 1fr auto auto auto 1fr / repeat(2, minmax(0, 1fr));
-    row-gap: 0;
-  }
-  .part > .part-title {
-    grid-area: 2 / 2;
-  }
-  .part > .terms {
-    grid-area: 3 / 2;
-    margin-top: 24px;
-  }
-  .part > .used {
-    grid-area: 4 / 2;
-    margin-top: 10px;
-  }
-  /* (nothing drawn in 3D may stick to the window: the canvas scrolls with the page) */
-  .part > .figure {
-    grid-area: 1 / 1 / -1 / 2;
-    align-self: center;
-  }
-}
 
-/* labs, on a dark wall */
-.labs {
-  margin-top: clamp(84px, 9.5vw, 168px);
-  padding-bottom: clamp(84px, 9.5vw, 168px);
-}
-.group {
-  display: grid;
-  gap: 28px var(--gap);
-  margin-top: clamp(64px, 7vw, 120px);
-}
-.group-copy > p {
-  margin-top: 12px;
-  color: var(--ink-2);
-}
-.handles {
-  margin-top: 22px;
-}
-.handles > div {
-  padding: 12px 0 14px;
-  border-top: 1px solid var(--rule);
-}
-.handles dt {
-  font-weight: 600;
-}
-.handles dd {
-  margin-top: 2px;
-  font-size: 0.9375rem;
-  line-height: 1.5;
-  color: var(--ink-2);
-}
+/* the labs of a topic */
 .labs-list {
   display: grid;
-  gap: 48px 36px;
+  gap: 56px 40px;
+  margin-top: clamp(64px, 6.5vw, 112px);
 }
 /* (its name comes first for whoever listens to the page, and the instrument for whoever looks) */
 .lab {
@@ -1227,10 +1316,15 @@ html:not(.js) .path li,
   color: var(--ink);
 }
 .lab > p {
-  margin-top: 6px;
+  margin-top: 8px;
   font-size: 1rem;
   line-height: 1.5;
   color: var(--ink-2);
+}
+.lab > .problem {
+  margin-top: 6px;
+  color: var(--ink);
+  font-weight: 600;
 }
 .lab .result {
   color: var(--ink);
@@ -1245,10 +1339,12 @@ html:not(.js) .path li,
   .labs-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+}
+@media (min-width: 720px) and (max-width: 1179px) {
   /* one that is alone in its row has its text beside it */
   .lab:last-child:nth-child(odd) {
     grid-column: 1 / -1;
-    grid-template: 1fr auto auto 1fr / subgrid;
+    grid-template: 1fr repeat(3, auto) 1fr / subgrid;
     row-gap: 0;
   }
   .lab:last-child:nth-child(odd) > .figure {
@@ -1257,21 +1353,37 @@ html:not(.js) .path li,
   .lab:last-child:nth-child(odd) > h4 {
     grid-area: 2 / 2;
   }
-  .lab:last-child:nth-child(odd) > p {
+  .lab:last-child:nth-child(odd) > .problem {
     grid-area: 3 / 2;
   }
+  .lab:last-child:nth-child(odd) > p:not(.problem) {
+    grid-area: 4 / 2;
+  }
 }
-/* wide enough for three: the words of a group take the first cell, and its labs flow on from there */
-@media (min-width: 1280px) {
-  .group {
+/* three fit in a row: of five, two larger ones come first */
+@media (min-width: 1180px) {
+  .labs-3,
+  .labs-5 {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .labs-5 > .lab {
+    grid-column: span 3;
+  }
+  .labs-3 > .lab,
+  .labs-5 > .lab:nth-child(n + 3) {
+    grid-column: span 2;
+  }
+  /* the words of a topic without a large instrument take the first cell of six */
+  .topic-short {
+    display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 56px 40px;
   }
-  .labs-list {
+  .topic-short > .labs-list {
     display: contents;
   }
-  .lab:last-child:nth-child(odd) {
-    grid-column: span 2;
+  .topic-short > .labs-list > .lab:nth-child(n) {
+    grid-column: auto;
   }
 }
 
@@ -1417,13 +1529,15 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
   .key {
     border: 1px solid ButtonBorder;
   }
-  .case summary::after {
+  .case summary::after,
+  .fold summary::after {
     background:
       linear-gradient(CanvasText, CanvasText) center / 14px 2px no-repeat,
       linear-gradient(CanvasText, CanvasText) center / 2px 14px no-repeat;
     forced-color-adjust: none;
   }
-  .case[open] summary::after {
+  .case[open] summary::after,
+  .fold[open] summary::after {
     background: linear-gradient(CanvasText, CanvasText) center / 14px 2px no-repeat;
   }
 }
@@ -1444,7 +1558,7 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
     background: none !important;
   }
   :root:root,
-  .labs {
+  .topic-dark {
     color-scheme: light;
     --wall: #fff;
     --letters: #1a1b1e;

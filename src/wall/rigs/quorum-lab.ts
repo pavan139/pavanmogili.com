@@ -272,8 +272,9 @@ function build(k: Kit): Rig {
     const q = refill ? 0 : clamp((c - trip.t) / trip.d);
     let z = mix(mix(trip.z[0], trip.z[1], ramp(0, 0.36, q)), trip.z[2], ramp(0.64, 1, q));
     if (refill) {
-      const from = sunk + ((way[0]![0] + off - RACK.white.x) / DISC.t) * 0.07;
-      z = mix(AWAY, z, ramp(from, from + 0.8, c));
+      // (until then a plate waits much farther back, or it would be heard to jump from its machine to the rack)
+      const from = sunk + 0.1 + ((way[0]![0] + off - RACK.white.x) / DISC.t) * 0.06;
+      z = c < from ? -900 : mix(AWAY, z, ramp(from, from + 0.75, c));
     } else if (i >= red.length) z = mix(z, AWAY, ramp(AT.sink, sunk, c));
     // each leg of the way begins while the one before it ends, and so the corners are round
     let [x, y] = way[0]!;

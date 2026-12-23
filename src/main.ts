@@ -2,18 +2,18 @@
  * Entry. The page is complete before this runs: it adds the switches in the bar, the search,
  * and the 3D wall (src/wall), which is fetched only after the text has been painted.
  *
- * Markers for tests: html.js, html.is-solid (the wall is drawn), html.is-flat (still pictures),
- * html.is-late (pictures until the 3D arrives).
+ * Markers for tests: html.js, html.is-solid (the wall is drawn), html.is-flat (still pictures).
  */
 import './page/page.css';
 import { device } from './device';
+import { modelFiles } from './lm/files';
 import type { Wall } from './wall/page';
 
 const html = document.documentElement;
 html.classList.add('js');
 let wall: Wall | null = null;
 
-/** A switch in the bar: the system's setting first, then whatever the visitor says. */
+/** A switch in the bar: what `query` says first, then whatever the visitor says. */
 function choice(el: HTMLButtonElement | null, query: string, words: [string, string], names: [string, string], set: (on: boolean, chosen: boolean) => void): void {
   const system = matchMedia(query);
   let on = system.matches;
@@ -38,21 +38,24 @@ function choice(el: HTMLButtonElement | null, query: string, words: [string, str
 
 const lights = document.querySelector<HTMLButtonElement>('[data-lights]');
 if (lights) lights.hidden = false;
-choice(lights, '(prefers-color-scheme: dark)', ['Night', 'Day'], ['Night colors', 'Day colors'], (night, chosen) => {
+// (black steel for everybody, until somebody turns the lights up)
+choice(lights, 'all', ['Night', 'Day'], ['Night colors', 'Day colors'], (night, chosen) => {
   html.dataset.theme = night ? 'night' : 'day';
   wall?.theme();
   if (!chosen) return;
   // the browser's own bar follows the wall
-  const color = getComputedStyle(html).getPropertyValue('--wall').trim();
-  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) meta.content = color;
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(html).getPropertyValue('--wall').trim();
 });
 
 // (shown once there is something that moves)
 const motion = document.querySelector<HTMLButtonElement>('[data-motion-switch]');
+const offer = document.querySelector<HTMLElement>('[data-offer]');
 let still = false;
 choice(motion, '(prefers-reduced-motion: reduce)', ['Pause', 'Play'], ['Pause all motion', 'Play all motion'], (less) => {
   still = less;
   html.dataset.motion = less ? 'still' : 'on';
+  // (where nothing moves there is nothing to hear)
+  if (offer && less) offer.hidden = true;
   wall?.setCalm(less);
 });
 
@@ -64,7 +67,29 @@ sound?.addEventListener('click', () => {
   sound.textContent = loud ? 'Mute' : 'Sound';
   sound.ariaLabel = loud ? 'Mute all sound' : 'Turn sound on';
   wall?.setSound(loud);
+  if (loud) yes?.click();
 });
+
+// Once in each visit a sign comes down and asks (src/wall/rigs/offer.ts)
+const yes = offer?.querySelector<HTMLButtonElement>('[data-offer-yes]');
+yes?.addEventListener('click', () => !loud && sound?.click());
+offer?.addEventListener('gone', () => (offer.hidden = true));
+addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && offer && !offer.hidden) offer.querySelector<HTMLButtonElement>('[data-offer-no]')?.click();
+});
+function ask(): void {
+  if (!offer || !wall || loud || still || sound?.hidden !== false) return;
+  // (not to somebody who is already reading on, nor where there is no room for it)
+  if (scrollY > innerHeight * 0.3 || innerHeight < 560) return;
+  try {
+    if (sessionStorage.getItem('asked')) return;
+    sessionStorage.setItem('asked', 'yes');
+  } catch {
+    // (a browser that keeps nothing is asked every time)
+  }
+  offer.hidden = false;
+  wall.add(offer, 'offer');
+}
 
 // The wall. The first paint belongs to the words: nothing 3D is fetched until the browser has
 // drawn the page once. (A hidden tab draws nothing, so there is nothing to wait for.)
@@ -72,49 +97,73 @@ const painted = new Promise<void>((done) => {
   if (document.visibilityState === 'hidden') done();
   else requestAnimationFrame(() => setTimeout(done, 0));
 });
-/** Shows the still pictures. The reason is kept on the page, for whoever wonders. */
-const flat = (why: string) => {
-  html.dataset.flat = why;
-  html.classList.add('is-flat');
-};
 const canvas = document.querySelector<HTMLCanvasElement>('[data-wall]');
-const { quality, pinned, why } = device();
-/** seconds without the first instrument, after which its picture is shown until it is there */
-const LATE = 6;
-if (canvas && quality) {
-  setTimeout(() => {
-    if (!document.querySelector('.is-built')) html.classList.add('is-late');
-  }, LATE * 1000);
-  // (from then on the visitor's own colors count, and a drawing would not follow them)
-  matchMedia('(forced-colors: active)').addEventListener('change', (e) => e.matches && giveUp('forced-colors'));
+if (canvas)
   painted
-    .then(() => Promise.all([import('./wall/page'), document.fonts.ready]))
-    .then(async ([m]) => {
-      canvas.hidden = false;
-      wall = new m.Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp });
-      canvas.addEventListener('webglcontextlost', () => giveUp('context-lost'), { once: true });
-      await wall.start();
-      if (html.classList.contains('is-flat')) return;
-      if (motion) motion.hidden = false;
-      if (sound && 'AudioContext' in window) sound.hidden = false;
-      if (pinned) Object.assign(window, { wall }); // for the tests
-    })
+    .then(() => solid(canvas))
     .catch((err) => {
       // a stale tab after a deploy, or a driver that refuses a shader: the flat page
       console.warn('[site] the page could not be drawn in 3D', err);
-      giveUp('failed');
+      giveUp((err as { why?: string }).why ?? 'failed');
     });
-} else flat(why);
 
-/** Back to still pictures, for good: the graphics hardware is too slow, or gave up. */
+async function solid(canvas: HTMLCanvasElement): Promise<void> {
+  const { quality, pinned, why } = device(canvas);
+  if (!quality) return giveUp(why);
+  // (from now on the visitor's own colors count, and a drawing would not follow them)
+  matchMedia('(forced-colors: active)').addEventListener('change', (e) => e.matches && giveUp('forced-colors'));
+  sketch();
+  // (the page asks for this file by itself, see vite.config.ts, so it is already on its way)
+  const { Wall, ahead } = await import('./wall/page');
+  if (scrollY < innerHeight) {
+    // what the first instrument needs, while the shaders are being translated
+    ahead('model');
+    void modelFiles().catch(() => {});
+  }
+  await document.fonts.ready;
+  if (html.classList.contains('is-flat')) return;
+  canvas.hidden = false;
+  wall = new Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp });
+  canvas.addEventListener('webglcontextlost', () => wall && giveUp('context-lost'));
+  await wall.start();
+  if (html.classList.contains('is-flat')) return;
+  if (motion) motion.hidden = false;
+  if (sound && 'AudioContext' in window) sound.hidden = false;
+  if (pinned) Object.assign(window, { wall }); // for the tests
+  // once the page has been seen as it is
+  if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 1200);
+}
+
+/** ms after which a slow line or a slow machine gets a small picture of the first instrument */
+const LATE = 1600;
+/** A picture stands in for the first instrument until it is there itself (see .sketch in page.css). */
+function sketch(): void {
+  setTimeout(async () => {
+    const slot = document.querySelector<HTMLElement>('[data-sketch]');
+    if (!slot || slot.getBoundingClientRect().top > innerHeight * 0.8) return;
+    const img = new Image();
+    img.className = 'still sketch';
+    img.alt = '';
+    img.src = slot.dataset.sketch!;
+    await img.decode();
+    if (slot.classList.contains('is-built') || html.classList.contains('is-flat')) return;
+    slot.prepend(img);
+    img.addEventListener('transitionend', () => img.remove());
+  }, Math.max(0, LATE - performance.now()));
+}
+
+/** Still pictures, for good: there is no graphics hardware, or it is too slow, or it gave up. */
 function giveUp(why: string): void {
-  wall?.end();
+  const was = wall;
   wall = null;
+  was?.end();
   if (canvas) canvas.hidden = true;
   if (motion) motion.hidden = true;
   if (sound) sound.hidden = true;
   html.classList.remove('is-solid');
-  flat(why);
+  // (the reason is kept on the page, for whoever wonders)
+  html.dataset.flat = why;
+  html.classList.add('is-flat');
 }
 
 // The search loads on first use (or with the wall of tiles under it)

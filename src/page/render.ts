@@ -9,28 +9,26 @@ import {
   ask,
   concepts,
   closing,
-  conceptsIntro,
   contact,
   doctorate,
-  failures,
   footer,
   instruments,
-  labGroups,
-  labsIntro,
   lineages,
   model,
+  more,
+  offer,
   path,
   pathNote,
   person,
   plandesk,
   site,
   toggles,
+  tools,
+  topics,
   turtledove,
-  usedIn,
-  type Failure,
   type Instrument,
   type Lab,
-  type LabGroup,
+  type Topic,
 } from '../content';
 import corpus from '../generated/corpus.json';
 import lm from '../generated/site-lm.json';
@@ -95,8 +93,7 @@ export function renderMeta(): string {
   <link rel="canonical" href="${site.url}">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="author" content="${esc(person.name)}">
-  <meta name="theme-color" content="${site.themeColor.day}" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="${site.themeColor.night}" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="${site.themeColor}">
   <meta property="og:type" content="profile">
   <meta property="og:site_name" content="${esc(person.name)}">
   <meta property="og:locale" content="en_US">
@@ -148,7 +145,8 @@ function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
   const img = `<img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">`;
   const still = phone ? `<picture><source media="(max-width: ${phone.below - 1}px)" srcset="./stills/${rig}-phone.webp" width="${phone.w}" height="${phone.h}">${img}</picture>` : img;
   // (drawn or photographed, it is the same instrument: its description belongs to the slot)
-  return `<div class="slot slot-${size}" data-rig="${rig}">
+  // (the first one can be a while in coming: src/main.ts puts a small picture there)
+  return `<div class="slot slot-${size}" data-rig="${rig}"${size === 'model' ? ` data-sketch="./stills/${rig}-small.webp"` : ''}>
       ${still}${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
     </div>`;
 }
@@ -158,6 +156,7 @@ function instrument(id: keyof typeof instruments, size: SlotSize, inside = ''): 
   const fill = (s: string) => s.replace('{passages}', String(corpus.passages.length));
   return `<figure class="figure">
     ${slot(id, size, fill(it.alt), inside)}
+    <p class="says" aria-hidden="true"></p>
     <figcaption>${esc(fill(it.caption))}</figcaption>
   </figure>`;
 }
@@ -171,8 +170,7 @@ const list = (items: string[], cls: string) => `<ul class="${cls}">${items.map((
 const SECTIONS = [
   ['work', 'Work'],
   ['path', 'Experience'],
-  ['concepts', 'Concepts'],
-  ['labs', 'Labs'],
+  ['projects', 'Projects'],
   ['ask', 'Search'],
   ['contact', 'Contact'],
 ] as const;
@@ -226,6 +224,16 @@ function hero(): string {
       ${slot('model', 'model', model.alt, controls)}
       <figcaption>${esc(caption)}</figcaption>
     </figure>
+  </section>`;
+}
+
+/** The sign that asks whether the page may be heard. src/main.ts has it let down once the wall stands. */
+function offerSign(): string {
+  return `<section class="offer" role="dialog" aria-labelledby="offer-title" aria-describedby="offer-text" data-offer hidden>
+    <p class="visually-hidden" id="offer-title">${esc(offer.title)}</p>
+    <p class="visually-hidden" id="offer-text" data-lines="${esc(offer.lines.join('|'))}">${esc(offer.text)}</p>
+    <button type="button" data-offer-yes>${esc(offer.yes)}</button>
+    <button type="button" data-offer-no>${esc(offer.no)}</button>
   </section>`;
 }
 
@@ -316,70 +324,81 @@ function pathSection(): string {
   <h2 class="title" id="path-title" ${raise(0.12)}>Experience</h2>
   <div class="path" data-rig="path"><ol>${steps}</ol></div>
   ${all.length === lm.config.layers ? `<p class="path-note">${esc(pathNote)}</p>` : ''}
-</section>`;
-}
-
-/** Which instrument stands next to each part of the concepts. */
-const PARTS: Record<string, keyof typeof instruments> = {
-  'The request': 'request',
-  Retrieval: 'retrieval',
-  Inference: 'inference',
-  'Agents and tools': 'agents',
-  Evaluation: 'evaluation',
-  Product: 'product',
-};
-
-function conceptsSection(): string {
-  const parts = [...new Set(concepts.map((c) => c.part))];
-  const groups = parts
-    .map((part) => {
-      const items = concepts.filter((c) => c.part === part).map((c) => `<div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`);
-      const id = PARTS[part];
-      const used = usedIn[part]?.map(([says, to]) => `<a href="${to}">${esc(says)}</a>`);
-      if (!id || !used) throw new Error(`no instrument or no project for the part "${part}"`);
-      return `<div class="part">
-    <h3 class="part-title" ${raise(0.1)}>${esc(part)}</h3>
-    ${instrument(id, 'm')}
-    <dl class="terms">${items.join('')}</dl>
-    <p class="used">Used in ${used.length > 2 ? `${used.slice(0, -1).join(', ')}, and ${used.at(-1)}` : used.join(' and ')}.</p>
-  </div>`;
-    })
-    .join('\n  ');
-  return `<section class="section" id="concepts" data-band aria-labelledby="concepts-title">
-  <h2 class="title" id="concepts-title" ${raise(0.12)}>${esc(conceptsIntro.title)}</h2>
-  <p class="intro">${esc(conceptsIntro.text)} <span class="if-solid">${esc(conceptsIntro.solid)}</span></p>
-  ${groups}
+  <div class="tools">
+    <h3>${esc(tools.title)}</h3>
+    <dl>${tools.groups.map((g) => `<div><dt>${esc(g.name)}</dt><dd>${esc(g.items.join(', '))}</dd></div>`).join('')}</dl>
+  </div>
 </section>`;
 }
 
 function lab(l: Lab): string {
   return `<li class="lab" id="lab-${l.repo}">
         <h4><a href="${gh(l.repo)}">${esc(l.repo)}</a></h4>
+        <p class="problem">${esc(l.problem)}</p>
         <p>${esc(l.what)}${l.result ? ` <span class="result">${esc(l.result)}</span>` : ''}</p>
         <figure class="figure">
           ${slot(l.repo, 's')}
+          <p class="says" aria-hidden="true"></p>
           <figcaption>${esc(l.shows)}</figcaption>
         </figure>
       </li>`;
 }
 
-function labGroup(g: LabGroup): string {
-  const catches: Failure[] = failures.filter((f) => f.layer === g.layer);
-  return `<section class="group" id="layer-${g.layer}" aria-labelledby="layer-${g.layer}-title">
-    <div class="group-copy">
-      <h3 class="part-title" id="layer-${g.layer}-title" ${raise(0.1)}>${esc(g.title)}</h3>
-      <p>${esc(g.note)}</p>
-      ${catches.length ? `<dl class="handles">${catches.map((f) => `<div><dt>${esc(f.name)}</dt><dd>${esc(f.caught)}</dd></div>`).join('')}</dl>` : ''}
-    </div>
-    <ul class="labs-list" role="list">${g.labs.map(lab).join('')}</ul>
-  </section>`;
+/** The definitions of a topic, folded away: the language model on the first screen writes them. */
+function terms(t: Topic): string {
+  const items = concepts.filter((c) => t.parts.includes(c.part));
+  if (!items.length) return '';
+  return `<details class="fold"><summary>${esc(more.terms)}</summary><dl class="terms">${items.map((c) => `<div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`).join('')}</dl></details>`;
 }
 
-function labsSection(): string {
-  return `<section class="section labs" id="labs" data-band aria-labelledby="labs-title">
-  <h2 class="title" id="labs-title" ${raise(0.12)}>${esc(labsIntro.title)}</h2>
-  <p class="intro">${esc(labsIntro.text)}</p>
-  ${labGroups.map(labGroup).join('\n  ')}
+/** A topic: its idea beside a large instrument, then the labs. Every other one is on a dark wall. */
+function topic(t: Topic, i: number): string {
+  const [first, ...others] = t.shows;
+  const used = t.used ? `<p class="used"><a href="${t.used[1]}">${esc(t.used[0])}</a> ${esc(t.used[2])}</p>` : '';
+  const copy = `<div class="station-copy">
+      <h3 class="part-title" id="${t.id}-title" ${raise(0.1)}>${esc(t.title)}</h3>
+      <p class="lead">${esc(t.lead)}</p>
+      ${others.length ? '' : used}
+      ${terms(t)}
+    </div>`;
+  const idea = first
+    ? `<div class="station${i % 2 ? ' station-flip' : ''}">
+    ${copy}
+    ${instrument(first.rig, 'm')}
+  </div>`
+    : copy;
+  const further = others
+    .map(
+      (o, k) => `<div class="station${(i + k) % 2 ? '' : ' station-flip'}">
+    <div class="station-copy"><p class="lead">${esc(o.text ?? '')}</p>${used}</div>
+    ${instrument(o.rig, 'm')}
+  </div>`,
+    )
+    .join('\n  ');
+  return `<section class="section topic${i % 2 ? '' : ' topic-dark'}${first ? '' : ' topic-short'}" id="${t.id}" data-band aria-labelledby="${t.id}-title">
+  ${idea}
+  ${further}
+  <ul class="labs-list labs-${t.labs.length}" role="list">${t.labs.map(lab).join('')}</ul>
+</section>`;
+}
+
+function projectsSection(): string {
+  const said = new Set(['The request', ...topics.flatMap((t) => t.parts)]);
+  const lost = concepts.find((c) => !said.has(c.part));
+  if (lost) throw new Error(`no topic explains the part "${lost.part}"`);
+  return `<section class="projects" id="projects" aria-labelledby="projects-title">
+  <div class="section" id="labs" data-band>
+    <h2 class="title" id="projects-title" ${raise(0.12)}>${esc(more.title)}</h2>
+    <div class="station">
+      <div class="station-copy">
+        <p class="lead">${esc(more.text)}</p>
+        <p class="muted">${esc(more.note)} <span class="if-solid">${esc(more.solid)}</span></p>
+        <ul class="index" aria-label="Topics">${topics.map((t) => `<li><a href="#${t.id}">${esc(t.title)}</a></li>`).join('')}</ul>
+      </div>
+      ${instrument('request', 'm')}
+    </div>
+  </div>
+  ${topics.map(topic).join('\n  ')}
 </section>`;
 }
 
@@ -408,7 +427,7 @@ function contactSection(): string {
   ${photo}
   <div>
     <h2 class="title" id="contact-title" ${raise(0.12)}>${esc(contact.title)}</h2>
-    <p>${esc(contact.text)} ${esc(person.openTo)}</p>
+    <p>${esc(contact.text)}</p>
     <p class="email">${emailLink(person.email, ' class="key key-red key-large" data-key="red"')}</p>
     <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a> <a href="${contact.source}">${esc(contact.sourceCta)}</a></p>
   </div>
@@ -424,11 +443,11 @@ export function renderBody(): string {
 ${bar()}
 <main class="page" id="main" tabindex="-1">
   <canvas class="wall" data-wall aria-hidden="true" hidden></canvas>
+  ${offerSign()}
   ${hero()}
   ${work()}
   ${pathSection()}
-  ${conceptsSection()}
-  ${labsSection()}
+  ${projectsSection()}
   ${askSection()}
   ${contactSection()}
   <footer class="footer" data-band><p>© 2026 ${esc(person.name)}. ${esc(footer.colophon)} Updated <time datetime="${site.updated}">${esc(site.updatedLabel)}</time>.</p></footer>

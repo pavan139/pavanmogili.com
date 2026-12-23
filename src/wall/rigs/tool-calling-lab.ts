@@ -4,7 +4,7 @@
  * The task stands over the board. The printer on the rods writes a program for it on a card, a few
  * calls of the robot's tools, and the robot runs it on the board of 7 by 7 cells, one cell at a time.
  * The cells it has passed stay down. Then the printer adds the outcome at the top of the card, and
- * lets it drop into one of the two boxes:
+ * lets it down into one of the two boxes:
  *
  *  - The first program ends in the right cell, but it leaves out the pickup.
  *  - The second goes one cell too far. The robot runs into the edge, and none of the program counts.
@@ -15,7 +15,7 @@
  * rules in the project's README.
  */
 import { type Builder, circle, sector, type V2 } from '../build';
-import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule } from '../rig';
+import { SIZE, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { plate } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -57,20 +57,22 @@ function run(program: readonly Call[]): Outcome {
 const spell = (call: Call): string => (call.tool === 'move' ? `move(east, ${call.steps})` : 'pick(ruby)');
 const verdict = (o: Outcome): string => (o.good ? 'task done' : o.blocked ? 'off the board' : 'no pickup');
 
-/** Seconds: a card is printed, one cell, the push against the edge, the pickup, the last line is added. */
-const PRINT = 0.42;
-const STEP = 0.36;
-const PUSH = 0.5;
-const PICK = 0.7;
-const LOOK = 0.15;
-const ADD = 0.5;
-/** the printer moves over a box, the card drops, the robot goes back to its start */
-const SLIDE = 0.36;
-const DROP = 0.34;
-const BACK = 0.6;
+/** Seconds: a card is printed, one cell, the lean against the edge, the pickup or a look at a line that is not there, the outcome is added. */
+const PRINT = 0.8;
+const STEP = 0.6;
+const LEAN = 1;
+const PICK = 1.1;
+const LOOK = 0.4;
+const ADD = 0.6;
+/** the printer moves over a box, the card is let down, the robot goes back to its start */
+const SLIDE = 0.6;
+const LOWER = 0.85;
+const BACK = 1.1;
 /** how long the result stands, and how long it takes to clear it away */
-const HOLD = 2;
-const CLEAR = 1.2;
+const HOLD = 2.2;
+const CLEAR = 2;
+/** z at which a card is out of sight behind the wall */
+const AWAY = -34;
 
 /** A program on its card, with the times at which things happen to it. */
 interface Job extends Outcome {
@@ -84,24 +86,25 @@ interface Job extends Outcome {
   stop: number;
   add: number;
   slide: number;
-  drop: number;
+  lower: number;
   back: number;
   end: number;
 }
 function schedule(): Job[] {
   const inside = { chosen: 0, rejected: 0 };
-  let t = 0.5;
+  let t = 0;
   return PROGRAMS.map((program, i) => {
     const o = run(program);
     const print = t;
     const go = print + PRINT;
     const stop = go + o.steps * STEP;
-    const add = stop + (o.blocked ? PUSH : 0) + (o.holds ? PICK : 0) + LOOK;
+    const add = stop + (o.blocked ? LEAN : o.holds ? PICK : LOOK);
     const slide = add + ADD;
-    const drop = slide + SLIDE;
-    const back = drop + DROP;
-    t = back + (i < PROGRAMS.length - 1 ? BACK : SLIDE + HOLD);
-    return { ...o, calls: program.map(spell), verdict: verdict(o), side: o.good ? -1 : 1, under: inside[o.good ? 'chosen' : 'rejected']++, print, go, stop, add, slide, drop, back, end: t };
+    // the card is on its way down before the printer has come to rest, and the printer does not wait for it to land
+    const lower = slide + SLIDE * 0.75;
+    const back = lower + 0.3;
+    t = i < PROGRAMS.length - 1 ? back + SLIDE : lower + LOWER + HOLD;
+    return { ...o, calls: program.map(spell), verdict: verdict(o), side: o.good ? -1 : 1, under: inside[o.good ? 'chosen' : 'rejected']++, print, go, stop, add, slide, lower, back, end: t };
   });
 }
 
@@ -195,7 +198,7 @@ function build(k: Kit): Rig {
   const written = lip + 2 - card.h / 2;
   /**
    * ... and in its box, which has two steps: a card behind stands higher, so that its upper lines can
-   * be read. In the end the cards drop into the slots in the steps.
+   * be read. In the end the cards sink into the slots in the steps.
    */
   const rise = 29.5;
   const ledge = rim + 4;
@@ -219,67 +222,73 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ where everything is at a moment
   let clock = 0;
-  /** until when a click makes it run faster */
+  /** until when a click makes it run faster, and how fast it runs */
   let hurry = 0;
+  let pace = 1;
   /** how far the keys under the pointer are down */
-  const near = new Float32Array(keys.max);
+  const near = Array.from({ length: keys.max }, () => new Spring(0, 0, 100));
 
-  /** How far the robot has gone, in cells. */
-  function gone(j: Job, t: number): number {
+  /** How far the robot has gone, in cells. It is still on its way back while the next card is printed. */
+  function gone(t: number): number {
     let x = 0;
-    for (let i = 0; i < j.steps; i++) x += ramp(j.go + i * STEP, j.go + (i + 0.88) * STEP, t);
-    const home = j === last ? total - BACK : j.back;
-    return x * (1 - ramp(home, home + BACK, t));
+    for (const j of jobs) {
+      const home = j === last ? total - BACK : j.back;
+      for (let i = 0; i < j.steps; i++) x += ramp(j.go + i * STEP, j.go + (i + 1) * STEP, t) - ramp(home, home + BACK, t);
+    }
+    return x;
   }
-  /** Two pushes against the rim, 0 to 1. */
-  const push = (a: number) => ramp(0, 0.2, a) - ramp(0.2, 0.45, a) + ramp(0.5, 0.7, a) - ramp(0.75, 1, a);
 
-  function draw(f: Frame, all: boolean): void {
+  function draw(f: Frame): void {
     const t = clock;
     let now = jobs[0]!;
     for (const j of jobs) if (t >= j.print) now = j;
 
-    // the robot, and the keys it has passed
-    const x = gone(now, t);
-    const edge = now.blocked ? push((t - now.stop) / PUSH) * 2 : 0;
-    robot.position.set(cellX(START + x) + edge, cellY(ROW), top - travel);
+    // The robot, and the keys it has passed. At the edge it leans against the rim once, slowly.
+    const x = gone(t);
+    const lean = now.blocked ? ramp(0, 0.45, (t - now.stop) / LEAN) - ramp(0.5, 1, (t - now.stop) / LEAN) : 0;
+    robot.position.set(cellX(START + x) + lean * 2, cellY(ROW), top - travel);
+    robot.rotation.y = lean * 0.12;
     for (let i = 0; i < keys.max; i++) {
       const c = i % CELLS;
       const r = Math.floor(i / CELLS);
       const under = f.pointer.over && Math.abs(f.pointer.x - cellX(c)) < cell / 2 && Math.abs(f.pointer.y - cellY(r)) < cell / 2;
-      near[i] = all ? 0 : ease(near[i]!, under ? 1 : 0, 14, f.dt);
+      if (f.calm) near[i]!.set(0);
+      else {
+        near[i]!.to = under ? 1 : 0;
+        near[i]!.step(f.dt);
+      }
       const passed = r === ROW && c >= START ? ramp(c - START - 0.9, c - START - 0.4, x) : 0;
-      keys.at(i, cellX(c), cellY(r), top - travel * Math.max(passed, near[i]!));
+      keys.at(i, cellX(c), cellY(r), top - travel * Math.max(passed, near[i]!.x));
       keys.tint(i, HUE.gray, passed * 0.42);
     }
     // The jaws close the opening of the robot. They part, the ruby rises, and they hold it.
     const pick = now.stop;
-    const lifted = now.holds ? ramp(pick + 0.18, pick + 0.52, t) - ramp(clear + 0.1, clear + 0.36, t) : 0;
-    const apart = now.holds ? gem * (ramp(pick, pick + 0.2, t) - ramp(clear + 0.36, clear + 0.55, t)) : 0;
+    const lifted = now.holds ? ramp(pick + 0.25, pick + 0.95, t) - ramp(clear + 0.1, clear + 0.75, t) : 0;
+    const apart = now.holds ? gem * (ramp(pick, pick + 0.45, t) - ramp(clear + 0.6, clear + 1.05, t)) : 0;
     jaws.pose(0, 0, apart, 12, 0, 0, 0);
     jaws.pose(1, 0, -apart, 12, 0, 0, Math.PI);
     const down = ramp(TASK.steps - 0.9, TASK.steps - 0.4, x);
     ruby.position.set(cellX(RUBY), cellY(ROW), mix(top - travel * down, top - travel + 18, lifted));
 
     // the printer, and its hand
-    const at = midX + now.side * (boxX(1) - midX) * (ramp(now.slide, now.drop, t) - ramp(now.back, now.back + SLIDE, t));
+    const at = mix(midX, boxX(now.side), ramp(now.slide, now.slide + SLIDE, t) - ramp(now.back, now.back + SLIDE, t));
     head.position.set(at, printer.y, printer.z);
-    const second = now.blocked ? 0 : ramp(now.stop - 0.05, now.stop + 0.12, t);
-    const out = ramp(now.go - 0.15, now.go, t) - ramp(now.add - 0.1, now.add + 0.05, t);
+    const second = now.blocked ? 0 : ramp(now.stop - 0.15, now.stop + 0.35, t);
+    const out = ramp(now.go - 0.45, now.go + 0.05, t) - ramp(now.add - 0.1, now.add + 0.4, t);
     hand.position.set(at - card.w / 2 - 0.8, mix(lip + 7, hanging + callY(second), out), card.z + 1.6);
 
-    // the cards
-    const sunk = ramp(clear, clear + 0.55, t) * (card.h + 2);
+    // The cards. Each comes up inside the printer, and in the end it sinks into its box and goes back behind the wall.
     for (let i = 0; i < jobs.length; i++) {
       const j = jobs[i]!;
       const print = prints[i]!;
-      const fall = clamp((t - j.drop) / DROP);
-      const hop = clamp((t - j.drop - DROP) / 0.16);
-      const rest = places[i]!.y - sunk + 10 * hop * (1 - hop);
-      const fed = mix(mix(printer.y, hanging, ramp(j.print, j.print + PRINT, t)), written, ramp(j.add, j.add + 0.22, t));
-      const cx = t < j.drop ? at : boxX(j.side);
-      const cy = fall > 0 ? mix(written, rest, fall * fall) : fed;
-      const cz = mix(card.z, places[i]!.z, ramp(0.15, 0.8, fall));
+      const sinks = clear + i * 0.08;
+      const c = t < sinks + 1.4 ? t : t - total;
+      const place = places[i]!;
+      const down = ramp(j.lower, j.lower + LOWER, c);
+      const fed = mix(mix(printer.y, hanging, ramp(j.print, j.go, c)), written, ramp(j.add, j.add + 0.55, c));
+      const cx = c < j.slide ? at : mix(midX, boxX(j.side), ramp(j.slide, j.slide + SLIDE, c));
+      const cy = mix(fed, place.y, down) - ramp(sinks, sinks + 0.9, c) * (card.h + 2);
+      const cz = mix(AWAY, mix(card.z, place.z, down), ramp(j.print - 0.6, j.print, c) - ramp(sinks + 0.8, sinks + 1.4, c));
       cards.at(i, cx, cy, cz);
       bands.at(i, cx, cy + bandY, cz + 2.2);
       bandInk.print(i, print.verdict, card.px, cx - card.w / 2 + 4.5 + (print.verdict.w * card.px) / 2, cy + bandY, cz + 2.8);
@@ -291,19 +300,21 @@ function build(k: Kit): Rig {
     }
   }
 
-  let first = true;
   return {
     update(f) {
       if (f.calm) {
         // the last program has been run, and all cards are in their boxes
         clock = clear;
-        draw(f, true);
+        draw(f);
         return false;
       }
-      clock += f.dt * (clock < hurry ? 3 : 1);
-      if (clock >= total) clock = hurry = 0;
-      draw(f, first);
-      first = false;
+      pace = ease(pace, clock < hurry ? 2 : 1, 2.5, f.dt);
+      clock += f.dt * pace;
+      if (clock >= total) {
+        clock -= total;
+        hurry = 0;
+      }
+      draw(f);
       return true;
     },
     /** A click finishes the program that is being run. */

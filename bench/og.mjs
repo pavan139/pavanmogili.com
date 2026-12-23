@@ -1,7 +1,7 @@
 /**
  * Draws the picture shown when someone shares a link to the site (public/og.png, 1200 x 630):
  *
- *   node bench/og.mjs [out] [--ahead 12.4] [--night]
+ *   node bench/og.mjs [out] [--ahead 12.4] [--day]
  *
  * It is the first screen of the page in 3D, cut down to what can still be read at the size of a
  * link preview: the name, the role and the instrument.
@@ -29,10 +29,11 @@ const browser = await chromium.launch({
   executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
   args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
 });
-const page = await browser.newPage({ viewport: { width: 1200, height: 630 }, colorScheme: args.includes('--night') ? 'dark' : 'light' });
+const page = await browser.newPage({ viewport: { width: 1200, height: 630 } });
 page.on('pageerror', (e) => console.log('[pageerror]', String(e.stack ?? e).slice(0, 800)));
 await page.goto(new URL('/?wall=high', base).href, { waitUntil: 'domcontentloaded' });
 await page.addStyleTag({ content: css });
+if (args.includes('--day')) await page.evaluate(() => document.querySelector('[data-lights]').click());
 await page.waitForSelector('html.is-solid [data-rig="model"].is-built', { state: 'attached', timeout: 120_000 });
 await page.evaluate((s) => window.wall.skip('model', s), Number(opt('ahead', 12.4)));
 // until the letters and the instrument have risen from the page and a few frames are drawn

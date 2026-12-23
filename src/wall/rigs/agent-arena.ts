@@ -3,7 +3,7 @@
  *
  * A desk with the same map on it twice. A gantry sets the same steel block on both maps, across the
  * route. D* Lite keeps what it knows and works through the few cells whose distance has changed;
- * breadth-first search lets its whole field drop and starts again from nothing. A pin stands high
+ * breadth-first search lets its whole field sink and starts again from nothing. A pin stands high
  * when its cell was expanded since the change, half high when it is still known from before, and
  * low when nothing is known about it, so the relief that is left at the end is the work done. The
  * red cord is the route.
@@ -13,7 +13,7 @@
  * breadth-first search. Over the three walls in SITES they expand about as many cells, one against
  * the other, as in the project's own test. A click on a map puts the wall there.
  */
-import { Group } from 'three';
+import { Group } from '../solid';
 import { rrect, type V2 } from '../build';
 import { clamp, type Eye, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE } from '../rig';
 import { Flips } from '../shared';
@@ -209,25 +209,80 @@ const DROP = SHAFT - 1;
 /** how far down the slope the foot of a block is from the shaft that carries it */
 const foot = (turn: number) => REACH * Math.cos(turn) + DROP * Math.sin(turn);
 
-/** expansions a second, and the speed of the cord in cells a second */
+/** expansions a second, and after how many of them a counter turns, so that it has the time to */
 const RATE = 30;
-const FEED = 48;
+const TOLD = 25;
+/** how fast the pins follow, per second, and seconds until a wave has passed from cell to cell */
+const FOLLOW = 9;
+const RIPPLE = 0.045;
 /** seconds before the first round, from the new wall to the first expansion, and at the end */
-const REST = 0.9;
-const PAUSE = 0.55;
+const REST = 0.8;
+const PAUSE = 0.9;
 const HOLD = 2.8;
+/** seconds for a way of this many px, of the gantry and of the end of a cord */
+const lasts = (way: number): number => 0.5 + way / 250;
+/** how much of the time of a gantry move is over when the next one sets off */
+const EARLY = 0.8;
+/** seconds in which something that is sent elsewhere on its way loses the speed it had */
+const FADE = 0.5;
+
+/** A number that glides to another one, and can be sent elsewhere on its way without a jerk. */
+class Glide {
+  /** where it is going */
+  goal: number;
+  private from: number;
+  private time = FADE;
+  private t = FADE;
+  /** its speed per second, now and when it was sent off */
+  private v = 0;
+  private kept = 0;
+  constructor(public now: number) {
+    this.goal = this.from = now;
+  }
+  /** how much of its time is over */
+  get share(): number {
+    return clamp(this.t / this.time);
+  }
+  /** Go there in this many seconds. If it is on its way there already, it stays on it. */
+  send(goal: number, time: number): void {
+    if (goal === this.goal) return;
+    this.goal = goal;
+    this.from = this.now;
+    this.kept = this.v;
+    this.time = Math.max(time, FADE);
+    this.t = 0;
+  }
+  step(dt: number): void {
+    this.t += dt;
+    const q = clamp(this.t / FADE);
+    const now = mix(this.from, this.goal, ramp(0, this.time, this.t)) + this.kept * FADE * q * (1 - q) ** 3 * (1 + 3 * q);
+    // (a paused page is drawn as well, and no time goes by in it)
+    if (dt) this.v = (now - this.now) / dt;
+    this.now = now;
+  }
+  /** Be there at once. */
+  finish(): void {
+    this.now = this.from = this.goal;
+    this.t = this.time;
+    this.v = this.kept = 0;
+  }
+}
 
 interface Board {
-  /** height of each pin, how fast it moves, and where it is going */
+  /** height of each pin, how fast it moves, the place it is pulled toward, and where it is going */
   z: Float32Array;
   v: Float32Array;
+  aim: Float32Array;
   to: Float32Array;
+  /** when a wave gets to each pin, and how low it lets the pin sink */
+  due: Float32Array;
+  low: number;
   plan: Plan;
   /** expansions shown so far */
   shown: number;
   /** the route the cord lies along, and how many cells of it are laid */
   route: number[];
-  out: number;
+  out: Glide;
 }
 
 const colX = (c: number) => (col(c) - (N - 1) / 2) * PITCH;
@@ -306,16 +361,18 @@ function build(k: Kit): Rig {
     const to = new Float32Array(CELLS).fill(LOW);
     for (const w of plan.work) to[w.cell] = KEPT;
     PINS.forEach((c, j) => pins.at(i * PINS.length + j, MAPS[i]! + colX(c), rowY(c), to[c]! - PIN));
-    return { z: to.slice(), v: new Float32Array(CELLS), to, plan, shown: plan.work.length, route: plan.route, out: plan.route.length - 1 };
+    const due = new Float32Array(CELLS).fill(Infinity);
+    return { z: to.slice(), v: new Float32Array(CELLS), aim: to.slice(), to, due, low: KEPT, plan, shown: plan.work.length, route: plan.route, out: new Glide(plan.route.length - 1) };
   });
 
   // ------------------------------------------------------------------ a round
   /** the gantry: where on a map it holds the foot of its blocks, and how far its arms are turned up */
-  const at = { x: 0, y: PARK - foot(WAIT), turn: WAIT };
-  const from = { ...at };
-  /** its moves, one after another: where to, how long, and what happens when it gets there */
-  let moves: { x: number; y: number; turn: number; time: number; then?: () => void }[] = [];
-  let moved = 0;
+  const at = { x: new Glide(0), y: new Glide(PARK - foot(WAIT)), turn: new Glide(WAIT) };
+  /**
+   * its moves, one after another: where to, what makes way when it sets off (and how long that
+   * takes), and what happens when it is there
+   */
+  let moves: { x: number; y: number; turn: number; first?: () => number; then?: () => void }[] = [];
   /** the cell the blocks stand on, or -1 while the gantry holds them */
   let placed = -1;
   /** the cell of the new wall: as the planners know it, and where it is about to stand */
@@ -327,37 +384,46 @@ function build(k: Kit): Rig {
   let landedAt = Infinity;
   let doneAt = REST - HOLD;
 
-  /** One more move for the gantry. A longer way takes more time. */
-  function go(x: number, y: number, turn: number, then?: () => void): void {
-    const last = moves[moves.length - 1] ?? at;
-    moves.push({ x, y, turn, time: 0.4 + Math.hypot(x - last.x, y - last.y) / 200, then });
+  /** The gantry sets off on the next of its moves. A longer way takes more time. */
+  function setOff(): void {
+    const m = moves[0];
+    if (!m) return;
+    const way = Math.hypot(m.x - at.x.now, m.y - at.y.now, (m.turn - at.turn.now) * Math.hypot(REACH, DROP));
+    const time = Math.max(lasts(way), m.first?.() ?? 0);
+    at.x.send(m.x, time);
+    at.y.send(m.y, time);
+    at.turn.send(m.turn, time);
   }
   /** Bring the arms over a cell, let them down on it, and turn them up again. */
-  function visit(c: number, over: (() => void) | undefined, down: () => void): void {
-    go(colX(c), rowY(c), CARRY, over);
-    go(colX(c), rowY(c), 0, down);
-    go(colX(c), rowY(c), CARRY);
+  function visit(c: number, then: () => void, first?: () => number): void {
+    // (over the cells at the back only as far as the shaft can go)
+    const over = { x: colX(c), y: Math.min(rowY(c), PARK - foot(CARRY)), turn: CARRY };
+    moves.push({ ...over, first }, { x: over.x, y: rowY(c), turn: 0, then }, over);
   }
 
   /** The gantry takes the blocks to this cell. What the last round found is now known from before. */
   function begin(c: number): void {
     for (const b of boards) {
-      expand(b, Infinity);
-      for (const p of PINS) b.to[p] = Math.min(b.to[p]!, KEPT);
+      expand(b, Infinity, KEPT);
+      sink(b, KEPT, row);
     }
     for (const i of [0, 1]) counts.show(i, '0');
     landedAt = Infinity;
     next = known;
     moves = [];
-    moved = 0;
-    Object.assign(from, at);
-    if (at.turn < CARRY) go(at.x, at.y, CARRY);
-    if (placed >= 0) visit(placed, undefined, () => (placed = -1));
-    visit(c, () => (next = c), () => land(c));
-    go(0, PARK - foot(WAIT), WAIT);
+    // (if its arms are down, they come up where they are)
+    if (at.turn.now < CARRY * 0.9) moves.push({ x: at.x.goal, y: at.y.goal, turn: CARRY });
+    if (placed >= 0) visit(placed, () => (placed = -1));
+    visit(c, () => land(c), () => {
+      // the cords are out of the way when it gets there
+      next = c;
+      return Math.max(...boards.map((b) => (b.route.includes(c) ? lasts((b.out.now - b.route.indexOf(c) + 1) * PITCH) : 0)));
+    });
+    moves.push({ x: 0, y: PARK - foot(WAIT), turn: WAIT });
+    setOff();
   }
 
-  /** The wall stands: both planners plan again, and the one that keeps nothing lets its field drop. */
+  /** The wall stands: both planners plan again, and the one that keeps nothing lets its field sink. */
   function land(c: number): void {
     walls.delete(known);
     walls.add(c);
@@ -367,19 +433,31 @@ function build(k: Kit): Rig {
       const b = boards[i]!;
       b.plan = plan;
       b.shown = 0;
-      if (i) b.to.fill(LOW);
+      if (i) sink(b, LOW, (p) => Math.hypot(col(p) - col(c), row(p) - row(c)));
       b.to[c] = LOW;
     });
     landedAt = clock;
     doneAt = Infinity;
   }
 
-  /** Shows the expansions of a map up to this number. */
-  function expand(b: Board, count: number): void {
+  /** Lets the pins of a map sink to this height, in a wave: `far` says how many cells it has to go. */
+  function sink(b: Board, low: number, far: (cell: number) => number): void {
+    b.low = low;
+    for (const p of PINS) b.due[p] = clock + far(p) * RIPPLE;
+  }
+
+  /** Shows the expansions of a map up to this number, and how high the cells stand then. */
+  function expand(b: Board, count: number, high = HIGH): void {
     for (; b.shown < Math.min(count, b.plan.work.length); b.shown++) {
       const w = b.plan.work[b.shown]!;
-      b.to[w.cell] = w.known ? HIGH : LOW;
+      b.to[w.cell] = w.known ? high : LOW;
     }
+  }
+
+  /** What a counter says. It leaves out the last step before the end, if that would come too soon. */
+  function told(b: Board): number {
+    const all = b.plan.work.length;
+    return b.shown === all ? all : TOLD * Math.max(0, Math.min(Math.floor(b.shown / TOLD), Math.round(all / TOLD) - 1));
   }
 
   /**
@@ -392,41 +470,44 @@ function build(k: Kit): Rig {
     const done = b.shown === b.plan.work.length;
     const cut = b.route.indexOf(next);
     let to = cut < 0 ? b.route.length - 1 : cut - 1;
-    if (!done && i) to = 0;
-    if (done && b.route !== route) {
+    if (i && !done) to = 0;
+    else if ((done || b.shown) && b.route !== route) {
       let same = 0;
       while (same + 1 < route.length && route[same + 1] === b.route[same + 1]) same++;
       to = Math.min(to, same);
-      if (all) b.out = to;
-      if (b.out <= to) {
+      if (done && (all || b.out.now < to + 1e-3)) {
         b.route = route;
         to = route.length - 1;
       }
     }
-    b.out = all ? to : b.out + clamp(to - b.out, -FEED * 1.6 * dt, FEED * dt);
-    return b.route === route && b.out === to;
+    b.out.send(to, lasts(Math.abs(to - b.out.now) * PITCH));
+    if (all) b.out.finish();
+    else b.out.step(dt);
+    return b.route === route && b.out.share === 1;
   }
 
   function advance(dt: number, all: boolean): void {
     clock += dt;
-    moved += dt;
-    for (let m = moves[0]; m; m = moves[0]) {
-      const q = all ? 1 : ramp(0, m.time, moved);
-      at.x = mix(from.x, m.x, q);
-      at.y = mix(from.y, m.y, q);
-      at.turn = mix(from.turn, m.turn, q);
-      if (q < 1) break;
-      moves.shift();
-      moved -= m.time;
-      Object.assign(from, at);
-      m.then?.();
+    at.x.step(dt);
+    at.y.step(dt);
+    at.turn.step(dt);
+    // the next move sets off while this one comes to rest, unless something has to happen first
+    while (moves[0] && (all || Math.min(at.x.share, at.y.share, at.turn.share) >= (moves[0].then ? 1 : EARLY))) {
+      moves.shift()!.then?.();
+      setOff();
     }
+    if (all) for (const g of [at.x, at.y, at.turn]) g.finish();
     const landed = landedAt < Infinity;
     let laid = landed;
     boards.forEach((b, i) => {
+      for (const p of PINS) {
+        if (all ? b.due[p] === Infinity : clock < b.due[p]!) continue;
+        b.due[p] = Infinity;
+        b.to[p] = Math.min(b.to[p]!, b.low);
+      }
       if (landed) {
         expand(b, all ? Infinity : (clock - landedAt - PAUSE) * RATE);
-        counts.show(i, String(b.shown));
+        counts.show(i, String(told(b)));
       }
       if (!lay(b, i, all, dt)) laid = false;
     });
@@ -449,20 +530,32 @@ function build(k: Kit): Rig {
 
   function draw(f: Frame, all: boolean): void {
     // the shaft gives way as the arms turn, so that a block comes straight down on its cell
-    const shaftY = Math.min(PARK, at.y + foot(at.turn));
+    const up = at.turn.now;
+    const shaftY = Math.min(PARK, at.y.now + foot(up));
+    // (each pin does what a Spring does)
+    const h = f.dt / 2;
+    const near = 1 - Math.exp(-FOLLOW * h);
     const under = f.pointer.over ? cellAt(f.pointer.x, f.pointer.y) : -1;
     boards.forEach((b, i) => {
       PINS.forEach((c, j) => {
         const to = b.to[c]! + (c === under && c !== placed ? 3 : 0);
-        b.v[c] = all ? 0 : b.v[c]! + (260 * (to - b.z[c]!) - 26 * b.v[c]!) * f.dt;
-        const z = (b.z[c] = all ? to : b.z[c]! + b.v[c]! * f.dt);
+        if (all) {
+          b.z[c] = b.aim[c] = to;
+          b.v[c] = 0;
+        } else
+          for (let q = 0; q < 2; q++) {
+            b.aim[c]! += (to - b.aim[c]!) * near;
+            b.v[c]! += (FOLLOW * FOLLOW * (b.aim[c]! - b.z[c]!) - 2 * FOLLOW * b.v[c]!) * h;
+            b.z[c]! += b.v[c]! * h;
+          }
+        const z = b.z[c]!;
         pins.lift(i * PINS.length + j, z - PIN);
         // the less a pin has to say, the grayer it is
         pins.tint(i * PINS.length + j, HUE.gray, z < KEPT ? mix(0.92, 0.5, clamp((z - LOW) / (KEPT - LOW))) : mix(0.5, 0, clamp((z - KEPT) / (HIGH - KEPT))));
       });
       const top = (c: number) => (c === START || c === GOAL ? POST - 6.5 : b.z[c]! + CORD - 0.6);
       for (let j = 0; j < LINKS; j++) {
-        const q = clamp(b.out - j);
+        const q = clamp(Math.min(b.out.now, b.route.length - 1) - j);
         const n = i * LINKS + j;
         if (q < 1e-3) {
           cord.at(n, 0, 0, -900, 0);
@@ -473,10 +566,10 @@ function build(k: Kit): Rig {
         const x = MAPS[i]! + colX(a);
         cord.aim(n, x, rowY(a), top(a), mix(x, MAPS[i]! + colX(e), q), mix(rowY(a), rowY(e), q), mix(top(a), top(e), q));
       }
-      const x = MAPS[i]! + at.x;
-      arms.pose(i, x, shaftY, SHAFT, -at.turn, 0, 0);
+      const x = MAPS[i]! + at.x.now;
+      arms.pose(i, x, shaftY, SHAFT, -up, 0, 0);
       if (placed >= 0) blocks.at(i, MAPS[i]! + colX(placed), rowY(placed), 1);
-      else blocks.pose(i, x, shaftY - foot(at.turn), SHAFT + REACH * Math.sin(at.turn) - DROP * Math.cos(at.turn), -at.turn, 0, 0);
+      else blocks.pose(i, x, shaftY - foot(up), SHAFT + REACH * Math.sin(up) - DROP * Math.cos(up), -up, 0, 0);
     });
     shaft.position.y = shaftY;
     counts.step(f.dt, all);

@@ -5,20 +5,17 @@
   font-display: swap;
 }
 :root {
-  --paper: #dfe1e3;
-  --raised: #f0f1f2;
-  --ink: #1a1b1e;
-  --muted: #3f4247;
-  --rule: #bcbfc2;
-  --edge: #54585e;
-  --accent: #a52f17;
-  color-scheme: light dark;
+  --paper: #1b1c1f;
+  --raised: #26282c;
+  --ink: #eff0f2;
+  --muted: #bfc3c8;
+  --rule: #45474a;
+  --edge: #a3a7ad;
+  --accent: #ff9479;
+  color-scheme: dark;
   font: 1rem/1.55 'Instrument Sans', system-ui, sans-serif;
   color: var(--ink);
   background: var(--paper);
-}
-@media (prefers-color-scheme: dark) {
-  :root { --paper: #1b1c1f; --raised: #26282c; --ink: #eff0f2; --muted: #bfc3c8; --rule: #45474a; --edge: #a3a7ad; --accent: #ff9479; }
 }
 *, *::before, *::after { box-sizing: border-box; }
 body { margin: 0; }

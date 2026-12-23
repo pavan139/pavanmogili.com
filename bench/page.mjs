@@ -2,7 +2,7 @@
  * Pictures of the page itself, without a GPU:
  *
  *   node bench/page.mjs <out> [--w 1440] [--h 900] [--dpr 1] [--q low|mid|high|off] [--port 5174]
- *                             [--night] [--calm] [--phone]
+ *                             [--day] [--calm] [--phone]
  *                             [--scroll 0,900]                 one picture per position
  *                             [--rig plandesk] [--ahead 6]     one instrument in its place, 6 s on
  *
@@ -29,7 +29,6 @@ const browser = await chromium.launch({
 const context = await browser.newContext({
   viewport: { width: w, height: h },
   deviceScaleFactor: Number(opt('dpr', phone ? 2 : 1)),
-  colorScheme: has('night') ? 'dark' : 'light',
   reducedMotion: has('calm') ? 'reduce' : 'no-preference',
   hasTouch: phone,
   isMobile: phone,
@@ -43,6 +42,7 @@ page.on('console', (m) => {
 page.on('pageerror', (e) => console.log('[pageerror]', String(e.stack ?? e).slice(0, 1200)));
 await page.goto(`http://127.0.0.1:${opt('port', '5174')}/?wall=${q}`);
 await page.waitForSelector(q === 'off' ? 'html.is-flat' : 'html.is-solid', { timeout: 120_000 });
+if (has('day')) await page.evaluate(() => document.querySelector('[data-lights]').click());
 
 const rig = opt('rig', null);
 if (rig) {
