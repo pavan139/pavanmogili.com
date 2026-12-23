@@ -40,13 +40,19 @@ export function letter(ch: string, steps = 7): Outline[] {
   const key = ch + steps;
   const hit = cache.get(key);
   if (hit) return hit;
-  const src = F.glyphs[ch]?.[1] ?? '';
+  const out = trace(F.glyphs[ch]?.[1] ?? '', F.upm, steps);
+  cache.set(key, out);
+  return out;
+}
+
+/** The outlines of a path of M, L, Q, C and Z with y up, where `unit` is 1. */
+function trace(src: string, unit: number, steps: number): Outline[] {
   const loops: V2[][] = [];
   let cur: V2[] = [];
   let x = 0;
   let y = 0;
-  for (const m of src.matchAll(/([MLQZ])([^MLQZ]*)/g)) {
-    const n = m[2]!.trim() ? m[2]!.trim().split(/\s+/).map((v) => Number(v) / F.upm) : [];
+  for (const m of src.matchAll(/([MLQCZ])([^MLQCZ]*)/g)) {
+    const n = m[2]!.trim() ? m[2]!.trim().split(/\s+/).map((v) => Number(v) / unit) : [];
     if (m[1] === 'M') {
       cur = [[n[0]!, n[1]!]];
       [x, y] = [n[0]!, n[1]!];
@@ -64,6 +70,17 @@ export function letter(ch: string, steps = 7): Outline[] {
         cur.push([u * u * x + 2 * u * t * cx + t * t * ex, u * u * y + 2 * u * t * cy + t * t * ey]);
       }
       [x, y] = [ex, ey];
+    } else if (m[1] === 'C') {
+      const [ax, ay, bx, by, ex, ey] = n as [number, number, number, number, number, number];
+      const bend = Math.max(Math.hypot(ax - (2 * x + ex) / 3, ay - (2 * y + ey) / 3), Math.hypot(bx - (x + 2 * ex) / 3, by - (y + 2 * ey) / 3));
+      const k = Math.max(1, Math.min(steps * 2, Math.ceil(Math.sqrt(bend * 700))));
+      for (let i = 1; i <= k; i++) {
+        const t = i / k;
+        const u = 1 - t;
+        const f = (p: number, a: number, b: number, q: number) => u * u * u * p + 3 * u * u * t * a + 3 * u * t * t * b + t * t * t * q;
+        cur.push([f(x, ax, bx, ex), f(y, ay, by, ey)]);
+      }
+      [x, y] = [ex, ey];
     } else {
       const a = cur[0]!;
       const b = cur[cur.length - 1]!;
@@ -79,9 +96,16 @@ export function letter(ch: string, steps = 7): Outline[] {
     if (host) host.holes.push(area(p) > 0 ? [...p].reverse() : p);
     else out.push({ outer: area(p) < 0 ? [...p].reverse() : p, holes: [] });
   }
-  cache.set(key, out);
   return out;
 }
+
+/** The outlines of an SVG path of M, L, C and Z in a box of `size`, y down: 1 unit = the box, its middle at 0, 0. */
+export const outlinesOf = (path: string, size: number): Outline[] =>
+  trace(path, size, 7).map((o) => {
+    const f = ([x, y]: V2): V2 => [x - 0.5, 0.5 - y];
+    // (turned over, they run the other way around)
+    return { outer: o.outer.map(f).reverse(), holes: o.holes.map((h) => h.map(f).reverse()) };
+  });
 
 export const advance = (ch: string): number => (ch === ' ' ? 0.25 : (F.glyphs[ch]?.[0] ?? 500) / F.upm);
 export const kern = (a: string, b: string): number => (F.kern[a + b] ?? 0) / F.upm;

@@ -1,153 +1,134 @@
 /**
- * Agent Regression Lab: faults are planted on purpose, one type at a time, and the check has to
- * stop every one of them before a release goes out.
+ * Agent Regression: faults are planted on purpose, one type after another, and the check has to
+ * catch every one of them before a release may go out.
  *
- * The board has a row of pins for each type of fault. The injector on the left pushes a row out,
- * red, and the roller runs over the board, pushes every pin in and counts it. A row that is done
- * turns its latch aside. The release rests on a bolt, and the bolt can only draw back when no
- * latch is left in its way.
+ * A disk has eight fields, one for each type of fault, and 128 pins. Under the bar on the left a
+ * wedge pushes the pins out, red. They travel over the top to the roller on the right, which
+ * presses each one in, and the counter counts it. With all 128 caught the gate goes up.
  *
- * The numbers are those of the project's README: 128 injected faults of 8 types, all caught. It
- * does not say how many there were of each type or what they are called. So the rows carry no
- * print, and that they are equally long is the layout of the board, not a count for each type.
+ * What drives what. The motor's pinion turns the disk by the teeth on its rim (4 : 1). The disk
+ * carries the pins past the wedge and the roller, and the roller turns with it. When the count is
+ * full, the cylinder lifts the gate, and a rack and pinion moves the release on.
+ *
+ * The numbers are those of the project's README: 128 injected faults of 8 types, all caught. It does
+ * not say how many there were of each type or what they are called, so the fields carry no names,
+ * and that all of them have 16 pins is the layout of the disk.
  */
 import { circle, rrect, sector } from '../build';
-import { SIZE, Spring, clamp, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
-import { Round } from '../shared';
+import { carriage, cylinder, rail } from '../machine';
+import { meshed, rackOutline, rolling, TAU } from '../mechanics';
+import { clamp, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
-const TYPES = 8;
-const COLUMNS = 16;
+const FIELDS = 8;
+/** pins from the middle outward, and across a field */
+const RINGS = [51, 64, 77, 90] as const;
+const ACROSS = 4;
+const PINS = FIELDS * RINGS.length * ACROSS;
 
-/**
- * Seconds of a row's turn: the injector pushes, the pins come out from left to right, and the roller
- * sets off over them. It has not come to rest yet when the next row's turn begins.
- */
-const TURN = 1.34;
-const PUSH = 0.45;
-const OUT = { at: 0.17, each: 0.02, takes: 0.5 };
-const ROLL = { at: 0.76, takes: 1 };
-/** how long a pin takes to go in, and how much of that before the roller stands over it */
-const PRESS = { takes: 0.3, ahead: 0.72 };
-/** then the bolt draws back, the release is let down and rests, and everything goes back */
-const DRAW = TYPES * TURN + 0.45;
-const LOWER = DRAW + 0.4;
-const LANDED = LOWER + 1.3;
-const RESET = LANDED + 2.3;
-const END = RESET + 2.1;
-
-/** The board: its middle and size, and the way from pin to pin. */
-const BOARD = { x: -42, y: 7, w: 196, h: 184, dx: 11, dy: 22.5 };
-const PIN = 4.2;
-/** how far a pin stands out, how deep it goes in, and the radius of the roller that pushes it */
-const HIGH = 12;
-const DEEP = -3;
-const ROLLER = 12.5;
-
-const HOLE = { c: 0x101113, r: 0.95, m: 0 };
-
-/** heights out of the page: the base plate, the board, the pins that lie flush */
-const BASE = 6;
-const FACE = 16;
+// ------------------------------------------------------------------ the disk, its drive and the two stations
+const DISK = { x: -68, y: 0, r: 100, teeth: 64, z: 12, t: 6 };
+const FACE = DISK.z + DISK.t;
+const PINION = { r: 25, teeth: 16, toward: -Math.PI / 4 };
 const FLUSH = FACE + 0.9;
-const AXLE = FLUSH + ROLLER;
+/** how far a planted pin stands out, and how deep a caught one lies */
+const HIGH = 4.6;
+const DEEP = 0.3;
+/** the roller lies across the pins, along x */
+const ROLLER = 12;
+const AXLE = FLUSH - DEEP + ROLLER;
+/** the bar that pins are planted under lies on the cover in the middle, and clears them */
+const PLANTER = FACE + 9;
+/** the way a pin takes to come out under the bar, as an angle */
+const RISE = 0.09;
+/** The disk turns clockwise by this much in a round: every pin passes both stations, and a field stands where a field stood. */
+const WAY = (13 / FIELDS) * TAU;
 
-/** the column on the right: the bar behind the latches, and the shaft of the release */
-const LATCH = { x: 77, long: 13 };
-const BAR = LATCH.x + LATCH.long + 5;
-const SHAFT = { x: 144, w: 62, floor: -104 };
-const TILE = { w: 58, h: 40, up: 36, down: SHAFT.floor + 12 + 20 };
-const BOLT = TILE.up - TILE.h / 2 - 4;
-/** how far the bar draws the bolt back */
-const PULL = 11;
-const COUNTER = { x: 144, y: 95.5, r: 28, wide: 17.5, z: -1.6 };
+// ------------------------------------------------------------------ the column on the right
+const COLUMN = 113;
+const COUNTER = { y: 94, r: 28, wide: 17.5, z: 1.4 };
+const LANE = -58;
+const BLOCK = { w: 52, h: 32, from: COLUMN - 32, way: 61 };
+const RACK = { r: 9, teeth: 12, y: LANE - BLOCK.h / 2 - 3 };
+const GATE = { lift: 36, top: LANE + BLOCK.h / 2 + 4 };
 
-const pinX = (column: number): number => BOARD.x + (column - (COLUMNS - 1) / 2) * BOARD.dx;
-const rowY = (row: number): number => BOARD.y + ((TYPES - 1) / 2 - row) * BOARD.dy;
-/** where the roller rests, on the left and on the right */
-const REST = [pinX(0) - ROLLER - 5, pinX(COLUMNS - 1) + ROLLER + 5] as const;
-/** when in a row's turn the roller stands over each pin, counted from the side it sets off from */
-const MEETS = Array.from({ length: COLUMNS }, (_, c) => {
-  let t = ROLL.at;
-  while (mix(REST[0], REST[1], ramp(ROLL.at, ROLL.at + ROLL.takes, t)) < pinX(c)) t += 0.001;
-  return t;
-});
-const CAUGHT = MEETS[COLUMNS - 1]!;
+// ------------------------------------------------------------------ one round, in seconds
+const RUN = 27;
+const OPEN = RUN + 0.2;
+const OUT = OPEN + 0.9;
+const BACK = OUT + 4.6;
+const SHUT = BACK + 1.4;
+const END = SHUT + 1.5;
+
+/** The angle of each pin on the disk, counted from the left the way the disk brings them round. */
+const angle = (i: number): number => {
+  const c = Math.floor(i / RINGS.length);
+  return ((Math.floor(c / ACROSS) + 0.5 + (((c % ACROSS) + 0.5) / ACROSS - 0.5) * 0.9) / FIELDS) * TAU;
+};
+const radius = (i: number): number => RINGS[i % RINGS.length]!;
 
 function build(k: Kit): Rig {
   const s = k.still;
+  plate(s, 0, 0, k.w - 2, k.h - 2, { t: 6, screws: false });
+  for (const x of [-171, 171]) for (const y of [-111, 111]) s.screw(x, y, 6, 2.8, M.steel);
 
-  // ------------------------------------------------------------------ what never moves
-  s.prism(rrect(k.w, k.h, 6), BASE, M.graphite, { bevel: 1.2 });
-  s.prism(rrect(BOARD.w, BOARD.h, 4), FACE - BASE, M.white, { at: [BOARD.x, BOARD.y, BASE], bevel: 1.2 });
-  for (let r = 0; r < TYPES; r++) {
-    // the hole of every pin: a ring round a pin that lies flush, and dark when the pin is in
-    for (let c = 0; c < COLUMNS; c++) s.prism(circle(PIN + 0.9, pinX(c), rowY(r), 14), 0.3, HOLE, { at: [0, 0, FACE], bevel: 0 });
-    // the button the injector pushes, and the post the latch turns on
-    s.cyl(2.6, 6, M.rod, { at: [BOARD.x - BOARD.w / 2 - 5, rowY(r), BASE + 6], rot: [0, Math.PI / 2, 0], segs: 10 });
-    s.cyl(2.2, 13, M.turned, { at: [LATCH.x, rowY(r), BASE], segs: 10 });
-  }
-  // the rails of the roller and of the injector
-  const railY = [BOARD.y + BOARD.h / 2 + 7, BOARD.y - BOARD.h / 2 - 7] as const;
-  for (const y of railY) s.rod([REST[0] - 14, y, 22], [REST[1] + 12, y, 22], 2.4, M.rod);
-  const injectorX = -168;
-  s.rod([injectorX, railY[0], 18], [injectorX, railY[1], 18], 2.4, M.rod);
-  for (const y of railY) for (const x of [REST[0] - 14, REST[1] + 12, injectorX]) s.cyl(3.6, 20, M.black, { at: [x, y, BASE], segs: 12 });
-  s.label('8 fault types', 11, { at: [BOARD.x, -112.5, BASE], ink: 'light', align: 'center' });
+  // ------------------------------------------------------------------ what the disk turns on, and what it passes
+  s.cyl(16, 8, M.black, { at: [DISK.x, DISK.y, 6], segs: 24 });
+  // (the cover in the middle stands on the axle and does not turn)
+  s.cyl(33, 4, M.white, { at: [DISK.x, DISK.y, FACE + 5], bevel: 1 });
+  s.label('8 fault', 12, { at: [DISK.x, 2, FACE + 9], align: 'center' });
+  s.label('types', 12, { at: [DISK.x, -12, FACE + 9], align: 'center' });
+  const pinionAt = [DISK.x + (DISK.r + PINION.r) * Math.cos(PINION.toward), DISK.y + (DISK.r + PINION.r) * Math.sin(PINION.toward)] as const;
+  s.cyl(4, 20, M.rod, { at: [...pinionAt, 6], segs: 14 });
 
-  // the shaft of the release: two walls, a floor with two buffers, and a wall the springs lean on
-  for (const d of [-1, 1]) s.box(4, 162, 20, M.black, { at: [SHAFT.x + d * (SHAFT.w / 2 + 2), SHAFT.floor + 79, BASE + 10], bevel: 0.8 });
-  s.box(SHAFT.w + 8, 6, 20, M.black, { at: [SHAFT.x, SHAFT.floor - 3, BASE + 10], bevel: 0.8 });
-  for (const d of [-1, 1]) s.helix(6, 1.3, 11, 3.5, M.rod, { at: [SHAFT.x + d * 17, SHAFT.floor, BASE + 10], rot: [-Math.PI / 2, 0, 0], radial: 6, step: 14 });
-  for (const y of [98, -84]) s.box(17, 7, 17, M.black, { at: [BAR - PULL / 2 + 1, y, BASE + 9], bevel: 1 });
+  // two bars across the disk: the pins are pushed out under the first one, and the second one holds the roller
+  const bar = (x0: number, x1: number, z: number, screws: number, name: string) => {
+    s.prism(rrect(x1 - x0, 17, 2.5), 5, M.black, { at: [(x0 + x1) / 2, 0, z], bevel: 1.1 });
+    for (const d of [-1, 1]) s.cyl(1.9, 1.6, M.steel, { at: [screws, d * 4.7, z + 5], segs: 10 });
+    s.label(name, 12, { at: [(x0 + x1) / 2 - 4, -4.3, z + 5], ink: 'light', align: 'center' });
+  };
+  // (one is screwed to the cover in the middle, the other one stands on two posts beside the disk)
+  bar(-169, -92, PLANTER, -96.5, 'planted');
+  bar(-29, 47, AXLE + ROLLER + 2, 42, 'check');
+  for (const d of [-1, 1]) s.cyl(3, AXLE + ROLLER - 4, M.rod, { at: [42, d * 5, 6], segs: 8, bevel: 0 });
+  s.box(5, 14, ROLLER + 6, M.black, { at: [38, 0, AXLE + 5], bevel: 0.8 });
+  s.box(4, 14, ROLLER + 6, M.black, { at: [-27, 0, AXLE + 5], bevel: 0.8 });
 
-  // the counter: three drums behind a window
-  s.prism(rrect(70, 50, 4), 26 - BASE, M.black, { at: [COUNTER.x, 92, BASE], bevel: 1.2, holes: [rrect(COUNTER.wide * 3 + 3, 22, 1.5).map(([x, y]) => [x, y + COUNTER.y - 92])] });
-  const drumX = (i: number) => COUNTER.x + (1 - i) * COUNTER.wide;
+  // ------------------------------------------------------------------ the counter: three drums behind a window
+  s.prism(rrect(114, 52, 4), 23, M.black, { at: [COLUMN, 86, 6], bevel: 1.2, holes: [rrect(COUNTER.wide * 3 + 3, 22, 1.5).map(([x, y]) => [x, y + COUNTER.y - 86])] });
+  const drumX = (i: number) => COLUMN + (1 - i) * COUNTER.wide;
   // (only the front of each drum: the rest would show above the housing)
   const drum = sector(COUNTER.r - 6, COUNTER.r, Math.PI - 0.6, Math.PI + 0.6);
   for (let i = 0; i < 3; i++) s.prism(drum, COUNTER.wide - 1, M.white, { at: [drumX(i) - COUNTER.wide / 2 + 0.5, COUNTER.y, COUNTER.z], rot: [0, Math.PI / 2, 0], bevel: 0.6 });
-  s.label('of 128 caught', 10, { at: [COUNTER.x, 72, 26], ink: 'light', align: 'center' });
+  s.label('of 128 caught', 12, { at: [COLUMN, 67, 29], ink: 'light', align: 'center' });
+
+  // ------------------------------------------------------------------ the gate and the way of the release
+  rail(s, 53, LANE, 174, LANE, { z: 6, w: 11, h: 6, step: 60 });
+  s.slab(26, 48, 6, M.graphite, { at: [COLUMN, 33, 6], r: 2 });
+  cylinder(s, 9.5, 48, { at: [COLUMN, 57, 12], rot: [0, 0, -Math.PI / 2] });
+  s.cyl(3, 16, M.rod, { at: [COLUMN, RACK.y - RACK.r, 6], segs: 12 });
 
   // ------------------------------------------------------------------ what moves
-  // (thin lacquer: a red pin has to stay red)
-  const pins = k.copies(TYPES * COLUMNS, (b) => void b.prism(circle(PIN, 0, 0, 14), HIGH + 2, { ...M.white, k: 0.3 }, { at: [0, 0, -HIGH - 2], bevel: 0.9 }));
-  const roller = k.part((b) => {
-    const long = railY[0] - railY[1] - 10;
-    b.cyl(ROLLER, long, M.rod, { at: [0, BOARD.y - long / 2, AXLE], rot: [-Math.PI / 2, 0, 0], segs: 44, bevel: 1.2 });
-    for (const y of railY) {
-      b.box(22, 13, 26, M.black, { at: [0, y, 27], bevel: 1.6 });
-      b.screw(0, y, 40, 3.2, M.steel);
+  const disk = k.part((b) => {
+    b.gear({ teeth: DISK.teeth, r: DISK.r, t: DISK.t, hub: 22, bore: 5 }, M.gray, { hubSurf: M.black });
+    // the four grooves the pins stand in, and a line between two fields
+    for (const r of RINGS) b.lathe([[r + 5, DISK.t + 0.3], [r - 5, DISK.t + 0.3]], M.ink, { segs: 48 });
+    for (let i = 0; i < FIELDS; i++) {
+      const a = (i / FIELDS) * TAU;
+      b.box(53, 1.6, 0.9, M.gray, { at: [70.5 * Math.cos(a), 70.5 * Math.sin(a), DISK.t + 0.3], rot: [0, 0, a], bevel: 0 });
     }
-  });
-  const injector = k.part((b) => {
-    b.box(19, 18, 22, M.black, { at: [injectorX, 0, 20], bevel: 1.6 });
-    b.screw(injectorX, 0, 31, 3.4, M.steel);
-  });
-  const plunger = k.part((b) => void b.cyl(3.2, 13, M.rod, { at: [injectorX + 8, 0, BASE + 6], rot: [0, Math.PI / 2, 0], segs: 12, bevel: 0.8 }));
-  const latches = k.copies(TYPES, (b) => {
-    b.prism(rrect(LATCH.long + 5, 8, 3.6).map(([x, y]) => [x + LATCH.long / 2 - 1.5, y]), 7, M.steel, { at: [0, 0, BASE + 2], bevel: 0.9 });
-    b.cyl(2.4, 2, M.turned, { at: [0, 0, BASE + 9], segs: 12 });
-  });
-  const bar = k.part((b) => {
-    b.box(9, 196, 12, M.steelY, { at: [BAR, 7, BASE + 8], bevel: 1.2 });
-    b.cyl(4, 34, M.rod, { at: [BAR + 3, BOLT, BASE + 9], rot: [0, Math.PI / 2, 0], segs: 16, bevel: 1.2 });
-  });
-  const springs = k.part((b) => {
-    for (const y of [66, -34, -68]) b.helix(4.2, 1, 9, 5, M.rod, { at: [0, y, BASE + 9], rot: [0, Math.PI / 2, 0], radial: 5, step: 12 });
-  });
-  const springEnd = SHAFT.x - SHAFT.w / 2 - 4;
-  springs.position.x = springEnd;
-  const tile = k.part((b) => {
-    b.prism(rrect(TILE.w, TILE.h, 4), 16, M.white, { at: [0, 0, BASE + 3], bevel: 1.4 });
-    b.label('release', 13.5, { at: [0, -4.6, BASE + 19], align: 'center' });
-    b.cyl(3.4, 4, M.turned, { at: [0, TILE.h / 2 - 1, BASE + 9], rot: [-Math.PI / 2, 0, 0], segs: 12 });
-  });
-  tile.position.x = SHAFT.x;
-  const rope = k.copies(1, (b) => void b.cyl(1.1, 1, M.rod, { bevel: 0, segs: 8 }));
+  }, { at: [DISK.x, DISK.y, DISK.z] });
+  const pinion = k.part((b) => void b.gear({ teeth: PINION.teeth, r: PINION.r, t: 7, hub: 8, bore: 3.8 }, M.brass, { hubSurf: M.turned }), { at: [...pinionAt, DISK.z] });
+  // (thin lacquer: a red pin has to stay red)
+  const pins = k.copies(PINS, (b) => void b.prism(circle(3.5, 0, 0, 9), HIGH + 3, { ...M.white, k: 0.3 }, { at: [0, 0, -HIGH - 3], bevel: 0.8, crease: 50 }));
+  const roller = k.part((b) => {
+    b.cyl(ROLLER, 58, M.steel, { at: [-24, 0, 0], rot: [0, Math.PI / 2, 0], segs: 24, bevel: 1.2, back: true });
+    b.rod([-29, 0, 0], [42, 0, 0], 3, M.rod);
+  }, { at: [0, 0, AXLE] });
+
   const digits = k.prints(30);
   const digit = Array.from({ length: 10 }, (_, q) => k.print(String(q), 17));
-
   /** Turns a drum of the counter, so that it shows this digit or stands between two of them. */
   function turn(drum: number, at: number): void {
     for (let q = 0; q < 10; q++) {
@@ -157,89 +138,111 @@ function build(k: Kit): Rig {
     }
   }
 
+  const gate = k.part((b) => {
+    // (short enough to clear the release when it is up)
+    b.prism([[-4.5, GATE.top - 38], [4.5, GATE.top - 38], [4.5, GATE.top], [-4.5, GATE.top]], 18, M.steelY, { at: [0, 0, 16], bevel: 1.4 });
+    b.box(18, 8, 18, M.gray, { at: [0, GATE.top, 23], bevel: 1.2 });
+    b.rod([0, GATE.top, 22.5], [0, GATE.top + 55, 22.5], 3, M.rod);
+  }, { at: [COLUMN, 0, 0] });
+  const block = k.part((b) => {
+    carriage(b, 42, 24, 11, { w: 11, at: [0, LANE, 6], screws: false });
+    b.prism(rackOutline(-35, 35, 1.5, 6), 6, M.steel, { at: [0, RACK.y, 10], rot: [0, 0, Math.PI], bevel: 0.4 });
+    b.slab(BLOCK.w, BLOCK.h, 12, M.white, { at: [0, LANE, 17], r: 3, bevel: 1.2 });
+    b.label('release', 13, { at: [0, LANE - 4.6, 29], align: 'center' });
+  });
+  const small = k.part((b) => void b.gear({ teeth: RACK.teeth, r: RACK.r, t: 7, hub: 4.4, bore: 2.6 }, M.brass, { hubSurf: M.turned }), { at: [COLUMN, RACK.y - RACK.r, 9.5] });
+
   // ------------------------------------------------------------------ the run
   const round = new Round(END);
-  // the first row has come out when the first picture is drawn
-  round.at = ROLL.at;
+  // the first field is red already when the first picture is drawn
+  round.at = 5;
   /** how far each drum has turned, in digits: ones, tens and hundreds */
-  const counted = [0, 1, 2].map(() => new Spring(0, 0, 80));
+  const counted = [0, 1, 2].map(() => new Spring(0, 0, 60));
   const lifted = new Spring(0);
   let settled = false;
+  /** fields whose pins have all been pressed in: each of them is heard as the next note of a scale */
+  let fields = 0;
 
-  for (let r = 0; r < TYPES; r++) for (let c = 0; c < COLUMNS; c++) pins.at(r * COLUMNS + c, pinX(c), rowY(r), FLUSH);
-  /** Sets the pins of a row this long after its turn began, and says how many of them are caught. */
-  function setRow(row: number, since: number): number {
+  /** Sets every pin for this turn of the disk, and says how many of them are caught. */
+  function setPins(before: number, gone: number): number {
     let caught = 0;
-    for (let c = 0; c < COLUMNS; c++) {
-      const i = row * COLUMNS + c;
-      // every other row is rolled over from the right
-      const met = MEETS[row % 2 ? COLUMNS - 1 - c : c]!;
-      if (since >= met) caught++;
-      const from = OUT.at + c * OUT.each;
-      const out = ramp(from, from + OUT.takes, since);
-      // a pin gives way before the roller, which has it down when it stands over it
-      const last = met + PRESS.takes * (1 - PRESS.ahead);
-      const down = ramp(last - PRESS.takes, last, since);
-      // at the end they come back up, from one corner of the board to the other
-      const wave = RESET + 0.2 + (row + c) * 0.025;
-      const high = HIGH * out * (1 - down) + DEEP * (down - ramp(wave, wave + 0.6, round.at));
-      pins.lift(i, FLUSH + high);
-      pins.tint(i, HUE.red, clamp(high / 4));
+    for (let i = 0; i < PINS; i++) {
+      const r = radius(i);
+      /** how far it had to go to the first station when the round began, and how far it has come from there */
+      const first = (((angle(i) - before) % TAU) + TAU) % TAU;
+      const past = gone - first;
+      const d = r * Math.sin(clamp(past - Math.PI, -0.4, 0));
+      const out = HIGH * ramp(-RISE, RISE, past);
+      // the roller lies on it from the moment its rim is as low as the pin is high
+      const under = AXLE - FLUSH - (Math.abs(d) < ROLLER ? Math.sqrt(ROLLER * ROLLER - d * d) : -99);
+      if (past >= Math.PI) caught++;
+      // at the end they come back up, one field after another
+      const wave = BACK + 0.2 + first * 0.12;
+      const high = Math.min(out, under) + DEEP * ramp(wave, wave + 0.6, round.at) * Number(past > Math.PI);
+      const a = Math.PI - past;
+      pins.at(i, DISK.x + r * Math.cos(a), DISK.y + r * Math.sin(a), FLUSH + high);
+      const done = 1 - ramp(wave, wave + 0.6, round.at);
+      if (past > -RISE && past < Math.PI - 0.02) pins.tint(i, HUE.red, clamp(out / 2));
+      else pins.tint(i, HUE.gray, past > Math.PI - 0.1 ? 0.8 * done : 0);
     }
     return caught;
   }
 
-  function draw(f: Frame, all: boolean): void {
+  function draw(f: Frame, now: boolean): void {
     const { at } = round;
-    const n = clamp(Math.floor((at - ROLL.at) / TURN), 0, TYPES - 1);
-    roller.position.x = mix(REST[n % 2]!, REST[1 - (n % 2)]!, ramp(ROLL.at, ROLL.at + ROLL.takes, at - n * TURN));
+    const gone = WAY * glide(at, RUN, 2);
+    const before = round.n * WAY;
+    disk.rotation.z = -(before + gone);
+    pinion.rotation.z = meshed(disk.rotation.z, DISK.teeth, PINION.teeth, PINION.toward);
+    // (it rolls on the pins in the middle of the ring)
+    roller.rotation.x = -((before + gone) * 70) / ROLLER;
+    const caught = setPins(before, gone);
+    const full = Math.floor(caught / (PINS / FIELDS));
+    if (full > fields && !now) k.note?.(full + 1, 0, 0, 0.5);
+    fields = full;
 
-    const back = ramp(RESET, RESET + 1.1, at);
-    let caught = 0;
-    let pushed = 0;
-    let step = -back * (TYPES - 1);
-    for (let r = 0; r < TYPES; r++) {
-      const since = at - r * TURN;
-      caught += setRow(r, since);
-      // the plunger is out of the button again before the injector goes on to the next row
-      pushed += ramp(0, PUSH, since) - ramp(PUSH + 0.05, PUSH * 2 + 0.05, since);
-      if (r < TYPES - 1) step += ramp(TURN - 0.54, TURN, since);
-      const home = RESET + 1.35 + r * 0.03;
-      const aside = ramp(CAUGHT, CAUGHT + 0.5, since) - ramp(home, home + 0.5, at);
-      latches.pose(r, LATCH.x, rowY(r), 0, 0, 0, (-aside * Math.PI) / 2);
-    }
-    injector.position.y = plunger.position.y = rowY(step);
-    plunger.position.x = 5 * pushed;
-
-    counted.forEach((drum, i) => {
-      const digit = Math.floor(caught / 10 ** i);
-      drum.to = digit;
-      if (all) drum.set(digit);
+    const back = ramp(BACK, BACK + 1.2, at);
+    counted.forEach((d, i) => {
+      const to = Math.floor(caught / 10 ** i);
+      d.to = to;
+      if (now) d.set(to);
       // each drum turns back to 0 by itself: the way is shorter
-      turn(i, back > 0 ? (digit % 10) * (1 - back) : drum.step(f.dt));
-      if (back > 0) drum.set(0);
+      turn(i, back > 0 ? (to % 10) * (1 - back) : d.step(f.dt));
+      if (back > 0) d.set(0);
     });
 
-    const drawn = PULL * (ramp(DRAW, DRAW + 0.55, at) - ramp(RESET + 1.1, RESET + 1.65, at));
-    bar.position.x = -drawn;
-    springs.scale.x = (springEnd - BAR - 4.5 + drawn) / 9;
-    springs.position.x = BAR + 4.5 - drawn;
+    gate.position.y = GATE.lift * (ramp(OPEN, OPEN + 1, at) - ramp(SHUT, SHUT + 1, at));
+    const x = BLOCK.from + BLOCK.way * (ramp(OUT, OUT + 1.2, at) - ramp(BACK, BACK + 1.3, at));
+    const over = f.pointer.over && !now && Math.abs(f.pointer.x - x) < BLOCK.w / 2 && Math.abs(f.pointer.y - LANE) < BLOCK.h / 2;
+    lifted.to = over ? 1.2 : 0;
+    block.position.set(x + lifted.step(f.dt), 0, 0);
+    small.rotation.z = rolling(COLUMN - block.position.x, RACK.r, RACK.teeth, Math.PI / 2);
+    releaseIs.x = x;
 
-    // it goes up a little too far, and is set down on the bolt once that is back
-    const over = 3 * (ramp(RESET, RESET + 1.2, at) - ramp(RESET + 1.6, END, at));
-    tile.position.y = mix(TILE.up, TILE.down, ramp(LOWER, LANDED, at) - ramp(RESET, RESET + 1.2, at)) + over;
-    const under = f.pointer.over && Math.abs(f.pointer.x - SHAFT.x) < TILE.w / 2 && Math.abs(f.pointer.y - tile.position.y) < TILE.h / 2;
-    lifted.to = under ? 5 : 0;
-    tile.position.z = all ? lifted.set(lifted.to).x : lifted.step(f.dt);
-    rope.aim(0, SHAFT.x, tile.position.y + TILE.h / 2, BASE + 9, SHAFT.x, 72, BASE + 9);
+    if (at > BACK) k.say('Everything goes back, and the test starts again.');
+    else if (at > OPEN) k.say('The gate opens, and the release may go out.');
+    else if (caught === PINS) k.say('All 128 are caught, so the check itself works.');
+    else if (at > RUN * 0.72) k.say('The last planted faults are on their way to the check.');
+    else if (at > RUN * 0.42) k.say('The check has to find every one. A single miss would count.');
+    else k.say('Faults are planted on purpose, one type after another.');
   }
+
+  // ------------------------------------------------------------------ what each part is
+  k.tell({ x: DISK.x, y: 58, z: FACE, w: 150, h: 84, name: 'Planted faults', plain: 'Every red pin is a mistake put into the agent on purpose, to test the test.', exact: 'Mutation testing: 128 injected faults, 8 fault types' });
+  k.tell({ x: DISK.x, y: -58, z: FACE, w: 150, h: 84, name: 'Caught faults', plain: 'Gray pins were found by the check. None is still red down here.', exact: '128/128 detected; a case that fails anyway is not counted' });
+  k.tell({ x: -130, y: 0, z: PLANTER + 5, w: 78, h: 25, name: 'Planting', plain: 'A correct run of the agent is changed in one place, so the right verdict is known.', exact: 'Faults go into a deterministic agent that makes no model calls' });
+  k.tell({ x: 8, y: 0, z: AXLE + 12, w: 77, h: 25, name: 'The check', plain: 'It looks at the answer and at every step on the way to it.', exact: 'Grades answer, tool, call ID and evidence in the trace' });
+  k.tell({ x: COLUMN, y: 86, z: 29, w: 114, h: 52, name: 'Counter', plain: 'How many of the planted faults the check has found in this round.', exact: '128 of 128, and 21 of 21 unchanged baseline cases pass' });
+  k.tell({ x: COLUMN, y: 8, z: 24, w: 40, h: 88, name: 'Gate', plain: 'A new version of the agent may only go out when nothing was missed.', exact: 'Exit status 1 blocks the release in CI' });
+  const releaseIs = k.tell({ x: BLOCK.from, y: LANE, z: 29, w: BLOCK.w, h: BLOCK.h, name: 'The release', plain: 'The next version of the agent. It waits for the check.', exact: 'Missing cases block it as well' });
 
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        round.at = LANDED + 0.5;
+        // three quarters through: planted ones on top, caught ones below
+        round.at = RUN * 0.6;
         draw(f, true);
         return false;
       }
@@ -250,7 +253,7 @@ function build(k: Kit): Rig {
     },
     press() {
       // faster through the run, or on to the next one
-      if (round.at > LANDED && round.at < RESET) round.at = RESET;
+      if (round.at > OUT + 1.2 && round.at < BACK) round.at = BACK;
       else round.press(0);
     },
   };

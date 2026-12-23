@@ -22,7 +22,8 @@ const TEETH = { pinion: 13, small: 12, large: 27 };
 const HASTE = 13;
 
 function build(k: Kit): Rig {
-  const u = clamp(k.w / 66, 0.36, 1.15);
+  // (small enough to leave some air between it and the machines at the right end of the text)
+  const u = clamp(k.w / 78, 0.36, 1.1);
   const module = (24 * u) / TEETH.pinion;
   const R = pitchRadius(TEETH.pinion, module);
   const pitch = Math.PI * module;

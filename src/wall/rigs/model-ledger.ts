@@ -12,13 +12,18 @@
  * stale_revision when the ledger has moved on, and otherwise writes the next one. Each row of the
  * ledger holds the hash of the row before it; here the shape of a crown is drawn from the one below
  * in the same way. The jobs take turns at being first. A click on one of them lets it win.
+ *
+ * What drives what. Each carriage has a motor whose pinion rolls along the rack and takes it from its
+ * magazine to the tower and back; a cylinder in it lowers the hand. A published plate engages two
+ * lead screws with a half nut on either side, and the screws turn together and take the whole tower
+ * down by one plate, so the next seat is always at the same height.
  */
 import { Group } from '../solid';
 import { rrect, soften, type V2 } from '../build';
-import type { Copies } from '../parts';
+import { screwTurn } from '../mechanics';
 import { dice, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips, Round } from '../shared';
-import { HUE, M, type Surf } from '../surf';
+import { HUE, M } from '../surf';
 
 // ------------------------------------------------------------------ the machine, in its own frame
 /** it leans toward the viewer, who looks down on the teeth */
@@ -47,6 +52,8 @@ const SEAT = TOP + PITCH;
 /** how far above its seat a block travels, and how far above it one stops that does not fit */
 const RISE = 19;
 const STUCK = 2 * STEP;
+/** the lead screws on both sides: their middle, their radius, and the way of a plate in one turn */
+const SCREW = { x: W / 2 + 6, r: 5, lead: PITCH / 3 };
 /** the plates of the tower that are in sight at the start of a round */
 const TOWER = 3;
 /** where the jobs have their blocks, and where one waits until the other has left */
@@ -59,12 +66,13 @@ const BLOCKS = TOWER + 2 + 2 * STORE;
 /** the frame: its lower and upper end */
 const FLOOR = -103;
 const HEAD = 109;
-/** the base: its bottom, its top, its front, how far back its lid goes, and where the counter is */
+/** the base: its bottom, its top, its front, how far back its lid goes, half its width, and where the counter is */
 const FOOT = -99;
 const BASE = -69;
 const FRONT = 76;
 const LID = BACK + DEPTH + 0.6;
-const COUNT_X = 30;
+const BASE_W = 70;
+const COUNT_X = 26;
 /** where a plate comes to rest on the floor of the base, and how far back it is out of sight behind the wall */
 const REST = FOOT + 3.2 + BODY / 2;
 const AWAY = -100;
@@ -152,7 +160,7 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what stands still
   const baseY = (BASE + FOOT) / 2;
   k.part((b) => {
-    const outline: V2[] = [[-160, FLOOR], [160, FLOOR], [160, BASE], [54, BASE], [54, 66], [160, 66], [160, HEAD], [-160, HEAD], [-160, 66], [-54, 66], [-54, BASE], [-160, BASE]];
+    const outline: V2[] = [[-160, FLOOR], [160, FLOOR], [160, BASE], [58, BASE], [58, 66], [160, 66], [160, HEAD], [-160, HEAD], [-160, 66], [-58, 66], [-58, BASE], [-160, BASE]];
     b.prism(soften(outline, 5), 7, M.graphite, { at: [0, 0, -7], bevel: 1.2, back: true });
     // the ribs behind it, seen from the side and turned
     const [ly, lz] = inFrame(-96, 0.5);
@@ -160,24 +168,21 @@ function build(k: Kit): Rig {
     for (const d of [-1, 1]) b.prism([[-lz, ly], [6.5, FLOOR + 3], [6.5, HEAD - 3], [-hz, hy]], 6, M.black, { at: [d * 46 - 3, 0, 0], rot: [0, Math.PI / 2, 0], bevel: 1, back: true });
 
     // the base: the tower goes down into it, behind the housing of the counter
-    b.prism(rrect(124, BASE - FOOT, 3), 6, M.black, { at: [0, baseY, FRONT - 6], bevel: 1.1, holes: [rrect(47, 22, 2, COUNT_X, -0.4)] });
-    b.box(114, 3, FRONT - 6 - LID, M.black, { at: [0, BASE - 1.6, (FRONT - 6 + LID) / 2], bevel: 0 });
-    b.box(114, BASE - FOOT, 1.4, M.black, { at: [0, baseY, LID + 0.7], bevel: 0 });
-    b.box(114, 3, FRONT - 6, M.black, { at: [0, FOOT + 1.6, (FRONT - 6) / 2], bevel: 0 });
+    b.prism(rrect(BASE_W * 2, BASE - FOOT, 3), 6, M.black, { at: [0, baseY, FRONT - 6], bevel: 1.1, holes: [rrect(79, 16.6, 2, COUNT_X, 0)] });
+    b.box(BASE_W * 2 - 10, 3, FRONT - 6 - LID, M.black, { at: [0, BASE - 1.6, (FRONT - 6 + LID) / 2], bevel: 0 });
+    b.box(BASE_W * 2 - 10, BASE - FOOT, 1.4, M.black, { at: [0, baseY, LID + 0.7], bevel: 0 });
+    b.box(BASE_W * 2 - 10, 3, FRONT - 6, M.black, { at: [0, FOOT + 1.6, (FRONT - 6) / 2], bevel: 0 });
     for (const d of [-1, 1]) {
-      b.box(10, BASE - FOOT - 0.4, FRONT - 6, M.black, { at: [d * 56.8, baseY, (FRONT - 6) / 2], bevel: 0.8 });
-      // the columns that guide the plates; a block comes down between their tips
-      b.lathe([[4.6, 0], [4.6, SEAT - 11 - FOOT], [1.6, SEAT - 4 - FOOT], [0, SEAT - 4 - FOOT]], M.rod, { at: [d * (W / 2 + 5.8), FOOT, BACK + DEPTH / 2], rot: [-Math.PI / 2, 0, 0], bevel: 0.5, segs: 16 });
+      b.box(10, BASE - FOOT - 0.4, FRONT - 6, M.black, { at: [d * (BASE_W - 5.2), baseY, (FRONT - 6) / 2], bevel: 0.8 });
     }
-    b.label('current', 11.5, { at: [-52, baseY + 2.6, FRONT], ink: 'light' });
-    b.label('revision', 11.5, { at: [-52, baseY - 11, FRONT], ink: 'light' });
+    b.label('current', 11.5, { at: [-64.5, baseY - 4.2, FRONT], ink: 'light' });
 
     // the magazines
     const notch: V2[] = [[-44, FLOOR], [44, FLOOR], [44, 20], [22, 20], [22, -36], [-22, -36], [-22, 20], [-44, 20]];
     for (const i of [0, 1]) {
       b.in({ at: [(i * 2 - 1) * HOME, 0, 0] }, (q) => {
         q.prism(soften(notch, 4), 5, M.graphite, { at: [0, 0, 53], bevel: 1.1, holes: [rrect(79, 16.6, 2, 0, -88)] });
-        for (const d of [-1, 1]) q.box(5, 20 - FLOOR, 53, M.black, { at: [d * 41.5, (20 + FLOOR) / 2, 26.5], bevel: 0.8 });
+        for (const d of [-1, 1]) q.box(3, 20 - FLOOR, 53, M.black, { at: [d * 42.5, (20 + FLOOR) / 2, 26.5], bevel: 0.8 });
         q.box(80, 20 - FLOOR, 4, M.black, { at: [0, (20 + FLOOR) / 2, 2], bevel: 0 });
         q.label(`job ${i + 1}`, 13, { at: [0, -63, 58], ink: 'light', align: 'center', weight: 700 });
       });
@@ -194,25 +199,31 @@ function build(k: Kit): Rig {
   }, undefined, frame);
 
   // ------------------------------------------------------------------ what moves
-  const bodies = k.copies(BLOCKS, (b) => void b.prism(rrect(W, BODY, 2), DEPTH, M.white, { at: [0, 0, BACK], bevel: 1.1, holes: [rrect(65, 14.8, 1)] }), frame);
+  const bodies = k.copies(BLOCKS, (b) => {
+    b.prism(rrect(W, BODY, 2), DEPTH, M.white, { at: [0, 0, BACK], bevel: 1.1, holes: [rrect(65, 14.8, 1)] });
+    // the half nuts, which the thread of the screws runs through
+    for (const d of [-1, 1]) b.box(3.4, 9, 10, M.brass, { at: [d * (W / 2 + 1), -4.5, BACK + DEPTH / 2], bevel: 0.6 });
+  }, frame);
+  const screws = k.copies(2, (b) => void b.thread(SCREW.r, SCREW.lead, SEAT - 5 - FOOT, M.steel, { rot: [-Math.PI / 2, 0, 0], segs: 9 }), frame);
   const names = new Flips(k, BLOCKS, { w: 64, h: 14, px: 11.5 }, frame);
-  const makeTeeth = (surf: Surf) => k.copies(BLOCKS * TEETH, (b) => void b.prism(rrect(TOOTH - 0.7, TIP), DEPTH - 3, surf, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
-  const keys = makeTeeth(M.white);
-  const crowns = makeTeeth(M.gray);
+  // (first the teeth under all the blocks, then the crowns on top of them)
+  const teeth = k.copies(2 * BLOCKS * TEETH, (b) => void b.prism(rrect(TOOTH - 0.7, TIP), DEPTH - 3, M.white, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
+  const CROWNS = BLOCKS * TEETH;
 
   const carriages = k.copies(2, (b) => {
     b.slab(42, 26, 32, M.black, { at: [0, 85, 4], r: 4, bevel: 1 });
     b.slab(42, 26, 4, M.steelY, { at: [0, 85, 36.5], r: 4, bevel: 1 });
     b.cyl(2.6, 14, M.turned, { at: [0, RACK - PINION, 40], segs: 12, bevel: 0.5 });
   }, frame);
-  const pinions = k.copies(2, (b) => void b.gear({ teeth: COGS, r: PINION, t: 5, hub: 4, bore: 2.4, rim: 3 }, M.black, { hubSurf: M.turned }), frame);
+  const pinions = k.copies(2, (b) => void b.gear({ teeth: COGS, r: PINION, t: 5, hub: 4, bore: 2.4, rim: 3 }, M.brass, { hubSurf: M.turned }), frame);
   const hands = k.copies(2, (b) => {
     b.slab(36, 14, 9, M.steelY, { at: [0, 0, BACK - 9.6], r: 2, bevel: 0.8 });
     for (const d of [-1, 1]) b.rod([d * 10, 4, BACK - 6], [d * 10, 38, BACK - 6], 2.3, M.rod, { segs: 12 });
   }, frame);
-  const signs = new Flips(k, 2, { w: 77, h: 15, px: 11 }, frame);
+  const signs = new Flips(k, 3, { w: 77, h: 15, px: 11 }, frame);
   for (const i of [0, 1]) signs.at(i, (i * 2 - 1) * HOME, -88, 50);
-  const count = new Flips(k, 1, { w: 46, h: 20.4, px: 16.5, weight: 700 }, frame).at(0, COUNT_X, baseY - 0.4, FRONT - 11);
+  // the third one is the counter
+  signs.at(2, COUNT_X, baseY, FRONT - 9);
 
   // ------------------------------------------------------------------ the state of it
   /** the revision both jobs read (the ledger starts with a few, so that there is a tower) */
@@ -264,7 +275,7 @@ function build(k: Kit): Rig {
   }
 
   /** Sets one tooth: it stands out by `e`, up or down from the edge of a body. (Drawn in, it is not there at all.) */
-  function setTooth(teeth: Copies, q: number, x: number, edge: number, z: number, up: 1 | -1, e: number): void {
+  function setTooth(q: number, x: number, edge: number, z: number, up: 1 | -1, e: number): void {
     const h = Math.max(TIP, e);
     teeth.at(q, x + ((q % TEETH) - (TEETH - 1) / 2) * TOOTH, edge + up * (e - h / 2), e > IN_RIM ? z : -900).stretch(q, 0, h - TIP);
   }
@@ -277,10 +288,11 @@ function build(k: Kit): Rig {
     // only the last crown is red
     const red = 1 - ramp(0, 0.6, clock.at - publishedAt(n + 1));
     for (let c = 0, q = i * TEETH; c < TEETH; c++, q++) {
-      setTooth(keys, q, x, y - BODY / 2, z, -1, Math.min(keyOf(n, c), joint(n)));
+      setTooth(q, x, y - BODY / 2, z, -1, Math.min(keyOf(n, c), joint(n)));
       const up = ramp(0.1 + c * 0.06, 0.7 + c * 0.06, since);
-      setTooth(crowns, q, x, y + BODY / 2, z, 1, Math.min(mix(IN_RIM, high(crown(n), c), up), joint(n + 1) - low(crown(n), c)));
-      crowns.tint(q, HUE.red, red);
+      setTooth(CROWNS + q, x, y + BODY / 2, z, 1, Math.min(mix(IN_RIM, high(crown(n), c), up), joint(n + 1) - low(crown(n), c)));
+      if (red > 0) teeth.tint(CROWNS + q, HUE.red, red);
+      else teeth.tint(CROWNS + q, HUE.gray, 0.55);
     }
   }
 
@@ -289,8 +301,8 @@ function build(k: Kit): Rig {
     bodies.at(i, x, y, z);
     names.at(i, x, y, z + BACK + DEPTH - 6.7).show(i, 'model');
     for (let q = i * TEETH; q < (i + 1) * TEETH; q++) {
-      keys.lift(q, -900);
-      crowns.lift(q, -900);
+      teeth.lift(q, -900);
+      teeth.lift(CROWNS + q, -900);
     }
   }
 
@@ -336,11 +348,34 @@ function build(k: Kit): Rig {
       setPlate(tower[j]!, base - j, 0, plateY(base - j), z, z < AWAY ? 'model' : `revision ${base - j}`);
     }
     for (let job = 0; job < 2; job++) drawJob(f, job, all);
-    count.show(0, String(base + (t < IN ? 0 : t < IN2 ? 1 : 2)));
+    signs.show(2, `revision ${base + (t < IN ? 0 : t < IN2 ? 1 : 2)}`);
+    // the pointer finds the block that is at the tower or on its way there
+    const near = Math.abs(at(JOBS[0]!.x, t)) < Math.abs(at(JOBS[1]!.x, t)) && t < IN + 1 ? 0 : 1;
+    const job = near ? 1 - first : first;
+    blockIs.x = (job * 2 - 1) * at(JOBS[near]!.x, t);
+    blockIs.y = seen(SEAT + at(JOBS[near]!.hand, t), 52).y;
     names.step(dt, all);
     signs.step(dt, all);
-    count.step(dt, all);
+    for (const i of [0, 1]) screws.pose(i, (i * 2 - 1) * SCREW.x, FOOT, BACK + DEPTH / 2, 0, screwTurn(at(SINKS, t), SCREW.lead / PITCH), 0);
+
+    const [one, two] = [`Job ${first + 1}`, `Job ${2 - first}`];
+    if (t < 2.4) k.say(`Both jobs have read revision ${base} and prepare the next one.`);
+    else if (t < 5.2) k.say(`${one} is first. Its block fits the red teeth and is published.`);
+    else if (t < AGAIN) k.say(`${two} still has the old teeth. It does not fit and is refused.`);
+    else if (t < IN2 + 0.2) k.say(`${two} reads the ledger again and changes its teeth.`);
+    else k.say('Now it fits. No job has written over the work of the other.');
   }
+
+  // ------------------------------------------------------------------ what each part is
+  /** a point of the frame as a point of the page */
+  const seen = (y: number, z: number) => ({ y: MIDDLE_Y + y * Math.cos(LEAN) - z * Math.sin(LEAN), z: MIDDLE_Z + z * Math.cos(LEAN) + y * Math.sin(LEAN) });
+  for (const i of [0, 1]) k.tell({ x: (i * 2 - 1) * HOME, ...seen(-42, 58), w: 88, h: 120, name: `Job ${i + 1}`, plain: 'A program that wants to publish its model as the next revision.', exact: 'promote(expected_revision): a compare-and-swap' });
+  k.tell({ x: 0, ...seen(TOP + BODY / 2 + 6, 52), w: W, h: 14, name: 'Red teeth', plain: 'Their shape follows from the plate below. Only a block cut for them goes in.', exact: 'Each row stores the SHA-256 hash of the row before it' });
+  k.tell({ x: 0, ...seen(-28, 52), w: W, h: 66, name: 'The ledger', plain: 'All revisions so far. Changing an old one would break the fit of the rest.', exact: 'A hash-chained audit log that can be verified' });
+  k.tell({ x: 0, ...seen(baseY, FRONT), w: BASE_W * 2, h: BASE - FOOT, name: 'Counter', plain: 'The newest revision, which every job has to start from.', exact: 'It moves by one with each promotion or rollback that succeeds' });
+  k.tell({ x: 0, ...seen(RACK + 2, 50), w: 290, h: 16, name: 'Rack', plain: 'The carriages roll along it with a small gear and bring the blocks.', exact: 'A recorded race of four promoters has exactly one winner' });
+  for (const d of [-1, 1]) k.tell({ x: d * (SCREW.x + 2), ...seen(-14, 40), w: 14, h: 92, name: 'Lead screw', plain: 'Both screws turn together and take the ledger down by one plate.', exact: 'So the next block always finds its seat at the same height' });
+  const blockIs = k.tell({ x: 0, ...seen(SEAT, 52), w: W, h: BODY + 4, name: 'Next block', plain: 'The model that wants to go in, with teeth for the revision its job has read.', exact: 'Refused with stale_revision when the ledger has moved on' });
 
   let settled = false;
   let started = false;
@@ -372,4 +407,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, reach: [158, 110], build } satisfies RigModule;

@@ -10,14 +10,17 @@ third-party requests.
 JSON-LD. The page is complete at that point. Everything that happens later adds to it:
 
 1. The browser paints the HTML with `src/page/page.css`.
-2. `src/main.ts` sets the lights (day or night) and the motion (on or off), each from the system
-   until its switch in the bar is used, and prepares the search, which loads on first use.
+2. `src/main.ts` sets the lights (black steel until the switch in the bar asks for bright steel) and
+   the motion (what the system says until its switch is used), and prepares the search, which loads
+   on first use.
 3. `src/device.ts` decides whether to draw in 3D: that needs WebGL 2 on graphics hardware. If so,
-   the engine (`src/wall/page.ts`, with three.js) is fetched after the first paint. If not, the
-   page gets the class `is-flat` and shows a still picture in each instrument's place.
+   the engine (`src/wall/page.ts`) is run after the first paint. If not, the page gets the class
+   `is-flat` and shows a still picture in each instrument's place.
 4. When the first picture is ready the page gets the class `is-solid`. The style sheet then stops
    painting the wall, the headings and the keys, because the canvas behind the text draws them.
-   The text stays where it was, for reading, selecting, finding and screen readers.
+   The text stays where it was, for reading, selecting, finding and screen readers. On a slow line a
+   small picture stands in for the first instrument until it is there.
+5. A little later a sign offers sound (`rigs/offer.ts`), once in a visit.
 
 The layout belongs to the style sheet alone. The engine measures elements by their attributes
 and draws what stands there:
@@ -28,6 +31,9 @@ and draws what stands there:
 | `data-raise` | the heading as solid letters, as deep as the value says (in ems) |
 | `data-key`, `data-fader` | a link, button or slider as a key or a slider that moves |
 | `data-rig` | an instrument: the file of that name in `src/wall/rigs/` |
+
+Two pieces have no element in the HTML, because only the page in 3D has them: the lift in the
+margin (`rigs/lift.ts`), and the red corners around a part that is being explained.
 
 ## The wall (`src/wall/`)
 
@@ -40,16 +46,21 @@ the wall shifts against it. The eye follows the pointer a little.
 | File | What it does |
 |---|---|
 | `page.ts` | Ties the engine to the page: measures it, builds instruments before they scroll into view, moves the ones in the window, and draws only when something changed. |
-| `stage.ts` | The renderer and the passes of a frame. |
+| `stage.ts` | The passes of a frame. |
+| `gl.ts`, `solid.ts` | The small part of WebGL 2 that the wall needs, and what there is to draw: solids, and groups that carry them. |
 | `shader.ts` | One shader for everything solid, one for the bare wall. |
 | `env.ts` | The studio that polished parts reflect, one by day and one by night. |
-| `build.ts` | Builds solids with softened edges: slabs, turned parts, gears, tubes, letters. |
+| `build.ts` | Builds solids with softened edges: slabs, turned parts, gears, threads, tubes, letters. |
+| `mechanics.ts` | How parts of machines move each other: gears, racks, screws, cams, Geneva wheels, links, chains. |
+| `machine.ts` | Such parts, ready to be put together: bearings, rails, gear trains, chains, motors. |
 | `parts.ts` | Parts that move, and many copies of one part drawn at once. |
 | `rig.ts` | What an instrument is, the kit it is built with, springs and easing. |
-| `shared.ts` | Parts several instruments use: plates, dials, lamps, cables, bars that turn over to new text. |
-| `surf.ts` | The materials and the few colors. |
+| `shared.ts` | Parts several instruments use: plates, dials, lamps, bars that turn over to new text. |
+| `surf.ts` | The metals and the few colors. |
 | `raise.ts`, `glyph.ts` | Headings as solid letters, from the outlines of the site's own font. |
-| `keys.ts` | The page's buttons and sliders as solid parts. |
+| `keys.ts` | The page's buttons and sliders as solid parts, and the signs on them (`src/page/marks.ts`). |
+| `explain.ts` | Says what an instrument is doing, and what a part of it is. |
+| `ear.ts`, `foley.ts`, `takes.ts`, `voice.ts`, `sound.ts` | The sound, described below. |
 | `pace.ts` | How finely to draw, from how long frames take. |
 | `labels.ts` | Printed lettering: each label is drawn once into one texture, and the shader reads it as ink. When the texture is full, labels that are out of sight make way. |
 
@@ -66,11 +77,16 @@ the wall shifts against it. The eye follows the pointer a little.
    maps: room light and the blur of each shadow change slowly across it, and take few points with
    many samples each. The rays stopped above the wall are averaged beforehand, so a wide shadow is
    as smooth as a narrow one.
-5. **The picture itself**, with the tone map in the shader, so there is no pass after it.
+5. **The light on the solids**, in a coarser picture of its own. How much light arrives changes
+   slowly across a face and is nearly all of the work.
+6. **The picture itself**, as fine as the screen: edges, brushing, highlights and lettering. Each
+   pixel takes the light that was found on its own face. The tone map is in the shader, so there is
+   no pass after it.
 
 The sampling patterns are fixed, so there is no noise to shimmer or to smooth away. Where a
 surface turns within a pixel, as every bevel does, its reflection is blurred to match, or edges
-would break up into dots.
+would break up into dots. Brushed steel mirrors the room drawn out across its lines, and the edges
+of a part are cut bright.
 
 ### Why it stays smooth
 
@@ -82,6 +98,9 @@ would break up into dots.
 - The canvas is the size of the window plus a margin. It travels with the page while it scrolls,
   so text and solids never part. For the same reason nothing that is drawn in 3D may stick to the
   window: it would trail behind its text.
+- There is no 3D library. The renderer is as large as the wall needs, so a slow phone has little to
+  read before the first picture. Shaders are translated side by side while the files of the first
+  instrument arrive.
 - An ordinary screen gets a picture finer than it can show, which helps thin edges and small print.
   Drawing is capped at a number of pixels for each quality. `pace.ts` lowers the resolution when
   frames run late and gives it back when there is room. A phone that saves power draws 30 frames a
@@ -99,9 +118,44 @@ What they show is computed, replayed or taken from the source named in the head 
 With less motion switched on, an instrument shows a finished state at once and rests. That is also
 the state its still picture is taken in.
 
+### Mechanics
+
+The instruments are machines, and each is made so that it could run: a motor turns a shaft, the shaft
+turns a wheel, and what the instrument shows is moved by the last part in that chain. An instrument
+sets one of them in motion, and `mechanics.ts` gives the places of the others, so teeth stay in mesh
+and a nut moves by the lead of its screw. The unit tests hold it to that. The page itself runs a
+machine too: scrolling moves the lift, whose pinion rolls on a rack without slipping.
+
+Every movement starts and ends softly, and nothing is thrown, shaken or dropped.
+`rigs/README.md` has the rules.
+
+### What a part is
+
+An instrument says a line whenever it does something new (`kit.say`), and names its parts
+(`kit.tell`): where the part is, what it is in plain words, and the exact terms and numbers.
+`explain.ts` shows the line under the instrument, and in its place the words of a part when it is
+pointed at, tapped, or reached with the keyboard. When that place is outside the window, as on a
+phone, the words stand at the lower edge of the window. For the keyboard and for screen readers each
+instrument has a button that goes from part to part.
+
+### Sound
+
+It is fetched when somebody switches it on, and nothing in it is recorded.
+
+1. `ear.ts` looks at where the parts are after every picture and works out which of them have just
+   been set down, have touched something, stopped, or turned by a tooth. An instrument does not have
+   to know about it.
+2. `foley.ts` says what the parts of each instrument are heard as, and on what they are set down.
+   Neighbors on the page share neither.
+3. `takes.ts` computes the sound of one such contact: a soft knock, and a note of tuned steel that
+   swells and dies away. All notes are of one scale, so whatever sounds together is in tune.
+4. `sound.ts` chooses. About one contact a second is heard, from the instrument in the middle of the
+   window, or under the pointer. While the page is scrolled only the lift is heard.
+5. `voice.ts` plays them, from the left or the right as they stand in the window, in a soft room.
+
 ## The language model (`src/lm/`, `scripts/site_lm/`)
 
-A transformer with 4 layers, 4 heads and 111,216 weights. `train.py` teaches it the 22
+A transformer with 4 layers, 4 heads and 111,168 weights. `train.py` teaches it the 22
 definitions in `src/content.ts`: fed a term, it writes the definition one token at a time. The
 weights are committed (`src/generated/site-lm.bin`), and `model.ts` is the forward pass in plain
 TypeScript. It keeps what it computed on the way, so the instrument on the first screen
@@ -116,7 +170,13 @@ from its probabilities and starts to make things up.
 `scripts/build-corpus.mjs` cuts the READMEs in `sources/readmes/` into sentences with their
 sections and links (`src/generated/corpus.json`). The browser ranks them by the words of the
 question and quotes the best ones, or refuses when nothing matches well enough. No model writes
-the answer.
+the answer. `scripts/embed.py` gives the same passages a place on the map that the retrieval
+instrument shows.
+
+## PlanDesk's results
+
+`public/plandesk/` is a page of its own with every saved answer of the evaluation
+(`recorded-evals.json`), written by hand and without a build step.
 
 ## Pictures
 
@@ -129,13 +189,15 @@ shows through each pixel. `og.mjs` draws the picture for link previews from the 
 A still picture cannot show a jerk, so `motion.mjs` runs an instrument frame by frame without
 drawing it and reports every part that jumps, spins or vanishes at once while it is in sight. It
 also switches all motion off and on again, and times how long the instrument takes to build.
+`listen.mjs` does the same for the ear: it records an instrument and says what is heard of it, how
+often and how loud.
 
 ## Checks
 
-`npm run check` runs the unit tests (the language model, `pace.ts` on simulated machines, and the
-map of passages against the corpus), builds, checks byte budgets and the copy rules
-(`tests/lint/`), validates the HTML, and runs the browser tests (`tests/e2e/`) on the built site
-under its own security policy. The README lists what they cover.
+`npm run check` checks the types, runs the unit tests (the language model, the mechanics, the sound,
+`pace.ts` on simulated machines, and the map of passages against the corpus), builds, checks byte
+budgets and the copy rules (`tests/lint/`), validates the HTML, and runs the browser tests
+(`tests/e2e/`) on the built site under its own security policy. The README lists what they cover.
 
 A machine without graphics hardware draws WebGL in software, where one frame can take seconds. The
 tests therefore wait for frames and never for time, and they run an instrument ahead without

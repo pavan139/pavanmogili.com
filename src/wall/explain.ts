@@ -17,6 +17,10 @@ const THICK = 2.6;
 const ROOM = 5;
 /** the pointer has to stay on a part for this long, in seconds, so nothing flickers on its way across */
 const DWELL = 0.12;
+/** ms that words take to go (page.css has the same) */
+const FADE = 150;
+/** px of the words that have to be in the window, or they stand at its lower edge instead */
+const SEEN = 44;
 
 /** The part at a point of an instrument: the one added last lies on top. */
 export function partAt(kit: Kit, x: number, y: number, eye: Eye): Region | null {
@@ -40,7 +44,7 @@ export function reword(line: HTMLElement, write: () => void): void {
   setTimeout(() => {
     write();
     line.classList.remove('is-changing');
-  }, 150);
+  }, FADE);
 }
 
 export class Explainer {
@@ -58,10 +62,13 @@ export class Explainer {
   private part: Region | null = null;
   private next: Region | null = null;
   private waited = 0;
-  /** the words, and the figure they stand in */
-  private figure: Element | null = null;
+  /** the words, and the figure whose lines have made room for them */
   private readonly words = document.createElement('p');
+  private figure: Element | null = null;
+  /** what they are about */
+  private at: Element | null = null;
   private said = '';
+  private later = 0;
 
   constructor(stage: Stage) {
     const b = new Builder(null);
@@ -125,33 +132,47 @@ export class Explainer {
     return true;
   }
 
-  /** Writes what a part is into the place of the lines under its instrument. */
+  /** Writes what a part is into the place of the lines under its instrument. Whatever stands there goes first. */
   private tell(part: Region | null, at: Element | null): void {
     const figure = part ? at : null;
-    const key = part ? [part.name, textOf(part.plain), textOf(part.exact)].join('|') : '';
-    if (figure === this.figure && key === this.said) return;
-    if (figure !== this.figure) {
-      this.figure?.classList.remove('is-told');
-      this.figure = figure;
-      if (figure) {
-        // (measured, because where an element that floats "would have been" depends on the layout)
-        const lines = figure.querySelector<HTMLElement>('.says, figcaption');
-        lines?.before(this.words);
-        this.words.style.top = `${lines?.offsetTop ?? 0}px`;
-        figure.classList.add('is-told');
-        this.words.replaceChildren();
-      }
-    }
-    this.said = key;
-    if (!part || !figure) return;
-    const [name, plain, exact] = key.split('|');
-    reword(this.words, () => {
+    const said = part ? [part.name, textOf(part.plain), textOf(part.exact)] : [];
+    if (figure === this.at && said.join('|') === this.said) return;
+    this.said = said.join('|');
+    clearTimeout(this.later);
+    this.words.classList.remove('is-on');
+    if (figure && figure !== this.at) this.place(figure);
+    this.at = figure;
+    this.later = window.setTimeout(() => {
+      if (!figure) return this.free();
       const strong = document.createElement('strong');
-      strong.textContent = `${name}.`;
+      strong.textContent = `${said[0]}.`;
       const more = document.createElement('span');
-      more.textContent = exact!;
-      this.words.replaceChildren(strong, ` ${plain} `, more);
-    });
+      more.textContent = said[2]!;
+      this.words.replaceChildren(strong, ` ${said[1]} `, more);
+      this.words.classList.add('is-on');
+    }, FADE);
+  }
+
+  /** The place of the lines under an instrument, or the lower edge of the window when that is out of sight. */
+  private place(figure: Element): void {
+    this.free();
+    const lines = figure.querySelector<HTMLElement>('.says, figcaption');
+    const top = lines?.getBoundingClientRect().top ?? Infinity;
+    const out = top > innerHeight - SEEN || top < 0;
+    this.words.classList.toggle('is-low', out);
+    // (measured, because where an element that floats "would have been" depends on the layout)
+    this.words.style.top = out ? '' : `${lines!.offsetTop}px`;
+    (out ? document.body : figure).append(this.words);
+    if (out) return;
+    this.figure = figure;
+    figure.classList.add('is-told');
+  }
+  /** Its lines come back. */
+  private free(): void {
+    this.words.remove();
+    this.words.replaceChildren();
+    this.figure?.classList.remove('is-told');
+    this.figure = null;
   }
 
   /** (the instrument is taken down) */

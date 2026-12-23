@@ -188,13 +188,13 @@ export const printed = (page) =>
       const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number);
       return a < 0.9 || r + g + b > 330;
     };
-    for (const el of document.querySelectorAll('h1, h2, h3, h4, main p, main dt, main dd, main summary, .actions a, .profiles a, .email a')) {
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, main p, main dt, main dd, main summary, .path span, .actions a, .profiles a, .ways a')) {
       const s = getComputedStyle(el);
       // (some of it belongs to the page in 3D, and some to a case that is closed)
       if (!el.getBoundingClientRect().width || !el.textContent.trim()) continue;
       if (light(s.color)) wrong.push(`${el.tagName} "${el.textContent.trim().slice(0, 40)}" is ${s.color}`);
     }
-    for (const sel of ['h1', '.role', '.hero .key', '#work-title', '.email a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
+    for (const sel of ['h1', '.role', '.hero .key', '#work-title', '.ways a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
     for (const sel of ['.bar', '.wall', '.skip', '.ask-form']) if (document.querySelector(sel).getBoundingClientRect().width) wrong.push(`${sel} is printed`);
     const stills = [...document.querySelectorAll('.still')];
     const none = stills.filter((el) => !el.getBoundingClientRect().width).length;

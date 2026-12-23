@@ -8,6 +8,14 @@
  * Drafts that agree are let down onto the tape. The first one that does not is tipped back with
  * whatever was drafted after it, and the larger model's own token, in red, takes its place.
  *
+ * What drives what: the motor on the crown turns a pinion by a chain, the pinion turns the large
+ * gear, and the crank on that pushes the platen down and pulls it up, along two posts. The springs
+ * round the posts carry its weight. The carriage climbs along a rack on two pinions. A second motor
+ * turns the tape's roller, and the cleats of the tape take the tiles along.
+ *
+ * A tap on the small model changes how many tokens it drafts, a tap on the tape begins another
+ * text, and one anywhere else hurries the press.
+ *
  * Both models are at work here. The pairs are counted in the browser from the definitions the
  * transformer was trained on, and the next step is worked out while the last one is played.
  */
@@ -16,7 +24,9 @@ import { loadModel } from '../../lm/load';
 import type { SiteLm } from '../../lm/model';
 import { circle, rrect, slot, soften, type V2, type V3 } from '../build';
 import type { Print } from '../labels';
-import { clamp, ease, mix, ramp, SIZE, Spring, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { Chain, flange, motor } from '../machine';
+import { meshed, rackOutline, rolling, TAU } from '../mechanics';
+import { ease, glide, lasting, mix, pointAt, ramp, SIZE, Spring, type Eye, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -51,21 +61,9 @@ const AHEAD = 0.35;
  */
 const HAUL = { speed: 2.8, soft: 0.7 };
 
-/** The seconds it takes to go this far. */
-const lasting = (way: number, { speed, soft }: typeof HAUL): number => (way > speed * soft ? way / speed + soft : 2 * Math.sqrt((way * soft) / speed));
-/**
- * How much of the way is done after `t` of `time` seconds. Unlike with a ramp, which would be
- * twice as fast halfway as on average, there is a stretch at an even speed between the slow
- * start and the slow stop.
- */
-function glide(t: number, time: number, soft: number): number {
-  const a = Math.min(soft, time / 2);
-  const k = clamp(t, 0, time);
-  // (stopping is starting backwards)
-  const s = Math.min(k, time - k);
-  const part = (s < a ? (s / a) ** 3 * (a - s / 2) : s - a / 2) / (time - a);
-  return k < time / 2 ? part : 1 - part;
-}
+/** a line under the instrument stands for this many seconds at the least */
+const STAND = 2.4;
+const COUNT = ['none', 'one', 'two', 'three', 'four'];
 
 // ---------------------------------------------------------------------------------------
 // The two models
@@ -116,8 +114,10 @@ class Pairs {
  *
  * The engine reads one token at a time, so the check ends at the first draft that differs. What
  * comes after it would be thrown away, and this way the model has read the accepted text only.
+ *
+ * `wish` can be changed at any time: how many tokens to draft, and whether to go on to the next text.
  */
-function* decode(lm: SiteLm, pairs: Pairs): Generator<Step | null, never> {
+function* decode(lm: SiteLm, pairs: Pairs, wish: { drafts: number; next: boolean }): Generator<Step | null, never> {
   const { end, ctx } = lm.config;
   for (let n = 0; ; n = (n + 1) % concepts.length) {
     const term = lm.encode(concepts[n]!.term);
@@ -134,9 +134,9 @@ function* decode(lm: SiteLm, pairs: Pairs): Generator<Step | null, never> {
       read(id);
       yield null;
     }
-    for (let first = true; last !== end && count + DRAFTS < ctx; first = false) {
+    for (let first = true; first || (!wish.next && last !== end && count + DRAFTS < ctx); first = false) {
       const drafted: number[] = [];
-      for (let id = pairs.next(last); id !== undefined && drafted.length < DRAFTS; id = pairs.next(id)) drafted.push(id);
+      for (let id = pairs.next(last); id !== undefined && drafted.length < wish.drafts; id = pairs.next(id)) drafted.push(id);
       let accepted = 0;
       while (accepted < drafted.length && last !== end && drafted[accepted] === choice) {
         read(choice);
@@ -144,6 +144,8 @@ function* decode(lm: SiteLm, pairs: Pairs): Generator<Step | null, never> {
         yield null;
       }
       const own = last === end ? null : choice;
+      if (first) wish.next = false;
+      else if (wish.next) break;
       yield { term: first ? term : null, drafted, accepted, own };
       if (own !== null) {
         read(own);
@@ -167,7 +169,7 @@ const GROUND: Surf = { ...M.steel, c: HUE.gray, r: 0.36 };
 const UPRIGHT: V3 = [-Math.PI / 2, 0, 0];
 
 /** A connecting rod hanging from 0, 0: two eyes of radius r1 and r2, and a shank between them. */
-function link(length: number, r1: number, r2: number, w1: number, w2: number): V2[] {
+function pitman(length: number, r1: number, r2: number, w1: number, w2: number): V2[] {
   const out: V2[] = [];
   const eye = (y: number, r: number, from: number, to: number) => {
     for (let i = 0; i <= 14; i++) {
@@ -179,15 +181,6 @@ function link(length: number, r1: number, r2: number, w1: number, w2: number): V
   const a2 = Math.asin(w2 / r2);
   eye(0, r1, -Math.PI / 2 + a1, Math.PI * 1.5 - a1);
   eye(-length, r2, Math.PI / 2 + a2, Math.PI * 2.5 - a2);
-  return out;
-}
-
-/** A rail with teeth along its lower edge, one at every multiple of `step`. Its root is at y = 0. */
-function rack(from: number, to: number, h: number, step: number): V2[] {
-  const out: V2[] = [[to, h], [from, h], [from, 0]];
-  const deep = (step / Math.PI) * 1.9;
-  for (let i = Math.ceil(from / step + 0.5); i < to / step - 0.5; i++) out.push([(i - 0.36) * step, 0], [(i - 0.13) * step, -deep], [(i + 0.13) * step, -deep], [(i + 0.36) * step, 0]);
-  out.push([to, 0]);
   return out;
 }
 
@@ -206,7 +199,8 @@ async function build(k: Kit): Promise<Rig> {
     longest = Math.max(longest, term.length);
     pairs.read([...term, ...lm.encode(c.plain), end]);
   }
-  const work = decode(lm, pairs);
+  const wish = { drafts: DRAFTS, next: false };
+  const work = decode(lm, pairs, wish);
 
   // ------------------------------------------------------------------ where things go
   const { small } = k;
@@ -256,6 +250,17 @@ async function build(k: Kit): Promise<Rig> {
   const crownY = fit(124, 85);
   const crownTop = fit(208, 139);
 
+  const pinion = Math.round(gear.teeth * 0.23);
+  const pinionR = (gear.r * pinion) / gear.teeth;
+  /** the direction from the large gear to the pinion */
+  const lean = 0.3;
+  const pin = { x: pressX + (gear.r + pinionR) * Math.cos(lean), y: gear.y + (gear.r + pinionR) * Math.sin(lean) };
+  // a chain of this pitch comes from the motor, which stands beside it
+  const link = fit(7.4, 5);
+  const COGS = 8;
+  const mot = { x: pressX + half - fit(31, 19), y: pin.y, w: fit(36, 23), t: fit(17, 11) };
+  const chainZ = front + fit(30, 20);
+
   // the tape is a belt around two upright rollers
   const roller = fit(23, 16);
   const axisZ = lane - roller - 1;
@@ -283,6 +288,12 @@ async function build(k: Kit): Promise<Rig> {
     { at: [pressX, 0, 8], bevel: 2 },
   );
   s.cyl(fit(24, 14), fit(7, 5), M.turned, { at: [pressX, gear.y, front] });
+  // the motor: its shaft comes toward the viewer
+  s.slab(mot.w, mot.w, mot.t - 4, M.black, { at: [mot.x, mot.y, front], r: 2 });
+  for (let i = 0; i < 3; i++) s.slab(mot.w + 2, mot.w + 2, 2, M.gray, { at: [mot.x, mot.y, front + 1 + ((mot.t - 6) * i) / 2.4], r: 2.5, bevel: 0.5 });
+  flange(s, mot.x, mot.y, front + mot.t - 4, mot.w * 0.42, fit(3, 2), { t: fit(5, 4), balls: 0, surf: M.graphite });
+  s.cyl(fit(3, 2), chainZ - front, M.rod, { at: [mot.x, mot.y, front], segs: 10 });
+  s.cyl(pinionR * 0.95, fit(4, 2.6), M.turned, { at: [pin.x, pin.y, front] });
   for (const d of [-1, 1]) {
     const x = pressX + d * postX;
     s.rod([x, table - 4, postZ], [x, crownTop + fit(18, 12), postZ], postR, M.rod, { segs: 28 });
@@ -290,16 +301,10 @@ async function build(k: Kit): Promise<Rig> {
     s.cyl(postR * 1.65, fit(4, 2.5), M.turned, { at: [x, crownTop, postZ], rot: UPRIGHT });
     s.prism(circle(postR * 1.5, 0, 0, 6), fit(11, 7), M.steel, { at: [x, crownTop + fit(4, 2.5), postZ], rot: UPRIGHT, bevel: 1 });
   }
-  if (small) {
-    s.label('Larger', 11, { at: [pressX - half + 6, crownTop - 16, front], ink: 'light' });
-    s.label('model', 11, { at: [pressX - half + 6, crownTop - 29, front], ink: 'light' });
-    s.label(params.toLocaleString('en-US'), 11, { at: [pressX + half - 6, crownTop - 33, front], ink: 'light', align: 'right' });
-    s.label('weights', 11, { at: [pressX + half - 6, crownTop - 46, front], ink: 'light', weight: 500, align: 'right' });
-  } else {
-    s.label('Larger model', 14, { at: [pressX - half + 13, gear.y + 14, front], ink: 'light', weight: 700 });
-    s.label(params.toLocaleString('en-US'), 14, { at: [pressX + half - 13, gear.y + 14, front], ink: 'light', weight: 700, align: 'right' });
-    s.label('weights', 12, { at: [pressX + half - 13, gear.y - 3, front], ink: 'light', weight: 500, align: 'right' });
-  }
+  const named = (text: string, d: number, y: number, weight = 700) => s.label(text, fit(14, 11), { at: [pressX + d * (half - fit(13, 6)), y, front], ink: 'light', weight, align: d < 0 ? 'left' : 'right' });
+  const low = crownY + fit(12, 14);
+  named('Larger model', -1, low);
+  named(`${params.toLocaleString('en-US')} weights`, 1, low, 600);
 
   // the bed: two solid ends, and between them four chutes from the nests down to the tape
   const bedH = table - bedY;
@@ -319,12 +324,23 @@ async function build(k: Kit): Promise<Rig> {
   const loop = (r: number) => slot(tapeL, -axisZ, tapeR, -axisZ, r * 2, 14);
   s.prism(loop(axisZ - 2), fit(5, 4), M.steel, { at: [0, floor - fit(5, 4), 0], rot: UPRIGHT, back: true });
   s.prism(loop(roller), tile.h + 1, M.rubber, { at: [0, floor, 0], rot: UPRIGHT, bevel: 0.6 });
-  for (const x of [tapeL, tapeR]) s.cyl(roller - 2, 3.5, M.turned, { at: [x, floor + tile.h + 1, axisZ], rot: UPRIGHT });
+  // each roller has a gear on top. A motor in the bay on the left turns the first of them
+  const ringTeeth = 24;
+  const smallTeeth = 11;
+  const mod = (2 * (roller - 3)) / ringTeeth;
+  const wheelY = floor + tile.h + 1;
+  const turnX = tapeL + ((ringTeeth + smallTeeth) * mod) / 2;
+  const box = fit(24, 17);
+  motor(s, box, fit(36, 25), { at: [turnX, bedY + 1, axisZ - box / 2], rot: [0, 0, -Math.PI / 2] });
+  s.box(box, fit(20, 14), axisZ - box / 2 - 3, M.black, { at: [turnX, bedY + fit(21, 15), (axisZ - box / 2 + 3) / 2] });
+  s.rod([turnX, bedY + 1, axisZ], [turnX, wheelY, axisZ], fit(2.6, 2), M.rod);
 
   // the carriage runs on a toothed rail, which the bed and two posts carry
-  const cog = small ? { teeth: 8, r: 5.5 } : { teeth: 10, r: 8 };
-  const tooth = (2 * Math.PI * cog.r) / cog.teeth;
-  s.prism(rack(railL, pressX + half - 4, railH, tooth), 7, M.steel, { at: [0, railY - railH / 2, front], bevel: 0.7 });
+  const cog = small ? { teeth: 11, r: 6.6 } : { teeth: 13, r: 10.4 };
+  const cut = (2 * cog.r) / cog.teeth;
+  const toothY = railY - railH / 2 - cut;
+  // (its teeth point down)
+  s.prism(rackOutline(-(pressX + half - 4), -railL, cut, railH + cut), 7, M.steel, { at: [0, toothY, front], rot: [0, 0, Math.PI], bevel: 0.5 });
   s.box(fit(6, 4), railH + fit(12, 8), 11, M.black, { at: [railL, railY, front + 4], bevel: 1 });
   for (const x of [railL + fit(12, 8), boardX + boardW / 2 - fit(12, 8)]) {
     s.cyl(fit(6, 4), front, M.rod, { at: [x, railY, 0] });
@@ -353,9 +369,6 @@ async function build(k: Kit): Promise<Rig> {
   s.box(boardW - 8, bayH - 8, 2, M.black, { at: [boardX, bedY + bayH / 2, 2], bevel: 0 });
 
   // ------------------------------------------------------------------ the drive
-  const pinion = Math.round(gear.teeth * 0.23);
-  const pinionR = (gear.r * pinion) / gear.teeth;
-  const lean = 0.42;
   const wheel = k.part(
     (b) => {
       b.gear({ teeth: gear.teeth, r: gear.r, t: fit(12, 8), hub: gear.r * 0.3, bore: fit(6, 4), spokes: 6, spokeWidth: gear.r * 0.07, rim: gear.r * 0.16 }, M.turned);
@@ -368,16 +381,19 @@ async function build(k: Kit): Promise<Rig> {
   const drive = k.part(
     (b) => {
       b.gear({ teeth: pinion, r: pinionR, t: fit(15, 10), hub: pinionR * 0.55, bore: pinionR * 0.22 }, M.steel);
-      b.cyl(pinionR * 0.3, fit(21, 14), M.black, { bevel: 0.6 });
+      b.cyl(pinionR * 0.3, chainZ - front, M.rod, { bevel: 0.6 });
     },
-    { at: [pressX + (gear.r + pinionR) * Math.cos(lean), gear.y + (gear.r + pinionR) * Math.sin(lean), front + fit(4.5, 3)] },
+    { at: [pin.x, pin.y, front + fit(4.5, 3)] },
   );
+  const chain = new Chain(k, [{ ...pin, teeth: COGS }, { ...mot, teeth: COGS }], link, chainZ, { wheel: M.brass });
+  const rollers = k.copies(2, (b) => void b.gear({ teeth: ringTeeth, r: roller - 3, t: fit(4.4, 3.4), spokes: 5 }, M.steel, { hubSurf: M.brass }));
+  const tapePinion = k.part((b) => void b.gear({ teeth: smallTeeth, r: (smallTeeth * mod) / 2, t: fit(4.4, 3.4) }, M.brass), { at: [turnX, wheelY, axisZ], rot: UPRIGHT });
   const rodZ = front + fit(27, 18);
   const rod = k.part((b) => {
     const r1 = fit(14, 9);
     const r2 = fit(11.5, 7.5);
     const t = fit(9, 6);
-    b.prism(link(reach, r1, r2, r1 * 0.62, r2 * 0.62), t, M.steelY, { holes: [circle(fit(6.2, 4.2)), circle(fit(5.2, 3.2), 0, -reach)], bevel: 1.2 });
+    b.prism(pitman(reach, r1, r2, r1 * 0.62, r2 * 0.62), t, M.steelY, { holes: [circle(fit(6.2, 4.2)), circle(fit(5.2, 3.2), 0, -reach)], bevel: 1.2 });
     b.slab(r2 * 0.62, reach - r1 - r2 - 8, 0.6, M.black, { at: [0, -reach / 2 - 1, t], r: 3, bevel: 0.2 });
     b.cyl(fit(8, 5.4), 2.4, M.turned, { at: [0, 0, t] });
   });
@@ -439,8 +455,8 @@ async function build(k: Kit): Promise<Rig> {
   // ------------------------------------------------------------------ the carriage of the small model
   const carryZ = front + fit(17, 14) + tile.t / 2;
   const hopper = { w: fit(92, 58), h: fit(46, 34) };
-  const cogX = hopper.w / 2 - fit(17, 11);
-  const cogY = railY - railH / 2 - (cog.r / cog.teeth) * 2.1 - cog.r;
+  const cogX = hopper.w / 2 - fit(20, 13);
+  const cogY = toothY - cog.r;
   const carriage = k.part(
     (b) => {
       const z = carryZ;
@@ -448,8 +464,8 @@ async function build(k: Kit): Promise<Rig> {
       // the foot, in front of the rail, with a bearing for each cog
       b.box(hopper.w - 4, railH + fit(8, 5), fit(12, 9), M.black, { at: [0, rail + fit(2, 1.5), front + 8 + fit(6, 4.5)], bevel: 1.2 });
       for (const d of [-1, 1]) {
-        b.box(cog.r * 1.1, rail - (cogY - table), 5, M.black, { at: [d * cogX, (rail + cogY - table) / 2, front + 10.5], bevel: 1 });
-        b.cyl(cog.r * 0.62, 6, M.turned, { at: [d * cogX, cogY - table, front + 8] });
+        b.box(cog.r * 0.8, rail - (cogY - table), 5, M.black, { at: [d * cogX, (rail + cogY - table) / 2, front + 10.5], bevel: 1 });
+        b.cyl(cog.r * 0.5, 6.5, M.brass, { at: [d * cogX, cogY - table, front + 9.5], bevel: 0.6 });
         b.box(fit(4.6, 3.4), tile.h + fit(12, 9), fit(8, 6), M.steelY, { at: [d * (hopper.w / 2 - fit(4.3, 3.2)), (tile.h - fit(4, 3)) / 2, z], bevel: 0.8 });
         b.rod([d * (hopper.w / 2 - 9), tile.h + hopper.h, z], [d * (hopper.w / 2 - 9), tile.h * 1.8 + hopper.h + fit(8, 5), z], fit(2.2, 1.6), M.rod);
       }
@@ -466,7 +482,7 @@ async function build(k: Kit): Promise<Rig> {
     },
     { at: [parkX, table, 0] },
   );
-  const cogs = k.copies(2, (b) => void b.gear({ teeth: cog.teeth, r: cog.r, t: 6, hub: cog.r * 0.5, bore: 1 }, M.steel), carriage);
+  const cogs = k.copies(2, (b) => void b.gear({ teeth: cog.teeth, r: cog.r, t: 6, hub: cog.r * 0.5, bore: 1 }, M.brass), carriage);
 
   // ------------------------------------------------------------------ the tape and the tiles
   const cleats = k.copies(Math.ceil((tapeR - tapeL) / pitch) + 4, (b) => void b.box(fit(2.6, 2), tile.h - 6, fit(10, 7), M.steel, { bevel: 0.6 }));
@@ -588,7 +604,7 @@ async function build(k: Kit): Promise<Rig> {
 
   function roll(from: number, places: number): void {
     const { to } = runs[runs.length - 1]!;
-    runs.push({ at: from, time: lasting(places, HAUL), from: to, to: to + places });
+    runs.push({ at: from, time: lasting(places, HAUL.speed, HAUL.soft), from: to, to: to + places });
   }
   /** which token is under nest 0 */
   let now = 0;
@@ -678,7 +694,8 @@ async function build(k: Kit): Promise<Rig> {
   function showPress(t: number): number {
     const a = crank(t);
     wheel.rotation.z = -a;
-    drive.rotation.z = ((a + turns * Math.PI * 2) * gear.teeth) / pinion + Math.PI / pinion + lean * (1 + gear.teeth / pinion);
+    drive.rotation.z = meshed(-a - turns * TAU, gear.teeth, pinion, lean);
+    chain.run((drive.rotation.z * COGS * chain.loop.long) / chain.count / TAU);
     rod.position.set(pressX + crankR * Math.sin(a), gear.y + crankR * Math.cos(a), rodZ);
     rod.rotation.z = Math.asin((-crankR * Math.sin(a)) / reach);
     const y = wrist(a) - wristAt;
@@ -697,17 +714,18 @@ async function build(k: Kit): Promise<Rig> {
     const since = t - arrives(i) - STAY;
     if (i < step.drafted.length - 1) return nestX(i) + pitch * ramp(0, BEAT - STAY, since);
     const way = nestX(i) - parkX;
-    return nestX(i) - way * glide(since, lasting(way / pitch, HAUL), HAUL.soft);
+    return nestX(i) - way * glide(since, lasting(way / pitch, HAUL.speed, HAUL.soft), HAUL.soft);
   }
 
   function draw(f: Frame, all: boolean): void {
     const t = clock;
     const die = showPress(t);
     const cx = carriageX(t);
-    carriage.position.x = cx;
+    carriage.position.x = light.x = cx;
+    windows.y = die + pane / 2;
     for (let i = 0; i < 2; i++) {
       const dx = i ? cogX : -cogX;
-      cogs.pose(i, dx, cogY - table, front + 0.5, 0, 0, (cx + dx) / cog.r);
+      cogs.pose(i, dx, cogY - table, front + 0.5, 0, 0, rolling(cx + dx, cog.r, cog.teeth, Math.PI / 2));
     }
 
     run(t);
@@ -772,6 +790,10 @@ async function build(k: Kit): Promise<Rig> {
       lift.to = f.pointer.over && Math.abs(f.pointer.x - u) < pitch / 2 && Math.abs(f.pointer.y - tapeY) < tile.h / 2 ? 7 : 0;
       carry(i, u, all ? lift.set(lift.to).x : lift.step(f.dt));
     }
+    // (the front of the tape runs to the left)
+    const spin = (-now * pitch) / roller;
+    rollers.pose(0, tapeL, wheelY, axisZ, UPRIGHT[0], spin, 0).pose(1, tapeR, wheelY, axisZ, UPRIGHT[0], spin, 0);
+    tapePinion.rotation.z = meshed(spin, ringTeeth, smallTeeth, 0);
     const lap = cleats.max * pitch;
     for (let i = 0; i < cleats.max; i++) {
       // one that leaves the tape on the left comes back on the right
@@ -787,12 +809,14 @@ async function build(k: Kit): Promise<Rig> {
     bars.step(f.dt, all);
   }
 
+  /** the tokens of this step that lie on the tape by now */
+  const passed = (): number => (clock >= (bonus() ? at.extra - 0.25 : at.rest - 0.6) ? step.accepted : 0) + (own >= 0 && clock >= at.rest - 0.6 ? 1 : 0);
   /** What the bars say at this moment of the step. They are told only when it changes. */
   const told = [-1, -1, -1];
   function report(t: number): void {
     const verdict = t >= at.lift + 0.3 ? step.accepted : t > GO ? -1 : told[0]!;
     // (a bar has turned when the tiles it counts have come to rest)
-    const total = written + (t >= (bonus() ? at.extra - 0.25 : at.rest - 0.6) ? step.accepted : 0) + (own >= 0 && t >= at.rest - 0.6 ? 1 : 0);
+    const total = written + passed();
     const passes = strokes + (t >= at.land ? 1 : 0);
     if (verdict !== told[0]) bars.show(0, verdict < 0 ? '' : `${verdict} of ${step.drafted.length}`);
     if (total !== told[1]) bars.show(1, String(total));
@@ -802,10 +826,39 @@ async function build(k: Kit): Promise<Rig> {
     told[2] = passes;
   }
 
+  // ------------------------------------------------------------------ what its parts say
+  const light = k.tell({ x: parkX, y: table + tile.h + hopper.h / 2, z: carryZ + tile.t / 2, w: hopper.w, h: hopper.h + fit(24, 16), name: 'Small model', plain: 'A quick, simple model that guesses the next few tokens. A tap changes how many.', exact: () => `Bigram table, ${pairs.size} token pairs. Drafts up to ${wish.drafts} at a time.` });
+  k.tell({ x: pressX, y: crownY + (crownTop - crownY) / 2, z: front, w: half * 2, h: crownTop - crownY, name: 'Larger model', plain: 'The model from the first screen. One turn of the crank is one check of all drafts.', exact: `${params.toLocaleString('en-US')} weights. One pass scores every drafted position.` });
+  const windows = k.tell({ x: pressX, y: 0, z: front, w: bay, h: pane, name: 'Its own choices', plain: 'What the larger model would write at each place, right above the draft.', exact: 'Greedy decoding: the highest logit at each position' });
+  k.tell({ x: pressX, y: nestY, z: mid + tile.t / 2, w: bay, h: tile.h, name: 'Drafted tokens', plain: 'Guesses wait here for the check. All up to the first wrong one are kept.', exact: 'Everything after the first mismatch is thrown away.' });
+  k.tell({ x: (left + right) / 2, y: tapeY, z: front - 4, w: k.w - fit(24, 16), h: tile.h, name: 'The text', plain: 'What has been written so far. A tap here begins another text.', exact: 'Same text as the larger model alone, in fewer passes' });
+  const counts = [
+    ['Accepted', 'How many of the drafted tokens the larger model kept.', 'Length of the longest matching prefix'],
+    ['Tokens', 'How many tokens of this text have been written.', 'Accepted drafts, and one token of its own per pass'],
+    ['Passes', 'How many times the larger model had to run for them.', () => `${((written + passed()) / Math.max(1, strokes + (clock >= at.land ? 1 : 0))).toFixed(1)} tokens per pass so far. Without drafts: 1.0`],
+  ] as const;
+  counts.forEach(([name, plain, exact], i) => k.tell({ x: boardX, y: barY(i), z: fit(20, 12), w: boardW - fit(16, 8), h: bar.h + fit(12, 8), name, plain, exact }));
+
+  /** The line under the instrument. Each one stands for a while, however short the step is that it tells of. */
+  let line = '';
+  let spoken = -STAND;
+  function speak(t: number, now: number): void {
+    const n = step.drafted.length;
+    const kept = step.accepted;
+    let text = `${written + added()} ${written + added() === 1 ? 'token' : 'tokens'} so far, in ${strokes + 1} ${strokes ? 'passes' : 'pass'} of the larger model.`;
+    if (t < at.press) text = `The small model drafts ${COUNT[n]} ${n === 1 ? 'token' : 'tokens, one after the other'}.`;
+    else if (t < at.lift + 0.3) text = n === 1 ? 'The larger model checks the draft in one pass.' : `The larger model checks ${n === 2 ? 'both' : `all ${COUNT[n]}`} in one pass.`;
+    else if (t < at.own) text = kept === 0 ? 'The larger model would have written none of them.' : kept === n ? 'The larger model agrees with every draft. All are kept.' : `The larger model agrees with the first ${kept === 1 ? 'one' : COUNT[kept]}. ${n - kept === 1 ? 'The last one goes' : 'The rest go'}.`;
+    else if (own >= 0 && t < at.rest + 0.4) text = kept < n ? 'It puts its own token, in red, in place of the wrong one.' : 'It adds one token of its own, in red.';
+    if (text === line || now - spoken < STAND) return;
+    k.say((line = text));
+    spoken = now;
+  }
+
   function advance(dt: number): void {
     think();
-    // (after a click it runs at up to twice the speed)
-    pace = ease(pace, hurry ? 2 : 1, 2.5, dt);
+    // (after a tap it runs at up to one and a half times the speed)
+    pace = ease(pace, hurry ? 1.5 : 1, 2.5, dt);
     clock += dt * pace;
     if (clock < at.clear) return;
     // it waits here if the next step is not worked out yet
@@ -830,6 +883,9 @@ async function build(k: Kit): Promise<Rig> {
   report(clock);
   bars.step(0, true);
   let settled = false;
+  let eye: Eye = { x: 0, y: 0, z: 1200 };
+  /** the time of the last picture */
+  let heard = 0;
 
   return {
     update(f) {
@@ -844,16 +900,34 @@ async function build(k: Kit): Promise<Rig> {
         }
         clock = at.rest;
         report(clock);
+        speak(clock, Infinity);
+        spoken = -STAND;
         draw(f, true);
         return false;
       }
       settled = false;
       advance(f.dt);
+      eye = f.eye;
+      heard = f.t;
       report(clock);
+      speak(clock, f.t);
       draw(f, false);
       return true;
     },
-    press() {
+    press(x, y) {
+      const p = pointAt(x, y, light.z, eye);
+      if (Math.abs(p.x - light.x) < light.w / 2 && Math.abs(p.y - light.y) < light.h / 2) {
+        wish.drafts = (wish.drafts % DRAFTS) + 1;
+        k.say((line = `The small model will draft ${wish.drafts === 1 ? 'one token' : `up to ${COUNT[wish.drafts]} tokens`} at a time.`));
+        spoken = heard;
+      } else if (y < bedY) {
+        if (!ahead?.term) {
+          wish.next = true;
+          ahead = null;
+        }
+        k.say((line = 'Another text begins after this step.'));
+        spoken = heard;
+      }
       // at rest there is nothing to wait for
       if (clock >= at.rest && clock < at.clear) clock = at.clear;
       else hurry = true;

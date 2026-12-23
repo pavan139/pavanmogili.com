@@ -81,6 +81,9 @@ export const M = {
   gray: satin(HUE.gray),
   /** the brightest one, for whatever carries words */
   white: satin(HUE.white),
+  /** words and signs cut out of plate, and their sides. They are read in the shade too, so they keep more of their white */
+  sign: { c: 0xf0f1f3, r: 0.38, m: 0.55, g: Grain.brushY } as Surf,
+  signSide: { c: 0x6e7176, r: 0.3, m: 1, p: 0 } as Surf,
   /** printing inks, for labels */
   inks: { dark: 0x141517, light: 0xf4f5f6, red: HUE.red, gray: 0x6b6e73 },
   /** burnished black, for grips, feet and buffers */

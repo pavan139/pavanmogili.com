@@ -11,11 +11,12 @@ z out of the page toward the viewer. The page is the plane z = 0, and everything
 
 ```ts
 import { SIZE, type Kit, type Rig, type RigModule } from '../rig';
+import { M } from '../surf';
 
 function build(k: Kit): Rig {
-  k.still.slab(740, 200, 8, M.graphite, { at: [0, 0, 0], r: 5 });   // never moves
+  k.still.slab(580, 200, 8, M.graphite, { at: [0, 0, 0], r: 5 });   // never moves
   const arm = k.part((b) => void b.box(60, 8, 8, M.steel));          // moves on its own
-  const keys = k.copies(30, (b) => void b.box(20, 20, 20, M.white)); // many copies of one solid
+  const keys = k.copies(30, (b) => void b.box(20, 20, 20, M.steel)); // many copies of one solid
   return { update(f) { arm.position.x = 100 * Math.sin(f.t); } };
 }
 export default { ...SIZE.m, build } satisfies RigModule;
@@ -24,10 +25,15 @@ export default { ...SIZE.m, build } satisfies RigModule;
 | Where | What |
 | --- | --- |
 | `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `blend` (two colors), `dice`, and `seenAt`, `pointAt`, `eyeDistance` (where the eye is) |
-| `../build.ts` | `Builder`: slab, box, prism, lathe, cyl, rod, tube, ball, gear, screw, helix, letters, label |
+| `../build.ts` | `Builder`: slab, box, prism, lathe, cyl, rod, tube, ball, gear, thread, screw, helix, letters, label |
+| `../mechanics.ts` | how parts move each other: `meshed`, `rolling`, `screwTurn`, `wormWheel`, `slider`, `joint`, `Cam`, `Geneva`, `Planetary`, `Loop`, and the outlines of gears, racks, ratchets and sprockets |
+| `../machine.ts` | parts ready to be put together: `bearing`, `flange`, `pillow`, `rail`, `carriage`, `link`, `pivot`, `standoff`, `coil`, `cylinder`, `motor`, `knob`, `handwheel`, `strokes`, and `Train`, `Chain`, `Belt`, which move |
 | `../parts.ts` | `Copies` and `Part`: at, lift, slide, pose, aim (a rod between two moving points), tint, stretch, print |
-| `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Flips` (bars that roll over to new text), `Track` (paths with round corners), `Round` (the clock of a story that repeats, which a click hurries), `falling` (a drop with one bounce) |
-| `../surf.ts` | `M` (surfaces) and `HUE` (colors) |
+| `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Flips` (bars that roll over to new text), `Track` (paths with round corners), `Round` (the clock of a story that repeats, which a click hurries) |
+| `../surf.ts` | `M` (metals) and `HUE` (colors) |
+
+And the kit itself has `k.say(text)`, the line under the instrument, and `k.tell({ x, y, z, w, h, name,
+plain, exact })`, which explains a part.
 
 `slab`, `prism`, `letters`, `cyl`, `gear` and `lathe` stand on z = 0 of where they are put; `box` and
 `ball` are centered on their middle. A `cyl` points out of the page until it is turned with `rot`.
@@ -37,16 +43,18 @@ Things to know:
 - **The view.** The eye is in front of the middle of the window, about 1,200 px away, so a point at
   height z is seen shifted away from the middle of the window by its distance times z / 1200. At the
   edge of a wide window something 50 px high shifts by about 30 px, and it covers what lies beside
-  it. Leave room next to tall parts, and never put small print right beside or under one.
+  it. Leave room next to tall parts, and never put small print right beside or under one. In the last
+  column of a wide window the lift runs beside the instrument. If something tall stands at the right
+  end, export its place as `reach: [x, z]`, and the page draws the instrument a little smaller there.
 - **The pointer** is given on the plane of the page. Anything that stands above it is hit where it is
   seen: `pointAt(f.pointer.x, f.pointer.y, height, f.eye)` is the point at that height under the
   pointer.
 - **Labels** are ink on a surface: give `label` the z of that surface. Keep them at 11 px or more in
   the size they are shown. For text that changes use `Flips` or `k.prints` with `k.print`.
-- **The wall changes color** with the lights: light by day, dark by night. Print on parts, never on
-  the bare wall. (The labs stand on a band that is dark in both.)
+- **The wall changes color** with the lights: black steel at first, bright steel by day. Print on
+  parts, never on the bare wall.
 - **Paint** (`tint`, `paint`) covers a whole part. A surface with `p: 0` keeps its own color.
-- **Cost.** Each `part`, `copies` and `prints` is one draw call in each of up to four passes, and the
+- **Cost.** Each `part`, `copies` and `prints` is one draw call in each of up to six passes, and the
   bench prints the sum over all passes. By that count a lab should stay under 60 calls and 90,000
   triangles, a larger instrument under 120 and 260,000. Put everything that never moves in
   `k.still`. A ball or a cylinder that is small on the screen needs few segments (`segs: 10`).
@@ -82,15 +90,32 @@ Things that surprise:
 
 ## How they should look
 
-They are one family: laboratory equipment, built well. Steel, graphite, white enamel, and red for the
-one thing being followed (the request, the match, the fault). Never red for decoration.
+They are one family: precision machines, finished like a fine watch or a camera. Everything is metal.
 
-- White parts are data: tokens, pages, tiles, records. Steel is what moves them. Graphite and black
-  are what holds everything.
-- Fill the slot from edge to edge. An empty plate with a small object in the middle looks unfinished.
-- Use depth: something at 10, something at 30, one thing at 60.
+- Plates are black or blackened steel, finely brushed. What moves is steel. Brass is for bushings,
+  nuts and the odd small wheel. The edges of every part are cut bright, which the shader does.
+- Red is for the one thing being followed (the request, the match, the fault). Never for decoration.
 - Everything is held by something: a rod, a rail, a bracket, a screw.
+- Fill the slot from edge to edge, and stay inside it: the lift runs in the margin. An empty plate
+  with a small object in the middle looks unfinished.
+- Use depth: something at 10, something at 30, one thing at 60.
+- Few kinds of parts, well made and in line with each other. A machine looks complex because each of
+  its parts has a job, not because there are many.
 - What it shows is true. Numbers come from the data, the README or a computation in the rig.
+
+## How they work
+
+Somebody who builds machines should be able to follow the force from the motor to the last part.
+
+- **One thing drives, the rest follows.** Set one angle or one way, and take the others from
+  `mechanics.ts`. Never give two parts that touch each other a time curve each.
+- **Gears** that mesh have the same module, and their axes stand `r1 + r2` apart. `Train` sees to it.
+- **A nut** moves by the lead of its screw per turn. A steep thread (a lead of 30 to 60) turns calmly.
+- **What slides has a guide, what turns has a bearing**, and what is pushed out is brought back by a
+  spring, its weight or a second push.
+- **Nothing passes through anything.** Look at the closest moment from the side (`ex`, `ey`).
+- A wheel must not turn by more than a third of a tooth from one picture to the next, or it seems to
+  stand still or to run backward.
 
 ## How they move
 

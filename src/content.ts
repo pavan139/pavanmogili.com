@@ -67,9 +67,9 @@ export const person = {
     github: 'https://github.com/pavan139',
     linkedin: 'https://www.linkedin.com/in/pavan-reddy-mogili/',
   },
-  /** In public/, as .jpg and as .webp. */
-  photo: 'pavan-reddy-mogili.jpg',
-  photoAlt: 'Portrait of Pavan Reddy Mogili',
+  /** In public/, as .png and as .webp: the profile picture on GitHub. After a change, run scripts/portrait.py. */
+  photo: 'pavan-reddy-mogili.png',
+  photoAlt: 'Pixel-art portrait of Pavan Reddy Mogili, smiling, in a dark hoodie, with headphones around the neck',
   knowsAbout: [
     'Large language models',
     'Retrieval-augmented generation',
@@ -86,7 +86,7 @@ export const person = {
 // ---------------------------------------------------------------------------------------
 
 export const model = {
-  alt: 'A language model built as a machine. Four consoles of keys, one for each layer, show its attention, a column of drums shows the likeliest next tokens, and a rail carries the text it writes.',
+  alt: 'A language model built as a machine. Four consoles of keys, one for each layer, show its attention, a column of drums shows the likeliest next tokens, and a belt carries the text it writes.',
   /** {params} and {terms} are filled in from the trained model and the list below */
   caption:
     'This language model has {params} weights and runs in the browser. It guesses each next word from the words before it. Above temperature 0 it makes things up.',
@@ -157,19 +157,19 @@ export interface Instrument {
 
 export const instruments = {
   plandesk: {
-    alt: 'Three IRS publications on a rack, each in its 2024 and 2025 edition. The cited pages stand out of their books, and a row of letter keys compares the quote with the page.',
-    caption: 'The rack replays the test cases listed below. It pulls the editions for the year in the question, or all six when the question names no year, raises the cited pages, and checks each quote letter by letter.',
+    alt: 'Three IRS publications on a rack, each in its 2024 and 2025 edition. The cited page stands out of its book, and a row of letter keys compares the quote with the page.',
+    caption: 'The rack replays the test cases listed below. The year in the question lifts the matching editions, or all six when no year is named. A fetcher pulls out each cited page, and the quote is checked against it letter by letter.',
   },
   lineages: {
     alt: 'A tray holding 1,151 balls, one for each leaderboard entry, with 332 of them in red. A caliper under it opens from 1.4 to 2.0.',
-    caption: 'Each ball is one leaderboard entry: red for the largest family, white for the other 126, and dark for entries with no family label. The caliper shows how many times as large the standard errors of item-rest correlations are once entries are grouped by family.',
+    caption: 'Each ball is one leaderboard entry: red for the largest family, bright steel for the other 126, and gunmetal for entries with no family label. The caliper shows how many times as large the standard errors of item-rest correlations are once entries are grouped by family.',
   },
   turtledove: {
     alt: 'A phone next to a panel with 32 sockets. The panel stays locked until the approval switch on the phone is thrown.',
-    caption: 'Steel shutters keep the 32 sockets closed until the request on the phone is allowed. Then the plugs swing in, one after another.',
+    caption: 'Steel gates keep the 32 sockets closed until the request on the phone is allowed. Then a motor turns the cams, and the plugs go in one after another.',
   },
   request: {
-    alt: 'A track that carries one request past the sources, the model, the tools, and the final check.',
+    alt: 'A line of carriers under a row of cams. It takes one request past the sources, the model, the tools, and the final check.',
     caption: 'The red carrier is one request. Each stop adds something to it, and what it carries at the end is the answer.',
   },
   retrieval: {
@@ -185,8 +185,8 @@ export const instruments = {
     caption: 'The cuts on the key fit the lock of note a and no other. A counter shows the uses left, and a raised tab marks each request number that has been used.',
   },
   evaluation: {
-    alt: 'Test cases passing under a comparator, with a gate that drops when a planted fault is found.',
-    caption: 'Each tile is a test case with a known answer, and one in four carries a planted fault. The gate drops when the comparator finds it and opens again once the case is taken out. In a release check, one failed case blocks the release.',
+    alt: 'Test cases passing under a balance, with a gate that drops when an answer is wrong.',
+    caption: 'Each tile is a test case with a known answer. One wrong answer drops the gate and sends the release back, and the next version starts again at the first case.',
   },
   product: {
     alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
@@ -497,14 +497,14 @@ export const topics: Topic[] = [
       {
         repo: 'model-router',
         problem: 'A large model costs more, and many questions do not need it.',
-        shows: 'Each question goes to the small or the large model, and the cost comes out of a budget of 180 units. The order and the split are an example.',
+        shows: 'Each question goes to the small or the large model, and the cost comes out of a budget of 180 units. The trays compare the router with always using one of the two. The order and the split are an example.',
         what: 'A router that learns when the small model is good enough and when to pay for the large one, within a budget. Its threshold is set on held-out data.',
         result: 'On 36 test cases with simulated responses and costs, it solved 25 with a budget of 180 units, and always using the large model solved 23. Over five arrival orders it solved 24 to 27. With only 40 units it did worse than always using the small model: 5 to 8 solved against 8 to 12.',
       },
       {
         repo: 'servegate',
         problem: 'Many requests arrive at the same moment.',
-        shows: 'Each lane is one tenant. The gateway takes a turn from every lane and sends eight requests at a time.',
+        shows: 'Each pair of tubes is one tenant. The shaft takes their requests in turn and sends eight at a time to the model, as one call.',
         what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
         result: 'In the saved run, batches of eight cut backend calls from 128 to 16. The test counts calls only. The batched version took longer in that run, and the order can flip between runs.',
       },
@@ -530,14 +530,14 @@ export const topics: Topic[] = [
       {
         repo: 'capability-guard',
         problem: 'Text that an agent reads can tell it to do what nobody asked for.',
-        shows: 'The key was cut for one note and one write. Turning it again, or in another lock, moves nothing.',
+        shows: 'The helper’s permission was made from the agent’s. Each write is charged to both, and when either one is used up or canceled, nothing moves.',
         what: 'A permission check for an agent’s tool calls, built on HMAC-signed tokens. Each token has a quota and can be narrowed or revoked, and a replayed request is refused.',
         result: 'It passed all 17 of its adversarial tests.',
       },
       {
         repo: 'resilient-agent-runtime',
         problem: 'A program can crash after a payment and before it has noted that it paid.',
-        shows: 'A credit is sent, its receipt is lost, and it is sent again. The inbox matches the retry and the balance stays at 7.',
+        shows: 'A credit of 7 pushes the slide and turns the balance. Its receipt is lost, so it is sent again. The slide has already moved, and the balance stays at 7.',
         what: 'A transactional outbox and inbox for agent actions. After a crash the same message is sent again, and the receiver checks its contents before it ignores the retry.',
         result: 'It passed 12 of 12 defined failure cases, including one where the process exits right after the receiver commits.',
       },
@@ -567,7 +567,7 @@ export const topics: Topic[] = [
       {
         repo: 'agent-regression',
         problem: 'A small change can break an agent without anybody noticing.',
-        shows: 'Faults are planted one type at a time to test the check, and it catches all 128. The rows are equally long because the README gives only the total.',
+        shows: 'Faults are planted one type at a time to test the check, and it catches all 128. The fields are equally large because the README gives only the total.',
         what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
         result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
       },
@@ -607,7 +607,7 @@ export const topics: Topic[] = [
       {
         repo: 'eventflow',
         problem: 'Events arrive late, out of order, or twice.',
-        shows: 'A window sums the events that happened inside it. A late event takes back the first total and posts the corrected one.',
+        shows: 'Each bar is an event and turns the sum by its value. A late 5 corrects the posted 7 to 12. Its duplicate and an event after closing are stopped.',
         what: 'A stream processor that goes by when events happened, not by when they arrived. A late event can correct a total that was already published, and a replayed one is skipped.',
       },
       {
@@ -619,7 +619,7 @@ export const topics: Topic[] = [
       {
         repo: 'quorum-lab',
         problem: 'Servers lose contact with each other and still have to agree on one history.',
-        shows: 'A network partition leaves a leader with one follower of four. Its entry reaches both but is never committed.',
+        shows: 'A network partition leaves a leader with one follower. Its red entry reaches two of five servers and never counts. The other three commit their own.',
         what: 'A Raft implementation in Go, run through network partitions and restarts. A checker verifies that committed entries stay consistent.',
       },
     ],

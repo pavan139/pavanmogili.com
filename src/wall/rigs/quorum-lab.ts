@@ -1,312 +1,282 @@
 /**
- * quorum-lab: an entry that two of five machines hold, and that is never committed.
+ * quorum-lab: an entry counts once three of five servers have it. Two are not enough.
  *
- * Five machines stand in a ring, seen from above. Each keeps its log as plates on a spindle, and
- * a latch holds down what is committed. A gate, a chain of heavy blocks on a sprocket, runs down
- * between two of them and the other three and pushes the links apart. The old leader still takes
- * an entry and hands a copy to its one follower: two of five, so both latches stay open. The
- * other side chooses a leader of its own, whose entry reaches three, and there the latches close.
- * When the gate has gone up again, the red plates are lifted off and the committed entry takes
- * their place.
+ * Every server has a slide. It goes up for the red entry and down for the steel one, so a server
+ * can never hold both. Each slide that moves takes up a length of cable, always the same, and a
+ * weight at the end of the cable rises by that much: it adds up who has the entry. A line on the
+ * scale marks three of five.
  *
- * The rule is Raft's, as the project's README states it: an entry is committed once a majority has
- * it. The latches go by that rule too. When they close is worked out from when the plates land.
+ * A block cuts the network between the first two servers and the others. The old leader still
+ * writes the red entry and sends it to its one follower: two of five. The other three choose a
+ * leader of their own, and its entry reaches three. When the network is whole again, the red one
+ * gives way to it.
+ *
+ * What drives what: a message that arrives turns the server's crank a quarter, the crank pin moves
+ * the slide in its slot, a pulley on the slide pushes the cable aside and the cable lifts the
+ * weight. The pinion moves the block that cuts the line by its rack.
+ *
+ * The rule and the story are those of the project's README: a minority leader accepts a write, and
+ * it does not appear in the committed history.
  */
-import type { V2 } from '../build';
-import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips, Round, Track } from '../shared';
+import { rrect, slot } from '../build';
+import { rail } from '../machine';
+import { rackOutline, rolling, TAU, type V2 } from '../mechanics';
+import { blend, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { Flips, plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
-/** The machines, round the ring. The gate comes down between the first two and the others. */
-const RING: readonly V2[] = [[-98, 44], [-98, -56], [42, -86], [128, -12], [42, 62]];
-const LEADER = 0;
-const FOLLOWER = 1;
-const NEW_LEADER = 3;
-const MAJORITY = Math.floor(RING.length / 2) + 1;
-/** what a counter says when this many machines have an entry */
-const SHARE = RING.map((_, i) => `${i + 1} of ${RING.length}`);
+const X = [-146, -102, -34, 10, 54] as const;
+const [OLD, FOLLOWER, THIRD, NEW, FIFTH] = [0, 1, 2, 3, 4] as const;
+const MAJORITY = Math.floor(X.length / 2) + 1;
 
-/** Seconds from the start of a round, and how long the gate, a plate and a latch are on their way. */
-const AT = { split: 0.4, write: 1.6, copy: 2.95, elect: 4.2, newWrite: 4.7, newCopy: 6.05, heal: 9.5, stepDown: 11.1, retract: 11.2, repair: 11.6, sink: 17, end: 18.6 } as const;
-const GATE_TIME = 1.9;
-const CARRY = 1.3;
-const SWING = 0.8;
-/** seconds a flag takes to turn */
-const TURN = 0.7;
-/** The state for a still picture: the split, one entry open and the other latched. */
-const TELLING = 9;
+/** Seconds from the start of a round. */
+const AT = { cut: 0.5, write: 2.6, copy: 3.5, stuck: 4.9, elect: 8, newWrite: 8.8, newCopy: 9.7, heal: 13.9, repair: 15.7, back: 22.7, end: 25.1 } as const;
+const CUT = 1.6;
+const CRANK = 1.1;
+const HOP = 0.95;
+/** The state for a still picture: two have the red entry, and three have the other one. */
+const TELLING = 12.6;
 
 const BASE = 5;
-/** a machine: how high its deck is, and the top of the plates that always lie on it */
-const DISC = { r: 21.5, t: 6.4 };
-const DECK = 25;
-const TOP = DECK + DISC.t * 2;
-/** z of a plate's middle while it stands on edge in its rack, and while it is carried */
-const STAND = 31;
-const FLY = 76;
-/** z at which a plate is out of sight behind the wall */
-const AWAY = -34;
-const EDGE = Math.PI / 2;
-const RACK = { red: { x: -166, y: -6, n: 2 }, white: { x: 138, y: 60, n: 5 } } as const;
+/** the cables and pulleys, the crank with its pin, and the line the messages run on */
+const Z = 22;
+const PULLEY = 6;
+const R = 18;
+const GAP = 22;
+const FIXED = 76;
+const LINE = { y: 40, z: 43 };
+const TAG = -40;
+const GATE = { x: -68, way: 26, module: 1.6, teeth: 13 };
+/** the two weights (red, steel), the pulleys over them, and where they hang when nobody has the entry */
+const SCALE = { x: [109, 151], mid: 130, wide: 86, top: 95, r: 8, low: -46 } as const;
 
-const LINK = { z: 15, half: 27 };
-const GATE = { x: -34, top: 107, foot: -119, blocks: 17, pitch: 13.1, teeth: 12 };
-const LATCH = { arm: 38, open: 1.75, bearings: [150, 210, 30, -30, 30] } as const;
-const FLAG = { w: 46, h: 16, t: 3, z: 26, px: 11.5 };
-
-/** One trip of a plate: up from where it lies, along its way, and down again. */
-interface Trip {
-  t: number;
-  d: number;
-  way: readonly V2[];
-  /** z where it starts, while it is carried and where it ends, and how far it is turned on edge at both ends */
-  z: readonly [number, number, number];
-  turn: readonly [number, number];
-  /** its place in the stack it travels with */
-  layer: number;
-}
-interface Plate {
-  /** the machine it is for, and when it comes to lie there */
-  on: number;
-  home: number;
-  trips: readonly Trip[];
+/** a pulley (or an end, with r = 0) that a cable passes: 1 if it lies to the left of the cable, -1 to the right */
+interface Turn {
+  x: number;
+  y: number;
+  r: number;
+  side: 1 | -1;
 }
 
 function build(k: Kit): Rig {
   const s = k.still;
-  const at = (i: number) => RING[i]!;
+  plate(s, 0, 0, 356, 236, { t: BASE, screws: false });
+  for (const x of [-169, 74]) for (const y of [-109, 109]) s.screw(x, y, BASE, 3, M.steel);
 
-  // ------------------------------------------------------------------ the two halves of the base
-  s.slab(130, 236, BASE, M.graphite, { at: [-115, 0, 0], r: 6, bevel: 1.2 });
-  s.prism([[-18, -118], [150, -118], [180, -88], [180, 92], [-18, 92]], BASE, M.graphite, { bevel: 1.2 });
-  for (const [x, y] of [[-171, 109], [-171, -109], [-59, 109], [-59, -109], [-9, -109], [144, -109], [171, -83], [171, 83]] as const) s.screw(x, y, BASE, 3, M.steel);
-
-  // ------------------------------------------------------------------ the machines
-  for (const [x, y] of RING) {
-    s.lathe([[31, 0], [31, 8], [29.4, 9.6], [27.6, 19], [27.6, DECK - 2.4], [26.4, DECK], [0, DECK]], M.turned, { at: [x, y, 0], segs: 40, bevel: 0.8 });
-    // the last plate lies on a dark one, which stands for everything older
-    s.cyl(DISC.r + 3.4, DISC.t - 0.5, M.ink, { at: [x, y, DECK], segs: 36, bevel: 1.1 });
-    s.cyl(DISC.r, DISC.t - 0.5, M.white, { at: [x, y, DECK + DISC.t], segs: 36, bevel: 1.1 });
-    s.lathe([[3.2, TOP - 2], [3.2, 52], [1.6, 54.6], [0, 55]], M.rod, { at: [x, y, 0], segs: 14 });
-  }
-
-  // ------------------------------------------------------------------ the links
-  /** a point on the line from machine `i` to `p`, just inside the machine's rim */
-  const rim = (i: number, p: V2): V2 => {
-    const [x, y] = at(i);
-    const q = 27 / Math.hypot(p[0] - x, p[1] - y);
-    return [x + (p[0] - x) * q, y + (p[1] - y) * q];
+  // ------------------------------------------------------------------ the pulleys
+  const wheel = (b: typeof s, x: number, y: number, r: number, z0: number) => {
+    b.cyl(r - 0.6, Z + 1.4 - z0, M.black, { at: [x, y, z0], segs: 8, bevel: 0 });
+    b.cyl(r + 2, 2, M.turned, { at: [x, y, Z + 1.4], segs: 18, bevel: 0.5 });
+    b.cyl(r * 0.45, 1.8, M.black, { at: [x, y, Z + 3.4], segs: 6, bevel: 0 });
   };
-  const link = (a: V2, b: V2) => void s.rod([a[0], a[1], LINK.z], [b[0], b[1], LINK.z], 3, M.rod, { segs: 14 });
-  for (const [a, b] of [[0, 1], [2, 3], [3, 4]] as const) link(rim(a, at(b)), rim(b, at(a)));
+  const posts = [...new Set(X.flatMap((x) => [x - GAP, x + GAP]))];
+  for (const x of posts) for (const d of [-1, 1]) wheel(s, x, d * FIXED, PULLEY, BASE);
+  const over = SCALE.x.map((x, i) => x + (i ? SCALE.r : -SCALE.r));
+  for (const x of over) wheel(s, x, SCALE.top, SCALE.r, BASE);
+  wheel(s, over[1]!, -84, SCALE.r, BASE);
+  for (const d of [-1, 1]) s.cyl(3.4, Z - 1, M.brass, { at: [-174, d * (FIXED - PULLEY), BASE], segs: 12, bevel: 0.6 });
 
-  // the two that the gate cuts: each half swings aside on a post of its own
-  const halves = ([[LEADER, 4], [FOLLOWER, 2]] as const).flatMap(([a, b]) => {
-    const [ax, ay] = at(a);
-    const [bx, by] = at(b);
-    const angle = Math.atan2(by - ay, bx - ax);
-    const cut = ay + Math.tan(angle) * (GATE.x - ax);
-    return [-1, 1].map((side) => {
-      const x = GATE.x + side * Math.cos(angle) * LINK.half;
-      const y = cut + side * Math.sin(angle) * LINK.half;
-      link(rim(side < 0 ? a : b, [GATE.x, cut]), [x, y]);
-      s.cyl(5, LINK.z + 5, M.rod, { at: [x, y, 0], segs: 16 });
-      return { x, y, cut, side, angle: side < 0 ? angle : angle + Math.PI };
-    });
+  // ------------------------------------------------------------------ the five servers
+  for (const x of X) {
+    s.cyl(25, 3, M.ink, { at: [x, 0, BASE], segs: 30, bevel: 0.8 });
+    // what guides the slide, and carries the line above it and the sign below it
+    for (const y of [LINE.y, TAG]) {
+      for (const d of [-1, 1]) s.prism(rrect(6, 13), 24, M.black, { at: [x + d * 7, y, BASE], bevel: 0 });
+      s.box(20, 13, 5, M.black, { at: [x, y, 31], bevel: 0.8 });
+    }
+    s.cyl(8.4, 17, M.gray, { at: [x - 8.5, LINE.y, LINE.z], rot: [Math.PI / 2, Math.PI / 2, 0], segs: 14, bevel: 1.4, back: true });
+  }
+  for (const [a, b] of [[X[0], GATE.x - 9], [GATE.x + 9, X[4]]] as const) s.rod([a, LINE.y, LINE.z], [b, LINE.y, LINE.z], 1.8, M.rod, { segs: 8 });
+  const cranks = k.copies(X.length, (b) => {
+    b.cyl(21.6, 6, M.white, { segs: 28, bevel: 1 });
+    b.lathe([[5, 6], [5, 8], [2.4, 8], [0, 7.6]], M.turned, { segs: 14, bevel: 0.6 });
+    b.cyl(2.7, 14, M.rod, { at: [R, 0, 5], segs: 12, bevel: 0.6 });
   });
-  const swings = k.copies(halves.length, (b) => {
-    b.rod([0, 0, 0], [LINK.half - 5, 0, 0], 3, M.rod, { segs: 14 });
-    b.rod([LINK.half - 8, 0, 0], [LINK.half - 0.4, 0, 0], 5, M.steel, { segs: 16 });
+  const slides = k.copies(X.length, (b) => {
+    // a slot for the crank pin, which only ever is on its right side, and a stem to each pulley
+    b.prism(rrect(29, 13, 3, 10, 0), 5, M.steel, { at: [0, 0, 17.5], bevel: 0.8, holes: [slot(0, 0, R, 0, 5.8, 5)] });
+    for (const d of [-1, 1]) {
+      b.box(6, 54, 5, M.steelY, { at: [0, d * 33, 20], bevel: 0.7 });
+      wheel(b, 0, d * (FIXED - PULLEY * 2 - 1), PULLEY, 17);
+    }
   });
 
-  // ------------------------------------------------------------------ the gate
-  // parked along the top edge; it runs over the sprocket and down between the two halves
-  const bend = (GATE.teeth * GATE.pitch) / (Math.PI * 2);
-  const run = new Track([[180, GATE.top, 0], [GATE.x, GATE.top, 0], [GATE.x, GATE.foot, 0]], bend);
-  const parked = GATE.blocks * GATE.pitch;
-  const shut = run.length - 13;
-  for (const d of [-10, 10]) s.tube(run.line(d, 3), 1.7, M.rod, { radial: 8 });
-  const axle: V2 = [GATE.x + bend, GATE.top - bend];
-  s.cyl(6, 40, M.rod, { at: [axle[0], axle[1], 0], segs: 18 });
-  const blocks = k.copies(GATE.blocks, (b) => {
-    b.prism([[-6.2, -2.8], [-4.4, -7.6], [4.4, -7.6], [6.2, -2.8], [6.2, 2.8], [4.4, 7.6], [-4.4, 7.6], [-6.2, 2.8]], 42, M.ink, { at: [0, 0, 4], bevel: 1 });
-    b.cyl(2.7, 1.8, M.rod, { at: [0, 0, 46], segs: 14, bevel: 0.6 });
+  // ------------------------------------------------------------------ the block that cuts the line
+  const pinionR = (GATE.module * GATE.teeth) / 2;
+  s.box(24, 8, 7, M.black, { at: [GATE.x, LINE.y + 42, 30], bevel: 0.8 });
+  s.box(24, 8, 7, M.black, { at: [GATE.x, LINE.y - 38, 30], bevel: 0.8 });
+  s.box(9, 96, 6, M.steelY, { at: [GATE.x, LINE.y + 2, 32], bevel: 0.7 });
+  for (const y of [LINE.y + 42, LINE.y - 38]) s.box(8, 8, 26, M.black, { at: [GATE.x, y, 18], bevel: 0.6 });
+  const block = k.part((b) => {
+    // (at rest the piece of the line in it closes the gap; pushed down, the solid part is there)
+    b.prism(rrect(16, 58, 2, 0, 16), 6, M.black, { at: [0, 0, 35.5], bevel: 1, back: true });
+    b.rod([-9, 0, LINE.z], [9, 0, LINE.z], 1.8, M.rod, { segs: 8 });
+    for (const d of [-1, 1]) b.box(3.6, 9, 6, M.gray, { at: [d * 5.6, 0, 43], bevel: 0.8 });
+    b.slab(15, 24, 10, M.steelY, { at: [0, GATE.way + 4, 41], r: 1.5 });
+    b.prism(rackOutline(-14, 44, GATE.module, 3), 5, M.steel, { at: [8, 0, 36], rot: [0, 0, -Math.PI / 2], bevel: 0.4 });
   });
-  const nose = k.part((b) => void b.prism([[-6.4, -7.6], [2, -7.6], [12, 0], [2, 7.6], [-6.4, 7.6]], 42, M.steel, { at: [0, 0, 4], bevel: 1.2 }));
-  const sprocket = k.part(
+  const pinionAt: V2 = [GATE.x + 8 + pinionR, LINE.y + 24];
+  s.cyl(3, 36, M.rod, { at: [...pinionAt, BASE], segs: 12, bevel: 0.4 });
+  const pinion = k.part(
     (b) => {
-      const teeth: V2[] = [];
-      for (let i = 0; i < GATE.teeth; i++)
-        for (const [r, off] of [[12.5, -0.34], [18, -0.12], [18, 0.12], [12.5, 0.34]] as const) {
-          const a = ((i + off) / GATE.teeth) * Math.PI * 2;
-          teeth.push([r * Math.cos(a), r * Math.sin(a)]);
-        }
-      b.teeth = GATE.teeth;
-      b.prism(teeth, 9, M.rod, { bevel: 0.9, back: true });
-      b.cyl(7, 13, M.turned, { segs: 20 });
+      b.gear({ teeth: GATE.teeth, r: pinionR, t: 6 }, M.brass);
+      b.cyl(6, 5, M.black, { at: [0, 0, 8], segs: 16, bevel: 0.9 });
     },
-    { at: [axle[0], axle[1], 27] },
+    { at: [...pinionAt, 35.5] },
   );
 
-  // ------------------------------------------------------------------ the entries
-  for (const { x, y, n } of [RACK.red, RACK.white]) {
-    const w = n * DISC.t + 1;
-    const mid = x + (w - 1) / 2;
-    s.box(w + 9, 46, 3, M.ink, { at: [mid, y, BASE + 1.5], bevel: 0.6 });
-    for (const d of [-1, 1]) {
-      s.box(w + 9, 5, 22, M.ink, { at: [mid, y + d * 24.5, BASE + 11], bevel: 1 });
-      s.box(3.4, 54, 26, M.steelY, { at: [mid + d * (w / 2 + 2.6), y, BASE + 13], bevel: 0.8 });
-    }
-  }
-  /** where plate `i` stands in its rack */
-  const place = (rack: { x: number; y: number }, i: number): V2 => [rack.x + i * DISC.t, rack.y];
-  const take = (t: number, from: V2, to: number): Trip => ({ t, d: CARRY, way: [from, at(to)], z: [STAND, FLY, TOP], turn: [EDGE, 0], layer: 0 });
-  /** (two that leave a stack together stay one above the other until they have parted) */
-  const hand = (t: number, from: number, to: number, layer: number): Trip => ({ t, d: CARRY, way: [at(from), at(to)], z: [TOP + layer * DISC.t, FLY + layer * DISC.t, TOP], turn: [0, 0], layer: 0 });
-  const retract = (from: number, i: number): Trip => ({ t: AT.retract + i * 0.15, d: CARRY, way: [at(from), place(RACK.red, i)], z: [TOP, FLY, STAND], turn: [0, EDGE], layer: 0 });
-  const plate = (on: number, trips: readonly Trip[], last = trips[trips.length - 1]!): Plate => ({ on, trips, home: last.t + last.d });
+  // ------------------------------------------------------------------ the messages
+  /** from a leader to another server, or as far as the block that is in the way */
+  const messages = [
+    { t: AT.copy, from: OLD, to: X[FOLLOWER], red: true, d: HOP },
+    { t: AT.stuck, from: OLD, to: GATE.x - 14, red: true, d: 1.2, back: AT.stuck + 2 },
+    { t: AT.newCopy, from: NEW, to: X[THIRD], d: HOP },
+    { t: AT.newCopy + 0.2, from: NEW, to: X[FIFTH], d: HOP },
+    { t: AT.repair, from: NEW, to: X[FOLLOWER], d: 1.5 },
+    { t: AT.repair + 1.1, from: NEW, to: X[OLD], d: 1.7 },
+  ] as const;
+  const beads = k.copies(messages.length, (b) => void b.lathe([[4, -7], [6, -5], [6, 5], [4, 7]], M.white, { rot: [0, Math.PI / 2, 0], segs: 16, bevel: 0.8 }));
+  messages.forEach((m, i) => 'red' in m && beads.tint(i, HUE.red));
+  /** when each server takes the red entry, and when the steel one: a little before its message has come to rest */
+  const early = 0.15;
+  const red = [AT.write, AT.copy + HOP - early, 99, 99, 99];
+  const steel = [AT.repair + 1.1 + 1.7 - early, AT.repair + 1.5 - early, AT.newCopy + HOP - early, AT.newWrite, AT.newCopy + 0.2 + HOP - early];
 
-  // a leader takes the plates for its side together, keeps the lowest and hands on the others
-  const write = take(AT.write, place(RACK.red, 0), LEADER);
-  const copy = hand(AT.copy, LEADER, FOLLOWER, 1);
-  const red = [
-    plate(LEADER, [write, retract(LEADER, 0)], write),
-    plate(FOLLOWER, [{ ...write, layer: 1 }, copy, retract(FOLLOWER, 1)], copy),
-  ];
-  const newWrite = take(AT.newWrite, place(RACK.white, 2), NEW_LEADER);
-  const white = [
-    plate(NEW_LEADER, [newWrite]),
-    ...[4, 2].map((on, i) => plate(on, [{ ...newWrite, layer: i + 1 }, hand(AT.newCopy, NEW_LEADER, on, i + 1)])),
-    // once the links are closed again, the first two get theirs along them
-    ...[[LEADER, 4], [FOLLOWER, NEW_LEADER, 2]].map(([on, ...via]) =>
-      plate(on!, [{ ...take(AT.repair, place(RACK.white, on!), on!), d: 2.4, way: [place(RACK.white, on!), ...via.map(at), at(on!)] }]),
-    ),
-  ];
-  const plates = [...red, ...white];
-  const discs = k.copies(plates.length, (b) => void b.cyl(DISC.r, DISC.t - 0.5, M.white, { bore: 3.6, back: true, segs: 36, bevel: 1.1 }));
-  red.forEach((_, i) => discs.tint(i, HUE.red));
-
-  /** When a majority has an entry; never, if fewer get it. */
-  const committed = (entry: readonly Plate[]) => entry.map((p) => p.home).sort((a, b) => a - b)[MAJORITY - 1] ?? Infinity;
-  /** When machine `i` has an entry that is committed. */
-  const settledAt = (i: number) => Math.min(...[red, white].map((entry) => Math.max(committed(entry), entry.find((p) => p.on === i)?.home ?? Infinity)));
-  const count = (entry: readonly Plate[], c: number) => entry.reduce((n, p) => n + (c >= p.home ? 1 : 0), 0);
-
-  // ------------------------------------------------------------------ the latches
-  const arms = k.copies(RING.length, (b) => {
-    // a lever with a hook that closes round the spindle from the side
-    const { arm } = LATCH;
-    const outline: V2[] = [[0, -3.2], [arm - 8.6, -2.6]];
-    for (let i = 0; i <= 5; i++) outline.push([arm - 4.4 * Math.cos((Math.PI * i) / 5), 4.4 * Math.sin((Math.PI * i) / 5)]);
-    outline.push([arm + 4.4, -3.4], [arm + 8.6, -3.4]);
-    for (let i = 0; i <= 8; i++) outline.push([arm + 8.6 * Math.cos((Math.PI * i) / 8), 8.6 * Math.sin((Math.PI * i) / 8)]);
-    outline.push([arm - 11, 2.8], [0, 3.2]);
-    b.prism(outline, 4, M.chrome, { bevel: 0.9 });
-    b.lathe([[7, 0], [7, 4.6], [5.8, 6], [0, 6]], M.rod, { segs: 20 });
-    b.cyl(2.4, 7.4, M.ink, { segs: 12 });
-  });
-  const latches = LATCH.bearings.map((deg, i) => {
-    const a = (deg * Math.PI) / 180;
-    const x = at(i)[0] + LATCH.arm * Math.cos(a);
-    const y = at(i)[1] + LATCH.arm * Math.sin(a);
-    s.cyl(4.6, TOP + 1, M.rod, { at: [x, y, 0], segs: 16 });
-    const opens = [AT.write, AT.copy, AT.newCopy, AT.newWrite, AT.newCopy][i]!;
-    // (the new leader is the first to know what is committed, and the others hear it from there)
-    return { x, y, a: a + Math.PI, opens: opens - 0.1, closes: settledAt(i) + (i === NEW_LEADER ? 0.05 : 0.2), nudge: new Spring(0) };
-  });
-  const [, reached] = red;
-
-  // ------------------------------------------------------------------ how many have each entry, and who leads
-  const tally = new Flips(k, 2, { w: 54, h: 24, px: 15 });
-  ([[-98, -6], [70, -12]] as const).forEach(([x, y], i) => {
-    s.box(64, 32, 9, M.ink, { at: [x, y, BASE + 4.5], bevel: 1.2 });
-    for (const d of [-1, 1]) s.box(3.6, 29, 26, M.steelY, { at: [x + d * 29.6, y, BASE + 13], bevel: 0.9 });
-    tally.at(i, x, y, 24);
-  });
-  // a flag beside each leader; seen from its edge until that machine leads
-  const posts = [[-85, 88], [116, -57]] as const;
-  for (const [x, y] of posts)
-    for (const d of [-1, 1]) {
-      s.box(4, 8, FLAG.z + 3 - BASE, M.steelY, { at: [x + d * (FLAG.w / 2 + 3), y, (FLAG.z + 3 + BASE) / 2], bevel: 0.9 });
-      s.rod([x + d * (FLAG.w / 2 - 1), y, FLAG.z], [x + d * (FLAG.w / 2 + 6), y, FLAG.z], 1.6, M.rod, { segs: 10 });
-    }
-  const flags = k.copies(posts.length, (b) => void b.box(FLAG.w, FLAG.h, FLAG.t, M.white, { bevel: 0.9 }));
-  const words = k.prints(posts.length);
-  const word = k.print('leader', FLAG.px);
-  const raise = (i: number, up: number) => {
-    const [x, y] = posts[i]!;
-    const turn = EDGE * (1 - up);
-    flags.pose(i, x, y, FLAG.z, turn, 0, 0);
-    words.printFace(i, word, FLAG.px, x, y, FLAG.z, turn, FLAG.t / 2 + 0.3);
+  // ------------------------------------------------------------------ the cables and what they lift
+  const chainOf = (d: 1 | -1): { turns: Turn[]; movers: Turn[] } => {
+    // (the upper cable runs under the fixed pulleys, the lower one over them)
+    const turns: Turn[] = [{ x: -174, y: d * (FIXED - PULLEY), r: 0, side: 1 }];
+    const movers: Turn[] = [];
+    X.forEach((x, i) => {
+      if (!i || X[i - 1]! + GAP !== x - GAP) turns.push({ x: x - GAP, y: d * FIXED, r: PULLEY, side: d });
+      const mover: Turn = { x, y: 0, r: PULLEY, side: d > 0 ? -1 : 1 };
+      movers.push(mover);
+      turns.push(mover, { x: x + GAP, y: d * FIXED, r: PULLEY, side: d });
+    });
+    if (d < 0) turns.push({ x: over[1]!, y: -84, r: SCALE.r, side: 1 });
+    turns.push({ x: over[d > 0 ? 0 : 1]!, y: SCALE.top, r: SCALE.r, side: d > 0 ? -1 : 1 });
+    return { turns, movers };
   };
+  const cables = [chainOf(1), chainOf(-1)];
+  const pieces = cables.reduce((n, c) => n + c.turns.length, 0);
+  const wires = k.copies(pieces + 2, (b) => void b.cyl(1.1, 1, M.rod, { bevel: 0, segs: 5 }));
+  /** The length of a cable up to the top of its last pulley. With `first`, its pieces are laid from that one on. */
+  function measure(turns: readonly Turn[], first = -1): number {
+    let long = 0;
+    let was = 0;
+    for (let i = 1; i < turns.length; i++) {
+      const [p, q] = [turns[i - 1]!, turns[i]!];
+      const [dx, dy] = [q.x - p.x, q.y - p.y];
+      const [far, off] = [Math.hypot(dx, dy), q.side * q.r - p.side * p.r];
+      const way = Math.atan2(dy, dx) - Math.asin(off / far);
+      long += Math.sqrt(far * far - off * off);
+      if (i > 1) long += (((way - was) * p.side + TAU + Math.PI) % TAU - Math.PI) * p.r;
+      was = way;
+      const [nx, ny] = [-Math.sin(way), Math.cos(way)];
+      if (first >= 0) wires.aim(first + i - 1, p.x - p.side * p.r * nx, p.y - p.side * p.r * ny, Z, q.x - q.side * q.r * nx, q.y - q.side * q.r * ny, Z);
+    }
+    const last = turns[turns.length - 1]!;
+    return long + (((-Math.PI / 2 - was) * last.side + TAU * 2) % TAU) * last.r;
+  }
+  const lay = (up: number, d: 1 | -1) => d * (FIXED - PULLEY * 2 - 1) + R * up;
+  const at = (c: number, first?: number, ups?: readonly number[]) => {
+    const d = c ? -1 : 1;
+    cables[c]!.movers.forEach((m, i) => (m.y = d * Math.max(FIXED - PULLEY * 2 - 1, d * lay(ups?.[i] ?? 0, d))));
+    return measure(cables[c]!.turns, first);
+  };
+  const slack = [at(0), at(1)];
+  /** what one slide adds */
+  const unit = at(0, -1, [1]) - slack[0]!;
+
+  const mark = (n: number) => SCALE.low + n * unit;
+  s.slab(SCALE.wide, mark(5) - mark(0) + 34, 6, M.black, { at: [SCALE.mid, (mark(0) + mark(5)) / 2, BASE], r: 2 });
+  for (const x of SCALE.x) rail(s, x, mark(0) - 13, x, mark(5) + 13, { z: BASE + 6, w: 7, step: 60 });
+  for (let n = 0; n <= X.length; n++) {
+    const most = n === MAJORITY;
+    s.box(most ? 74 : 20, most ? 1.8 : 1, 1, M.white, { at: [SCALE.mid, mark(n) + (most ? -unit / 2 : 0), BASE + 6.4], bevel: 0 });
+    s.slab(13, 11, 1.6, M.black, { at: [SCALE.mid, mark(n), BASE + 6], r: 1 });
+    s.label(String(n), 10.5, { at: [SCALE.mid, mark(n) - 3.7, BASE + 7.8], ink: 'light', align: 'center', weight: most ? 700 : 500 });
+  }
+  const weights = k.copies(2, (b) => {
+    b.prism(rrect(24, 11, 2), 13, M.white, { at: [0, 0, BASE + 11], bevel: 1.2 });
+    b.cyl(2.6, 5, M.brass, { at: [0, 5, Z], rot: [-Math.PI / 2, 0, 0], segs: 10, bevel: 0.6 });
+  });
+  weights.tint(0, HUE.red);
+
+  // ------------------------------------------------------------------ the signs
+  const signs = new Flips(k, X.length + 1, { w: 40, h: 14, px: 10.5, pad: 2 });
+  X.forEach((x, i) => signs.at(i, x, TAG, 41));
+  signs.at(X.length, SCALE.mid + 17, -105, 17);
+  s.slab(SCALE.wide, 20, 5, M.black, { at: [SCALE.mid, -105, BASE], r: 2 });
+  s.label('entry', 10.5, { at: [SCALE.mid - 9, -108.6, BASE + 5], ink: 'light', align: 'right' });
 
   // ------------------------------------------------------------------ every part at second c
-  function gate(c: number): void {
-    const end = mix(parked, shut, ramp(AT.split, AT.split + GATE_TIME, c) * ramp(AT.heal + GATE_TIME, AT.heal, c));
-    // each piece lies between two points of the way, so it turns little by little as it goes round
-    const tip = run.at(end);
-    let front = tip;
-    for (let i = 1; i <= GATE.blocks; i++) {
-      const back = run.at(end - i * GATE.pitch);
-      blocks.pose(i - 1, (front.x + back.x) / 2, (front.y + back.y) / 2, 0, 0, 0, Math.atan2(front.y - back.y, front.x - back.x));
-      front = back;
-    }
-    const before = run.at(end - GATE.pitch / 2);
-    const after = run.at(end + GATE.pitch / 2);
-    nose.position.set(tip.x, tip.y, 0);
-    nose.rotation.z = Math.atan2(after.y - before.y, after.x - before.x);
-    sprocket.rotation.z = (end - parked) / bend;
-    // the nose parts the links as it comes near, and they close behind it as slowly
-    halves.forEach((h, i) => swings.pose(i, h.x, h.y, LINK.z, 0, 0, h.angle + h.side * 1.12 * ramp(h.cut + 34, h.cut - 10, tip.y)));
-  }
-
-  function carry(i: number, c: number): void {
-    // at the end the white plates sink into their machines, and the rack fills up again from below
-    const sunk = AT.sink + 0.5;
-    const refill = i >= red.length && c > sunk;
-    const { trips } = plates[i]!;
-    let trip = trips[0]!;
-    for (const t of trips) if (c >= t.t && !refill) trip = t;
-    const { way } = trip;
-    const off = trip.layer * DISC.t;
-    const q = refill ? 0 : clamp((c - trip.t) / trip.d);
-    let z = mix(mix(trip.z[0], trip.z[1], ramp(0, 0.36, q)), trip.z[2], ramp(0.64, 1, q));
-    if (refill) {
-      // (until then a plate waits much farther back, or it would be heard to jump from its machine to the rack)
-      const from = sunk + 0.1 + ((way[0]![0] + off - RACK.white.x) / DISC.t) * 0.06;
-      z = c < from ? -900 : mix(AWAY, z, ramp(from, from + 0.75, c));
-    } else if (i >= red.length) z = mix(z, AWAY, ramp(AT.sink, sunk, c));
-    // each leg of the way begins while the one before it ends, and so the corners are round
-    let [x, y] = way[0]!;
-    for (let j = 1; j < way.length; j++) {
-      const gone = ramp(mix(0.12, 0.84, (j - 1) / way.length), mix(0.12, 0.84, (j + 1) / way.length), q);
-      x += (way[j]![0] - way[j - 1]![0]) * gone;
-      y += (way[j]![1] - way[j - 1]![1]) * gone;
-    }
-    const turn = mix(trip.turn[0], trip.turn[1], ramp(0.2, 0.76, q));
-    discs.pose(i, x + off * Math.sin(turn), y, z + off * Math.cos(turn), 0, turn, 0);
-  }
-
+  const nudges = X.map(() => new Spring(0));
+  const ups = X.map(() => 0);
   function pose(c: number): void {
-    gate(c);
-    for (let i = 0; i < plates.length; i++) carry(i, c);
-
-    latches.forEach((l, i) => {
-      // two are not enough: the old leader's latches lean over to close, wait, and go back
-      const lean = reached!.home + 0.1 + i * 0.09;
-      const tries = i <= FOLLOWER ? 0.22 * ramp(lean, lean + 0.7, c) * ramp(lean + 1.7, lean + 1, c) : 0;
-      const open = ramp(l.opens, l.opens + SWING, c) * ramp(l.closes + SWING, l.closes, c) - tries + l.nudge.x;
-      const high = ramp(l.opens, l.opens + 0.3, c) * ramp(AT.sink + 0.4, AT.sink, c);
-      arms.pose(i, l.x, l.y, TOP + 1.2 + high * DISC.t, 0, 0, l.a + open * LATCH.open);
+    const home = ramp(AT.back + 1.6, AT.back, c);
+    X.forEach((x, i) => {
+      const turn = ramp(red[i]!, red[i]! + CRANK, c) - ramp(steel[i]!, steel[i]! + (red[i]! < 99 ? 2.4 : CRANK), c) * (red[i]! < 99 ? 2 : 1);
+      const a = turn * home * (Math.PI / 2) + nudges[i]!.x;
+      const up = (ups[i] = Math.sin(a));
+      cranks.pose(i, x, 0, BASE + 4, 0, 0, a);
+      slides.at(i, x, up * R, 0);
+      // (dark in the middle, so that one color never turns into the other)
+      cranks.tint(i, blend(HUE.graphite, turn > 0 ? HUE.red : HUE.white, Math.min(1, Math.abs(turn * home) * 1.4)));
+    });
+    let first = 0;
+    cables.forEach(({ turns }, i) => {
+      const y = SCALE.low + at(i, first, ups) - slack[i]!;
+      first += turns.length;
+      weights.at(i, SCALE.x[i]!, y, 0);
+      wires.aim(pieces + i, SCALE.x[i]!, y + 8, Z, SCALE.x[i]!, SCALE.top, Z);
     });
 
-    tally.show(0, (c < AT.retract && SHARE[count(red, c) - 1]) || '');
-    tally.show(1, (c < AT.sink && SHARE[count(white, c) - 1]) || '');
-    const over = ramp(AT.sink + TURN, AT.sink, c);
-    raise(0, 1 - ramp(AT.stepDown, AT.stepDown + TURN, c) * over);
-    raise(1, ramp(AT.elect, AT.elect + TURN, c) * over);
+    const cut = ramp(AT.cut, AT.cut + CUT, c) * ramp(AT.heal + CUT, AT.heal, c);
+    block.position.set(GATE.x, LINE.y - cut * GATE.way, 0);
+    pinion.rotation.z = rolling(cut * GATE.way, pinionR, GATE.teeth, Math.PI);
+
+    messages.forEach((m, i) => {
+      const gone = 'back' in m ? ramp(m.back + 1, m.back, c) : 1;
+      const x = mix(X[m.from], m.to, ramp(m.t, m.t + m.d, c) * gone);
+      // (inside a server it is out of sight)
+      beads.at(i, x, LINE.y, c > m.t && c < ('back' in m ? m.back + 1 : m.t + m.d + 0.2) ? LINE.z : -900);
+    });
+
+    const over = c > AT.back;
+    X.forEach((_, i) => signs.show(i, (i === OLD && (over || c < AT.heal + 1)) || (i === NEW && !over && c > AT.elect) ? 'leader' : 'server'));
+    const won = Math.max(...[steel[THIRD]!, steel[FIFTH]!]) + CRANK;
+    signs.show(X.length, over || c < AT.copy + HOP ? '' : c < won - 0.2 ? 'open' : 'counts');
+    k.say(
+      c < AT.write - 0.3
+        ? 'The network breaks: two servers here, three over there.'
+        : c < AT.stuck
+          ? 'The leader writes a red entry and sends it to the others.'
+          : c < AT.elect - 0.2
+            ? 'Only two of five have it. It does not count.'
+            : c < won - 0.2
+              ? 'The other three choose a leader, which writes its own entry.'
+              : c < AT.heal
+                ? 'Three of five have this one. That is a majority, so it counts.'
+                : c < steel[OLD]! + 2
+                  ? 'The network is whole again. The red entry gives way.'
+                  : c < AT.back
+                    ? 'All five servers hold the same history.'
+                    : 'Back to the start, before anything was written.',
+    );
   }
 
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: (X[0] + X[1]) / 2, y: -9, z: 24, w: 90, h: 76, name: 'Two servers', plain: 'Cut off from the rest, they can write an entry, but never make it count.', exact: 'minority partition: accepted, never committed' });
+  k.tell({ x: X[3], y: -9, z: 24, w: 136, h: 76, name: 'Three servers', plain: 'More than half of the five. What they agree on stays.', exact: 'majority of 2f + 1 servers: f + 1 = 3, f = 2' });
+  k.tell({ x: -46, y: LINE.y, z: 48, w: 236, h: 18, name: 'Network', plain: 'Messages run along this line from the leader to the other servers.', exact: 'AppendEntries, from the leader to each follower' });
+  k.tell({ x: GATE.x + 5, y: LINE.y + 16, z: 46, w: 34, h: 66, name: 'Network break', plain: 'Pushed down, this block stops every message between the two sides.', exact: 'network partition, 2 | 3' });
+  k.tell({ x: -46, y: 78, z: 26, w: 250, h: 26, name: 'Red cable', plain: 'Every server that takes the red entry pulls it in by the same length.', exact: 'a cable adder: lift = sum of the slides' });
+  k.tell({ x: -46, y: -78, z: 26, w: 250, h: 26, name: 'Steel cable', plain: 'It counts the servers that have the other entry in the same way.', exact: 'one entry per log index on each server' });
+  k.tell({ x: SCALE.mid, y: (mark(0) + mark(5)) / 2, z: 24, w: SCALE.wide, h: mark(5) - mark(0) + 34, name: 'The count', plain: 'Each weight shows how many servers have its entry. Three is the line to pass.', exact: 'commit when matchIndex reaches 3 of 5, in the current term' });
+  k.tell({ x: SCALE.mid, y: -105, z: 17, w: SCALE.wide, h: 20, name: 'Entry', plain: 'Open until three of the five servers have it. From then on it counts.', exact: 'open: accepted by a leader; counts: committed' });
+
+  signs.step(0, true);
   const clock = new Round(AT.end);
   let settled = false;
   return {
@@ -315,24 +285,24 @@ function build(k: Kit): Rig {
         if (settled) return false;
         settled = true;
         clock.at = TELLING;
+        for (const n of nudges) n.set(0);
         pose(clock.at);
-        tally.step(0, true);
+        signs.step(0, true);
         return false;
       }
       settled = false;
       const dt = clock.step(f.dt);
-      // the latch of the machine under the pointer gives a little
-      latches.forEach((l, i) => {
-        const [x, y] = at(i);
-        l.nudge.to = f.pointer.over && Math.hypot(f.pointer.x - x, f.pointer.y - y) < 31 ? 0.09 : 0;
-        l.nudge.step(f.dt);
+      // the crank of the server under the pointer gives a little
+      X.forEach((x, i) => {
+        nudges[i]!.to = f.pointer.over && Math.hypot(f.pointer.x - x, f.pointer.y) < 24 ? 0.1 : 0;
+        nudges[i]!.step(f.dt);
       });
       pose(clock.at);
-      tally.step(dt);
+      signs.step(dt);
       return true;
     },
     press() {
-      clock.press(AT.split);
+      clock.press(AT.cut);
     },
   };
 }

@@ -76,6 +76,36 @@ for (const [label, opts, which, atLeast] of [
       assert.ok(off < 1, `letters are ${off}px off their text`);
     });
 
+    it('cuts the signs of the contact keys out of steel, and puts them where the links have them', async () => {
+      await undrawn(page, async () => {
+        for (const [sel, n] of [['.profiles', 3], ['.ways', 3]]) {
+          await page.locator(`${sel} .key`).first().evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+          await ticks(page);
+          const keys = await page.evaluate((list) => {
+            const { left, top } = document.querySelector('main').getBoundingClientRect();
+            return window.wall.keys.keys.filter((k) => k.el.closest(list)).map((k) => {
+              const r = k.el.querySelector('.mark').getBoundingClientRect();
+              const { position, visible, geometry } = k.mark.part;
+              return {
+                name: k.el.ariaLabel || k.el.textContent.trim(),
+                off: Math.hypot(position.x - (r.left - left + r.width / 2), -position.y - (r.top - top + r.height / 2)),
+                corners: geometry.attributes.position.count,
+                visible,
+                painted: getComputedStyle(k.el).color,
+              };
+            });
+          }, sel);
+          assert.equal(keys.length, n, `${sel}: ${keys.length} of the ${n} keys have a sign`);
+          for (const k of keys) {
+            assert.ok(k.name.length > 3, `a key in ${sel} has no name`);
+            assert.ok(k.visible && k.corners > 100 && k.off < 1, `${k.name}: ${k.corners} corners, ${k.off.toFixed(1)}px off${k.visible ? '' : ', not shown'}`);
+            assert.equal(k.painted, 'rgba(0, 0, 0, 0)', `${k.name} is painted twice`);
+          }
+        }
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      });
+    });
+
     it('keeps the controls clear of what they control', async () => {
       await page.waitForSelector('[data-panel]:not([hidden])', { timeout: SLOW });
       const [slot, panel, caption] = await page.evaluate(() =>
@@ -166,6 +196,23 @@ for (const [label, opts, which, atLeast] of [
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
     });
 
+    it('raises the names of the career on their plates', async () => {
+      assert.equal(await bring(page, 'path', 6), 'ready');
+      const orgs = page.locator('.path .org');
+      const n = await orgs.count();
+      assert.ok(n >= 4, `${n} names`);
+      for (let i = 0; i < n; i++) {
+        const org = orgs.nth(i);
+        assert.equal(await org.evaluate((el) => getComputedStyle(el).color), 'rgba(0, 0, 0, 0)');
+        await org.evaluate((el) => el.scrollIntoView({ block: 'center', behavior: 'instant' }));
+        await frames(page);
+        await org.evaluate((el) => (el.id = 'org-now'));
+        const s = imageStats(await picture(page, '#org-now'));
+        await org.evaluate((el) => el.removeAttribute('id'));
+        assert.ok(s.std > 14, `${await org.textContent()} cannot be read (spread ${s.std.toFixed(1)})`);
+      }
+    });
+
     it('keeps every label that is shown when the lettering runs out of room', async () => {
       const r = await page.evaluate(() => {
         const { labels } = window.wall.stage;
@@ -227,6 +274,66 @@ describe('the controls', () => {
     assert.equal(await page.locator('[data-model-heat-value]').textContent(), '0.2');
     await page.getByRole('button', { name: 'Next term' }).click();
     await frames(page);
+    await clean(p);
+  });
+
+  it('explain a part that is pointed at in the place of the lines, and give the place back', async () => {
+    const point = (name) =>
+      page.evaluate((n) => {
+        const s = window.wall.slots.find((q) => q.name === n);
+        const { eye } = s.frame;
+        const part = s.kit.parts.find((r) => r.w > 0);
+        const page = document.querySelector('.page').getBoundingClientRect();
+        const out = eye.z / (eye.z - part.z);
+        const at = (v, e) => (e + (v - e) * out) * s.kit.scale;
+        return { x: page.left + s.cx + at(part.x, eye.x), y: page.top + s.cy - at(part.y, eye.y), name: part.name };
+      }, name);
+    // what can be read under an instrument: the explanation, or the lines
+    const read = (name) =>
+      page.evaluate((n) => {
+        const { figure } = window.wall.slots.find((q) => q.name === n);
+        const seen = (el) => el && getComputedStyle(el).opacity;
+        const words = document.querySelector('.tells');
+        const r = words?.getBoundingClientRect();
+        return { words: seen(words), says: words?.textContent, lines: seen(figure.querySelector('figcaption')), inside: !!r && r.top >= 0 && r.bottom <= innerHeight, page: document.documentElement.scrollHeight };
+      }, name);
+    const shows = (name, words) =>
+      page.waitForFunction(
+        ([n, w]) => {
+          const { figure } = window.wall.slots.find((q) => q.name === n);
+          const el = document.querySelector('.tells');
+          return w ? el && getComputedStyle(el).opacity === '1' : !el && getComputedStyle(figure.querySelector('figcaption')).opacity === '1';
+        },
+        [name, words],
+        { timeout: SLOW, polling: 100 },
+      );
+    let p = await open({ viewport: { width: 1280, height: 800 } });
+    let { page } = p;
+    for (const name of ['plandesk', 'request']) {
+      await bring(page, name, 2);
+      await frames(page, 2);
+      const before = await read(name);
+      const at = await point(name);
+      await page.mouse.move(at.x, at.y);
+      await shows(name, true);
+      const during = await read(name);
+      assert.ok(during.says.startsWith(`${at.name}. `), during.says);
+      assert.equal(during.lines, '0', `${name}: the lines have made room`);
+      assert.equal(during.page, before.page, `${name}: nothing on the page moves for it`);
+      await page.mouse.move(2, 2);
+      await shows(name, false);
+    }
+    await clean(p);
+    // an instrument that fills the window of a phone: the words are in the window all the same
+    p = await open({ viewport: { width: 390, height: 664 }, mobile: true, dpr: 1 });
+    ({ page } = p);
+    await bring(page, 'model', 2);
+    await frames(page, 2);
+    const at = await point('model');
+    await page.touchscreen.tap(at.x, at.y);
+    await shows('model', true);
+    const during = await read('model');
+    assert.ok(during.says.startsWith(`${at.name}. `) && during.inside, `${JSON.stringify(during)}`);
     await clean(p);
   });
 

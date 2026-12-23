@@ -1,13 +1,15 @@
 /**
  * Temporal RAG: who owned Atlas on February 15, looked up twice.
  *
- * The plates are the two records that the example in the README answers with. Across lies the date
+ * The two plates are the records that the example in the README answers with. Across lies the date
  * a record applies to, up the date it is known by. The correction lies on top of the record it
- * corrects, which stays as it was.
+ * corrects, which stays as it was. The upright rod is clamped at the date that is asked about. The
+ * other one is moved to the date of knowledge. Where they cross, a red stylus rides on the plates,
+ * and whichever record lies on top there is the answer.
  *
- * Two dials set the two dates. Each turns a lead screw that carries one rod of a cross slide.
- * Where the rods cross, a red ring comes down; the record it lands on holds at both dates, so its
- * name stands out and is shown as the answer.
+ * What drives what: the hand wheel turns a gear, that turns a pinion, and the pinion moves a rack.
+ * The rack is screwed to the carriage that holds the level rod, so the rod goes up and down its
+ * rail. The stylus is pressed on the plates by a spring and climbs on to the upper one by itself.
  *
  * The README gives the two lookups and their answers, not the days on which the records begin.
  * So the scales name only the days of the lookups: the lower plate begins somewhere before the
@@ -16,285 +18,224 @@
  * A click makes the other lookup, or the one whose half of the plates was clicked.
  */
 import { circle } from '../build';
+import { carriage, handwheel, pivot, rail, strokes } from '../machine';
+import { meshed, pitchRadius, rackOutline, rolling } from '../mechanics';
 import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
-import { Dial, Flips, plate } from '../shared';
-import { Grain, HUE, M, type Surf } from '../surf';
-
-const MONTHS = [
-  { name: 'Jan', first: 0 },
-  { name: 'Feb', first: 31 },
-  { name: 'Mar', first: 59 },
-] as const;
-/** Dates are counted in days from January 1, 2025. */
-const day = (month: number, date: number): number => MONTHS[month - 1]!.first + date - 1;
-
-function dateText(d: number): string {
-  const month = MONTHS.filter((m) => m.first <= d).pop()!;
-  return `${month.name} ${d - month.first + 1}`;
-}
+import { Flips, plate } from '../shared';
+import { HUE, M } from '../surf';
 
 /** The two records of the example. The second corrects the first. */
 const RECORDS = [
   { id: 'a2', owner: 'Ben' },
   { id: 'a3', owner: 'Cora' },
 ] as const;
-
-/** Both lookups ask about the same day: once as known then, and once as known a month later. */
-const APPLIED = day(2, 15);
+/** Both lookups ask about February 15: once as known then, and once as known four weeks later. */
 const LOOKUPS = [
-  { known: day(2, 15), finds: 0 },
-  { known: day(3, 15), finds: 1 },
+  { known: 'Feb 15', finds: 0, y: -44 },
+  { known: 'Mar 15', finds: 1, y: 42 },
 ] as const;
+const WEEK = (LOOKUPS[1].y - LOOKUPS[0].y) / 4;
 
-/** the dates the scales cover */
-const SPAN = { applied: [day(1, 8), day(3, 31)], known: [day(1, 27), day(3, 24)] } as const;
-/** where on the wall those dates lie */
-const FIELD = { left: -141, right: 44, bottom: -70, top: 112 };
-const acrossAt = (d: number): number => mix(FIELD.left, FIELD.right, (d - SPAN.applied[0]) / (SPAN.applied[1] - SPAN.applied[0]));
-const upAt = (d: number): number => mix(FIELD.bottom, FIELD.top, (d - SPAN.known[0]) / (SPAN.known[1] - SPAN.known[0]));
-
-/** heights: the bed, and each plate on it */
-const BED = 6;
-const STEP = 11;
-const topOf = (record: number): number => BED + STEP * (record + 1);
-
-/** seconds the slide takes from one date to the other */
+/** Seconds: for the way from one date to the other, and how long an answer stands. */
 const RUN = 2.6;
-/** seconds the ring has to lift, how long before the end of the run it lands, and how long that takes */
-const LIFT = 0.35;
-const NEAR = 0.2;
-const LAND = 0.65;
-/** seconds an answer stands, and a bar takes to roll over (see Flips) */
-const HOLD = 3.1;
-const ROLL = 0.6;
-/** The date things are known by, when the slide is this many seconds along its run. */
-const knownAt = (along: number): number => mix(LOOKUPS[0].known, LOOKUPS[1].known, ramp(0, RUN, along));
+const HOLD = 4;
 
-const LINE: Surf = { c: 0xa7a9ad, r: 0.9, m: 0 };
-const PRINT: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
-const KNURL: Surf = { ...M.steel, g: Grain.knurl };
-/** (enamel mirrors the lamp once it is painted red, and red has to stay red) */
-const MATTE: Surf = { ...M.white, k: 0, r: 0.92 };
+const BED = 6;
+/** the field of the two dates, and the date that is asked about */
+const FIELD = { left: -130, right: 46, bottom: -92, top: 82 };
+const ASKED = -62;
+/** the plates: how thick they are, where they begin, and how wide the slope at their edge is */
+const THICK = 9;
+const FIRST = { x: ASKED - WEEK * 1.5, y: LOOKUPS[0].y - WEEK * 1.5 };
+const SECOND = (LOOKUPS[0].y + LOOKUPS[1].y) / 2;
+const SLOPE = 9;
+const topOf = (record: number): number => BED + THICK * (record + 1);
 
 function build(k: Kit): Rig {
   const s = k.still;
   const { left, right, bottom, top } = FIELD;
 
-  // ------------------------------------------------------------------ the bed and its scales
-  plate(s, -56, 0, 248, 240, { t: BED, screws: false });
-  plate(s, 127, 0, 106, 240, { t: BED });
-  const weeks = (from: number, to: number) => Array.from({ length: 13 }, (_, i) => day(2, 1) + (i - 4) * 7).filter((d) => d > from && d < to);
-  const acrossWeeks = weeks(...SPAN.applied);
-  const upWeeks = weeks(...SPAN.known);
-  /** the days of the lookups are marked on the scales by name */
-  const asked: number[] = LOOKUPS.map((l) => l.known);
+  // ------------------------------------------------------------------ the question, the bed and its scales
+  s.slab(360, 25, 10, M.white, { at: [0, 107.5, 0], r: 3, bevel: 1.2 });
+  s.label('Who owned Atlas on February 15?', 14.5, { at: [0, 102.4, 10], align: 'center', weight: 650 });
+  for (const d of [-1, 1]) s.screw(d * 170, 107.5, 10, 3, M.black);
+  plate(s, 0, -15.5, 360, 209, { t: BED, screws: false });
 
-  const scaleX = left - 20;
-  const scaleY = bottom - 11;
-  s.slab(36, top - bottom, 5, M.white, { at: [scaleX, (top + bottom) / 2, BED], bevel: 0.8 });
-  s.slab(right - left, 16, 5, M.white, { at: [(left + right) / 2, scaleY, BED], bevel: 0.8 });
-  const scaleTop = BED + 5.3;
-  for (const d of upWeeks) {
-    const long = asked.includes(d) ? 35 : 5;
-    s.sheet(long, 0.9, PRINT, { at: [scaleX + 18 - long / 2, upAt(d), scaleTop] });
-    if (long > 5) s.label(dateText(d), 11, { at: [scaleX, upAt(d) + 3.5, scaleTop], align: 'center' });
+  const scale = { x: left - 23, y: bottom - 12, z: BED + 4 };
+  s.slab(40, top - bottom, 4, M.white, { at: [scale.x, (top + bottom) / 2, BED], r: 1.6, bevel: 0.8 });
+  s.slab(right - left, 17, 4, M.white, { at: [(left + right) / 2, scale.y, BED], r: 1.6, bevel: 0.8 });
+  // (a stroke for each week)
+  strokes(s, LOOKUPS[0].y - WEEK * 2, LOOKUPS[1].y + WEEK, 7, 6, { at: [scale.x + 14, 0, scale.z], rot: [0, 0, Math.PI / 2], long: 9 });
+  strokes(s, ASKED - WEEK * 3, ASKED + WEEK * 4, 7, 5, { at: [0, scale.y + 8.5, scale.z], long: 9 });
+  for (const l of LOOKUPS) {
+    s.sheet(39, 1.2, { c: M.inks.dark, r: 0.7, m: 0 }, { at: [scale.x, l.y, scale.z + 0.2] });
+    s.label(l.known, 11, { at: [scale.x - 0.5, l.y + 3.6, scale.z], align: 'center', weight: 650 });
   }
-  for (const d of acrossWeeks) {
-    const long = d === APPLIED ? 15 : 4;
-    s.sheet(0.9, long, PRINT, { at: [acrossAt(d), scaleY + 8 - long / 2, scaleTop] });
-  }
-  s.label(dateText(APPLIED), 11, { at: [acrossAt(APPLIED) + 7, scaleY - 5.4, scaleTop] });
-  s.label('known', 11, { at: [scaleX + 4, upAt((asked[0]! + asked[1]!) / 2) + 6, scaleTop], rot: [0, 0, Math.PI / 2], align: 'center', weight: 500 });
-  s.label('applied', 11, { at: [right - 3, scaleY - 5.4, scaleTop], align: 'right', weight: 500 });
+  s.label('known', 11, { at: [scale.x + 4, (LOOKUPS[0].y + LOOKUPS[1].y) / 2 + 6, scale.z], rot: [0, 0, Math.PI / 2], align: 'center', weight: 500 });
+  s.label('Feb 15', 11, { at: [ASKED + 12, scale.y - 5.2, scale.z], weight: 650 });
+  s.label('applied', 11, { at: [right - 4, scale.y - 5.2, scale.z], align: 'right', weight: 500 });
 
   // ------------------------------------------------------------------ the records
-  const edge = { x: acrossAt(APPLIED - 14), y: [upAt(asked[0]! - 14), upAt((asked[0]! + asked[1]!) / 2)] };
-  const plates = k.copies(RECORDS.length, (b) => void b.slab(20, 20, STEP, M.white, { bevel: 1 }));
-  edge.y.forEach((y, i) => {
-    plates.at(i, (edge.x + right) / 2, (y + top) / 2, topOf(i) - STEP);
-    plates.stretch(i, right - edge.x - 20, top - y - 20);
-    // the weeks are ruled on whatever plate is on top
-    const [y1, z] = [edge.y[i + 1] ?? top, topOf(i) + 0.4];
-    for (const d of acrossWeeks) if (acrossAt(d) > edge.x + 1) s.sheet(0.7, y1 - y - 2, LINE, { at: [acrossAt(d), (y + y1) / 2, z] });
-    for (const d of upWeeks) if (upAt(d) > y + 1 && upAt(d) < y1 - 1) s.sheet(right - edge.x - 2, 0.7, LINE, { at: [(edge.x + right) / 2, upAt(d), z] });
+  const plates = k.copies(RECORDS.length, (b) => {
+    b.box(20, 20, THICK, M.white, { at: [0, 0, THICK / 2], bevel: 0.9 });
+  });
+  const wide = right - FIRST.x;
+  [FIRST.y, SECOND].forEach((y, i) => plates.at(i, (FIRST.x + right) / 2, (y + top) / 2, topOf(i) - THICK).stretch(i, wide - 20, top - y - 20));
+  // the slope over which the stylus gets on to the upper plate
+  s.prism([[0, 0], [SLOPE, THICK], [SLOPE + 1, 0]], wide - 2, M.powder(HUE.gray, 0.85), { at: [FIRST.x + 1, SECOND - SLOPE, topOf(0)], rot: [Math.PI / 2, Math.PI / 2, 0], bevel: 0.3 });
+  /** each record's name, on a key that stands out of its plate when the record is found */
+  const keys = k.copies(RECORDS.length, (b) => void b.slab(58, 22, 6, M.white, { r: 2, bevel: 1 }));
+  const inks = [k.prints(2), k.prints(2, 'light')] as const;
+  const names = RECORDS.map((r) => k.print(`${r.owner}, ${r.id}`, 12.5, 650));
+  const key = RECORDS.map((_, i) => ({ x: 6, y: LOOKUPS[i]!.y + 21, out: new Spring(0, 0, 50), lit: 0, dim: 0 }));
+
+  // ------------------------------------------------------------------ the upright rod, clamped at the date that is asked about
+  const crossZ = 42;
+  s.rod([ASKED, scale.y - 2, crossZ], [ASKED, top + 3, crossZ], 2.6, M.rod);
+  for (const [y, h] of [[scale.y - 1, 15], [top + 2, 9]] as const) {
+    s.slab(16, h, crossZ + 5 - scale.z, M.black, { at: [ASKED, y, scale.z], r: 2, bevel: 1 });
+    s.screw(ASKED, y, crossZ + 5, h > 10 ? 3.6 : 2.6, M.brass);
+  }
+
+  // ------------------------------------------------------------------ the rail, the carriage with the level rod, and its rack
+  const railX = 63;
+  const railH = 10;
+  rail(s, railX, -115, railX, top + 2, { z: BED, w: 11, h: railH, step: 33 });
+  const module = 2;
+  const pinion = { teeth: 13, r: pitchRadius(13, module), x: 0, y: -20 };
+  const wheel = { teeth: 20, r: pitchRadius(20, module), x: 0, y: pinion.y };
+  /** the pitch line of the rack */
+  const rackX = railX + 17;
+  pinion.x = rackX + pinion.r;
+  wheel.x = pinion.x + pinion.r + wheel.r;
+  const rackZ = 17;
+  const cross = crossZ + 6;
+  const slide = k.part((b) => {
+    carriage(b, 30, 24, 18, { at: [railX, 0, BED], rot: [0, 0, Math.PI / 2], w: 11, screws: false });
+    b.slab(27, 22, cross + 5 - 24, M.black, { at: [railX, 0, 24], r: 2, bevel: 1 });
+    for (const d of [-1, 1]) b.screw(railX + 7, d * 6, cross + 5, 2.4, M.steel);
+    b.rod([left + 6, 0, cross], [railX, 0, cross], 2.6, M.rod);
+    b.cyl(4, 8, M.brass, { at: [left + 6, 0, cross], rot: [0, Math.PI / 2, 0], bevel: 0.8, segs: 14 });
+    b.prism(rackOutline(-32, 70, module, 4), 7, M.steel, { at: [rackX, 0, rackZ], rot: [0, 0, -Math.PI / 2], bevel: 0.4 });
+  });
+  // (the teeth of an outline along x point up; turned like this they point at the pinion)
+  const small = k.part((b) => void b.gear({ teeth: pinion.teeth, r: pinion.r, t: 13, hub: 4.6 }, M.brass, { hubSurf: M.turned }), { at: [pinion.x, pinion.y, rackZ - 1] });
+  const large = k.part((b) => {
+    b.gear({ teeth: wheel.teeth, r: wheel.r, t: 6, spokes: 4, spokeWidth: 4, hub: 6 }, M.gray, { hubSurf: M.turned });
+    b.cyl(3, 12, M.rod, { at: [0, 0, 6], segs: 12 });
+    handwheel(b, 26, 13, { at: [0, 0, 14] });
+  }, { at: [wheel.x, wheel.y, rackZ + 5] });
+  for (const p of [pinion, wheel]) {
+    s.cyl(8, 6, M.black, { at: [p.x, p.y, BED], segs: 20 });
+    s.cyl(p === pinion ? 2 : 2.6, 30 - BED, M.turned, { at: [p.x, p.y, BED], segs: 12 });
+  }
+
+  // ------------------------------------------------------------------ the stylus where the rods cross
+  const block = k.part((b) => {
+    b.slab(19, 19, 16, M.steel, { at: [0, 0, crossZ - 5], r: 3.5, bevel: 1.3, holes: [circle(5, 0, 0, 20)] });
+    for (const x of [-1, 1]) for (const y of [-1, 1]) b.screw(x * 6.7, y * 6.7, crossZ + 11, 1.4, M.black);
+  }, { at: [ASKED, 0, 0] });
+  const stylus = k.part((b) => {
+    b.cyl(3.6, crossZ + 2, M.rod, { at: [0, 0, 4], segs: 16 });
+    b.prism(circle(15.5, 0, 0, 36), 4, M.red, { at: [0, 0, 5], holes: [circle(11.6, 0, 0, 30)], bevel: 0.8 });
+    for (let i = 0; i < 3; i++) b.box(13, 2.6, 2.6, M.red, { at: [6.5 * Math.cos((i * Math.PI * 2) / 3 + 0.5), 6.5 * Math.sin((i * Math.PI * 2) / 3 + 0.5), 7], rot: [0, 0, (i * Math.PI * 2) / 3 + 0.5], bevel: 0 });
+    b.ball(4, M.chrome, { at: [0, 0, 4], segs: 14 });
+    b.cyl(4.4, 5, M.red, { at: [0, 0, crossZ + 5], segs: 18, bevel: 1 });
   });
 
-  /** each record's name, on a key that stands out of its plate when the record holds */
-  const keyH = 21;
-  const names = new Flips(k, RECORDS.length, { w: 52, h: keyH, px: 12.6, surf: MATTE, bevel: 1.6 });
-  const keys = RECORDS.map((r, i) => {
-    names.show(i, `${r.owner} ${r.id}`);
-    return { x: 6, y: [17, top - 13][i]!, out: new Spring(0), lit: 0, bright: 0 };
-  });
-
-  // ------------------------------------------------------------------ the cross slide
-  const screwZ = 25;
-  const drives = { across: { y: -100, guide: -111 }, up: { x: 53, guide: 63 } };
-  s.rod([-172, drives.across.guide, screwZ], [56, drives.across.guide, screwZ], 2.4, M.rod);
-  s.rod([drives.up.guide, -104, screwZ], [drives.up.guide, 116, screwZ], 2.4, M.rod);
-  s.slab(12, 29, screwZ + 8, M.black, { at: [-172, -105.5, 0], r: 2 });
-  s.slab(29, 11, screwZ + 8, M.black, { at: [58, 114, 0], r: 2 });
-  // both screws end in one gearbox, under the dials that turn them
-  s.slab(34, 32, screwZ + 10, M.black, { at: [58, -103, 0], r: 3 });
-  for (const [x, y] of [[-172, -105.5], [51, 114], [65, 114], [47, -94], [69, -112]] as const) s.screw(x, y, screwZ + (y < -90 && x > 0 ? 10 : 8), 2.6, M.steel);
-
-  // (two threads side by side, so that a screw carries its nut far with few turns)
-  const lead = 12;
-  const screwLength = 226;
-  const screws = k.copies(2, (b) =>
-    b.in({ rot: [0, Math.PI / 2, 0] }, () => {
-      b.cyl(2.6, screwLength, M.rod, { bevel: 0, segs: 10 });
-      for (const phase of [0, Math.PI]) b.helix(3, 1.15, screwLength, screwLength / lead, M.steel, { radial: 4, step: 9, phase });
-    }),
-  );
-
-  const rodZ = { across: 42.5, up: 48 };
-  /** the rod that stands at the date it applied, on its nut */
-  const x = acrossAt(APPLIED);
-  s.rod([x, drives.across.y, rodZ.across], [x, top + 5, rodZ.across], 2.5, M.rod);
-  s.slab(22, 25, rodZ.across + 6 - 14, M.black, { at: [x, -105.5, 14], r: 2.5 });
-  for (const side of [-1, 1]) s.screw(x + side * 6.5, -112, rodZ.across + 6, 2.2, M.steel);
-  /** the rod that lies at the date it was known; its end points at the scale */
-  const level = k.part((b) => {
-    b.rod([left + 17, 0, rodZ.up], [drives.up.x, 0, rodZ.up], 2.5, M.rod);
-    b.cyl(4, 9, M.black, { at: [left + 17, 0, rodZ.up], rot: [0, Math.PI / 2, 0], bevel: 0.8 });
-    b.slab(25, 22, rodZ.up + 6 - 14, M.black, { at: [58, 0, 14], r: 2.5 });
-    for (const y of [-1, 1]) b.screw(65, y * 6.5, rodZ.up + 6, 2.2, M.steel);
-  });
-  const head = k.part((b) => {
-    b.slab(18, 18, 17, M.steel, { at: [0, 0, rodZ.across - 3.5], r: 3.5, bevel: 1.4 });
-    b.lathe([[6.4, 0], [6.4, 5], [4.6, 6.5], [0, 6.5]], M.turned, { at: [0, 0, rodZ.up + 8], segs: 24 });
-    for (const x of [-1, 1]) for (const y of [-1, 1]) b.screw(x * 6.3, y * 6.3, rodZ.up + 8, 1.4, M.black);
-  });
-  /** (its own z is that of its lower edge; its spokes lie under the rods) */
-  const ring = k.part((b) => {
-    b.prism(circle(16.4, 0, 0, 40), 5, M.red, { holes: [circle(12.2, 0, 0, 40)], bevel: 0.8 });
-    b.box(26, 3, 3, M.red, { at: [0, 0, 2.5], bevel: 0 });
-    b.box(3, 26, 3, M.red, { at: [0, 0, 2.4], bevel: 0 });
-    b.cyl(5.5, 22, M.rod, { at: [0, 0, 3], segs: 20, bevel: 0 });
-  });
-  const ringUp = topOf(RECORDS.length - 1) + 5;
-
-  // ------------------------------------------------------------------ the dials and the answer
-  const panel = 127;
-  s.label('Owner of Atlas', 12, { at: [panel, 95.5, BED], ink: 'light', align: 'center', weight: 600 });
-  const drum = { y: 71, z: BED + 16 };
-  const answer = new Flips(k, 1, { w: 88, h: 26, px: 17 });
-  answer.at(0, panel, drum.y, drum.z);
-  s.rod([panel - 49, drum.y, drum.z], [panel + 49, drum.y, drum.z], 3, M.rod);
-  for (const x of [-1, 1]) s.box(5, 15, drum.z + 4, M.steel, { at: [panel + x * 48.5, drum.y, (drum.z + 4) / 2] });
-
-  const face = BED + 7;
-  const r = 29;
-  const dials = [
-    { name: 'known', x: 103.5, y: 18, date: knownAt, span: SPAN.known, weeks: upWeeks, marks: asked },
-    { name: 'applied', x: 103.5, y: -60, date: () => APPLIED, span: SPAN.applied, weeks: acrossWeeks, marks: [APPLIED] },
-  ].map((d) => ({ ...d, shown: -1, lift: new Spring(0.5) }));
-  const dates = new Flips(k, 2, { w: 40, h: 17, px: 11.5 });
-  dials.forEach((d, i) => {
-    s.lathe([[r + 2.6, 0], [r + 2.6, face + 2.5], [r, face + 2.5], [r - 0.6, face]], M.turned, { at: [d.x, d.y, 0], bevel: 0.9 });
-    s.cyl(r, face, M.white, { at: [d.x, d.y, 0], bevel: 0 });
-    for (const w of d.weeks) {
-      const a = Dial.angle((w - d.span[0]) / (d.span[1] - d.span[0]));
-      const long = d.marks.includes(w) ? 7 : 4;
-      const mid = r - 2 - long / 2;
-      s.sheet(long, long > 4 ? 1.6 : 1, PRINT, { at: [d.x + mid * Math.cos(a), d.y + mid * Math.sin(a), face + 0.3], rot: [0, 0, a] });
-    }
-    s.label(d.name, 11.5, { at: [d.x + 34, d.y + 9, BED], ink: 'light', weight: 600 });
-    dates.at(i, d.x + 53, d.y - 7, BED + 9);
-  });
-  const knobs = k.copies(2, (b) => {
-    b.lathe([[17.5, 0], [17.5, 11]], KNURL, { segs: 36 });
-    b.lathe([[17.5, 11], [15.5, 13.5], [6, 13.5], [5, 12.5], [0, 12.5]], M.turned, { segs: 36, bevel: 0.5 });
-    b.prism([[8, -1.5], [23, -0.7], [23, 0.7], [8, 1.5]], 2, M.ink, { at: [0, 0, 13], bevel: 0.3 });
+  // ------------------------------------------------------------------ what was known, and the answer
+  const panel = 129;
+  const flips = new Flips(k, 2, { w: 72, h: 24, px: 14, weight: 700 });
+  const rows = [{ y: 46, text: 'As known on' }, { y: -98, text: 'Owner' }];
+  rows.forEach((q, i) => {
+    flips.at(i, panel, q.y, BED + 14);
+    // (so far above its sign that the sign does not cover it when it is seen from below)
+    s.label(q.text, 12, { at: [panel, q.y + 22.5, BED], ink: 'light', align: 'center', weight: 600 });
+    s.rod([panel - 42, q.y, BED + 14], [panel + 42, q.y, BED + 14], 2.6, M.rod);
+    for (const d of [-1, 1]) s.box(4.5, 13, 18, M.steel, { at: [panel + d * 40.5, q.y, BED + 9], bevel: 0.8 });
   });
 
   // ------------------------------------------------------------------ looking something up
   let which = 0;
-  /** `read`: the ring is down on a record; `run`: it is up, on its way to the next date; `land`: it comes down */
-  let step: 'read' | 'run' | 'land' = 'read';
   let clock = 0;
   /** (the first answer stands for a moment only, so that something soon starts to move) */
-  let hold = 0.8;
-  /** the record that holds at the two dates */
-  let holds: number = LOOKUPS[which]!.finds;
-  const down = new Spring(topOf(holds));
-  /**
-   * How far along its run the slide is, in seconds, and which way these go by: forward to the later
-   * date (1), back to the earlier one (-1). They turn round slowly, so a slide that is sent back
-   * halfway does as well.
-   */
-  let along = 0;
-  const pace = new Spring(0);
-  const goal = () => (which ? RUN : 0);
+  let hold = 2.2;
+  /** where the slide set off, how fast it was then and is now, for how many seconds it is on its way, and where it is */
+  let from: number = LOOKUPS[0].y;
+  let speed = 0;
+  let push = 0;
+  let going = RUN;
+  let y: number = LOOKUPS[0].y;
+
+  const about = {
+    stylus: k.tell({ x: ASKED, y, z: 50, w: 32, h: 32, name: 'Stylus', plain: 'It touches whichever record lies on top where the two dates cross.', exact: 'The newest visible record at the as_of date' }),
+  };
+  // (on the scale and on the sign alike)
+  for (const at of [{ x: scale.x, y: (top + bottom) / 2, z: scale.z, w: 40, h: top - bottom }, { x: panel, y: rows[0]!.y, z: 32, w: 84, h: 28 }])
+    k.tell({ ...at, name: 'Known on', plain: 'What had been written down by this date. Later corrections are not seen.', exact: 'known_at: the recording time cutoff, inclusive' });
+  k.tell({ x: (left + right) / 2, y: scale.y, z: scale.z, w: right - left, h: 17, name: 'Applied on', plain: 'The day the question is about. It is the same in both lookups.', exact: 'as_of: the effective time cutoff, inclusive' });
+  key.forEach((q, i) =>
+    k.tell({ x: q.x, y: q.y, z: topOf(i) + 6, w: 58, h: 24, name: i ? 'Correction' : 'First record', plain: i ? 'It came in later and names Cora. It lies on the old record and does not replace it.' : 'The record that was there first. It names Ben, and nobody rewrites it.', exact: i ? 'Event a3, same entity, attribute and boundary' : 'Event a2, immutable once it is appended' }),
+  );
+  k.tell({ x: wheel.x, y: wheel.y, z: 34, w: 54, h: 54, name: 'Hand wheel', plain: 'Turning it moves the level rod to another date of knowledge.', exact: `Gears ${wheel.teeth} to ${pinion.teeth}, then a rack` });
+  k.tell({ x: panel, y: rows[1]!.y, z: 32, w: 84, h: 28, name: 'Answer', plain: 'The answer and the record it was taken from, so it can be looked up.', exact: 'Ben cites a2, Cora cites a3' });
 
   function go(lookup: number, stay = HOLD): void {
+    if (lookup === which && clock < 0) return;
     which = lookup;
-    pace.to = which ? 1 : -1;
-    holds = LOOKUPS[which]!.finds;
+    from = y;
+    push = speed;
+    going = clamp(Math.abs(LOOKUPS[which]!.y - y) / (LOOKUPS[1].y - LOOKUPS[0].y), 0.4) * RUN;
+    clock = -going;
     hold = stay;
-    step = 'run';
-    clock = 0;
-  }
-  const next = (stay = HOLD) => go((which + 1) % LOOKUPS.length, stay);
-  function read(): void {
-    step = 'read';
-    clock = 0;
-    answer.show(0, `${RECORDS[holds]!.owner}, ${RECORDS[holds]!.id}`);
-  }
-
-  function advance(dt: number): void {
-    clock += dt;
-    along = clamp(along + pace.step(dt) * dt, 0, RUN);
-    if (step === 'read') {
-      if (clock > hold) next();
-    } else if (step === 'run') {
-      if (clock < LIFT || Math.abs(goal() - along) > NEAR) return;
-      step = 'land';
-      clock = 0;
-    } else if (clock > LAND) read();
   }
 
   function draw(f: Frame, all: boolean): void {
-    const dt = f.dt;
-    const to = (v: Spring) => (all ? v.set(v.to).x : v.step(dt));
-    const toward = (x: number, goal: number, rate: number) => (all ? goal : ease(x, goal, rate, dt));
-    const y = upAt(knownAt(along));
-    level.position.y = y;
-    head.position.set(x, y, 0);
-    down.to = step === 'run' ? ringUp : topOf(holds) + 0.5;
-    ring.position.set(x, y, to(down));
-    screws.pose(0, -170, drives.across.y, screwZ, (x / lead) * Math.PI * 2, 0, 0);
-    screws.pose(1, drives.up.x, -112, screwZ, (y / lead) * Math.PI * 2, 0, Math.PI / 2);
+    const { dt } = f;
+    const goal = LOOKUPS[which]!;
+    const was = y;
+    y = mix(from, goal.y, all ? 1 : ramp(-going, 0, clock));
+    // (called back halfway, it slows down before it turns round)
+    const q = clamp(1 + clock / going);
+    if (!all) y += push * going * q * (1 - q) ** 3 * (1 + 3 * q);
+    speed = all || dt <= 0 ? 0 : (y - was) / dt;
+    slide.position.y = y;
+    // the pinion rolls on the rack, which lies to its left and goes up when it turns clockwise
+    const turn = rolling(pinion.y - y, pinion.r, pinion.teeth, Math.PI);
+    small.rotation.z = turn;
+    large.rotation.z = meshed(turn, pinion.teeth, wheel.teeth, 0);
+    block.position.y = y;
+    const z = topOf(0) + THICK * ramp(SECOND - SLOPE - 3, SECOND + 2, y);
+    stylus.position.set(ASKED, y, z);
+    about.stylus.y = y;
 
-    keys.forEach((q, i) => {
-      const on = step === 'read' && i === holds;
-      const over = f.pointer.over && Math.abs(f.pointer.x - q.x) < 26 && Math.abs(f.pointer.y - q.y) < keyH / 2;
-      q.out.to = on ? 1 : over ? 0.3 : 0;
-      const out = to(q.out);
-      names.at(i, q.x, q.y, topOf(i) + 3 + out * 3 - keyH / 2);
-      q.lit = toward(q.lit, on ? 1 : 0, 8);
-      names.paint(i, HUE.red, q.lit);
-      q.bright = toward(q.bright, on ? 0 : 0.36, 9);
-      plates.tint(i, HUE.gray, q.bright);
+    // (the answer is taken down before the slide sets off, and comes when the stylus has got there)
+    const found: number = all || clock > 0.15 ? goal.finds : -1;
+    key.forEach((q, i) => {
+      const over = f.pointer.over && Math.abs(f.pointer.x - q.x) < 29 && Math.abs(f.pointer.y - q.y) < 12;
+      q.out.to = i === found ? 1 : over ? 0.4 : 0;
+      const out = all ? q.out.set(q.out.to).x : q.out.step(dt);
+      const lit = i === found ? 1 : 0;
+      q.lit = all ? lit : ease(q.lit, lit, 6, dt);
+      q.dim = all ? 1 - lit : ease(q.dim, i === goal.finds && clock > -0.4 ? 0 : 1, 4, dt);
+      const at = topOf(i) - 2 + out * 5;
+      keys.at(i, q.x, q.y, at).tint(i, HUE.red, q.lit);
+      plates.tint(i, HUE.gray, q.dim * 0.55);
+      const on = q.lit > 0.5 ? 1 : 0;
+      inks[on]!.print(i, names[i]!, 12.5, q.x, q.y, at + 6.3);
+      inks[1 - on]!.at(i, 0, 0, -900, 0);
     });
-    names.step(dt, all);
-    answer.step(dt, all);
-
-    dials.forEach((d, i) => {
-      const over = f.pointer.over && Math.hypot(f.pointer.x - d.x, f.pointer.y - d.y) < r;
-      d.lift.to = over ? 2.5 : 0.5;
-      knobs.pose(i, d.x, d.y, face + to(d.lift), 0, 0, Dial.angle((d.date(along) - d.span[0]) / (d.span[1] - d.span[0])));
-      // (while a dial turns, its date goes by in weeks, and each is right when it has rolled up)
-      const shown = APPLIED + Math.round((d.date(along + pace.x * ROLL) - APPLIED) / 7) * 7;
-      if (shown === d.shown) return;
-      d.shown = shown;
-      dates.show(i, dateText(shown));
-    });
-    dates.step(dt, all);
+    flips.show(0, goal.known);
+    const record = RECORDS[found];
+    flips.show(1, record ? `${record.owner}, ${record.id}` : '');
+    flips.step(dt, all);
+    k.say(
+      clock < 0 ? (which ? 'The same question again, as known four weeks later.' : 'Back to what was known on February 15.')
+      : which ? 'By then a correction had come in. The answer is Cora.'
+      : 'Going by what was known on that day, the answer is Ben.',
+    );
   }
 
-  read();
   /** the first picture shows it at rest */
   let fresh = true;
   let settled = false;
@@ -302,24 +243,22 @@ function build(k: Kit): Rig {
     update(f) {
       if (f.calm) {
         // the later lookup, which finds the correction, or the one that was clicked on since
-        if (!settled) {
-          settled = true;
-          go(LOOKUPS.length - 1);
-        }
-        along = goal();
-        read();
+        if (!settled) go(1);
+        settled = true;
+        clock = 1;
         draw(f, true);
         return false;
       }
-      advance(f.dt);
+      settled = false;
+      clock += f.dt;
+      if (clock > hold) go(1 - which);
       draw(f, fresh);
       fresh = false;
       return true;
     },
     press(px, py) {
       const onPlates = px > left && px < right && py > bottom && py < top;
-      if (onPlates) go(py > (bottom + top) / 2 ? 1 : 0, HOLD * 2);
-      else next(HOLD * 2);
+      go(onPlates ? (py > SECOND ? 1 : 0) : 1 - which, HOLD * 1.5);
     },
   };
 }

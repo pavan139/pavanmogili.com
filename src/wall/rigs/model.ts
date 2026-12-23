@@ -7,26 +7,32 @@
  *  - the rack: one console per layer, pitched so that the keys are seen from above. The four
  *    triangles of square keys are the attention of the layer's four heads over the last tokens:
  *    each row is a token, each key in it is how much that token drew on an earlier one, and the
- *    newest row is red. The round pins beside them are the feed-forward units. The larger a
+ *    newest row is red. The small pins beside them are the feed-forward units. The larger a
  *    number, the higher its key stands and the lighter it is.
- *  - the column on the right: the likeliest next tokens, the likeliest at the bottom, with the
- *    chance each has of being drawn at the temperature that is set.
- *  - the rail: the text so far. The chosen token drops onto its end and is read next. The more
+ *  - the column on the right: the likeliest next tokens, the likeliest at the bottom, each on a
+ *    drum, and a slide on a scale for the chance it has of being drawn at the temperature set.
+ *  - the belt: the text so far. The chosen token is set down on its end and is read next. The more
  *    the newest token draws on an earlier one, the higher that one stands and the redder it is.
  *
+ * What drives what: the main shaft makes one turn per token. Worms on it turn every drum by a
+ * quarter, and miter gears turn the shaft of each layer, whose own worms move the wheels of the
+ * four heads on by a tenth of a turn (a field shows ten rows). A motor of its own feeds the belt
+ * by the width of one token.
+ *
  * Every part says what it is when it is pointed at (explain.ts). Pointing at a key shows on the
- * rail what this one head looks at, and pointing at a token on the rail marks its column in every
+ * belt what this one head looks at, and pointing at a token on the belt marks its column in every
  * head and shows what it drew on itself. The writing waits meanwhile. A press on one of the
  * candidates makes the model say that one.
  */
 import { concepts, model as copy } from '../../content';
 import { loadModel } from '../../lm/load';
 import type { StepView } from '../../lm/model';
-import type { V3 } from '../build';
+import { type Builder, rrect, type V2, type V3 } from '../build';
 import type { Print } from '../labels';
+import { LYING, motor, pillow } from '../machine';
 import type { Copies } from '../parts';
 import { blend, clamp, ease, mix, pointAt, ramp, type Eye, type Frame, type Kit, type Region, type Rig, type RigModule, Spring } from '../rig';
-import { HUE, M } from '../surf';
+import { HUE, M, type Surf } from '../surf';
 
 /** tokens shown in each attention field, and candidates the model hands over */
 const N = 10;
@@ -34,16 +40,26 @@ const TOP = 12;
 /**
  * Seconds: from one token of the term to the next, from reading a token to choosing the one after
  * it, and how long a finished definition stays. While it writes there is always one thing under
- * way: a tile to the rail, then a wave up the layers, then a wave up the drums.
+ * way: a tile to the belt, then a wave up the layers while the main shaft makes its turn.
  */
 const PACE = { read: 0.62, think: 0.98, rest: 4.2 };
-/** the seconds a tile takes to the rail at the least, and its average speed if the way is long */
+/** the seconds a tile takes to the belt at the least, and its average speed if the way is long */
 const FLY = 0.72;
-const SPEED = 215;
-/** seconds after a token was read: from layer to layer, from row to row, to the drums and up them */
-const WAVE = { layer: 0.13, row: 0.021, drums: 0.42, drum: 0.036 };
-/** seconds a drum takes to turn */
-const TURN = 0.6;
+const SPEED = 195;
+/** seconds after a token was read: from layer to layer, and from row to row */
+const WAVE = { layer: 0.13, row: 0.021 };
+/** seconds the main shaft takes for its turn, and after which part of a second it sets off */
+const TURN = { time: 1.1, wait: 0.12 };
+/** the wheel on each drum, and that of each head: teeth, and starts of the worm that drives it */
+const DRUM = { teeth: 16, starts: 4 };
+const HEAD = { teeth: 20, starts: 2 };
+const MITER = 12;
+/** the heads' wheels are darker than the keys, which carry the numbers */
+const HEAD_STEEL: Surf = { ...M.gray, c: 0x55585d };
+/** the marks on the scale of the chances */
+const SCALE = [0.01, 0.05, 0.1, 0.25, 0.5, 0.75, 1];
+/** seconds one line under the instrument stays at the least */
+const LINE = 2.9;
 /** how fast a key, a pin and a color follow, per second */
 const FOLLOW = { key: 11.5, unit: 9, color: 6 };
 /** the bed under a field of keys: dark and dull, so nothing shines between them */
@@ -69,18 +85,58 @@ interface Tile {
   c: number;
   w: number;
   print: Print;
-  /** seconds since it left for the rail, and how long it takes there */
+  /** seconds since it left for the belt, and how long it takes there */
   age: number;
   fly: number;
-  /** how red it is, and how far it has been lifted off the rail (0 to 1) */
+  /** how red it is, and how far it has been lifted off the belt (0 to 1) */
   glow: number;
   up: number;
   /** how much the token in question draws on it, 0 to 1 */
   part: Spring;
-  /** the front of the drum it came from; a token that was given comes up through the rail */
+  /** the front of the drum it came from; a token that was given comes up through the belt */
   from: V3 | null;
   /** the token's position in the text, -1 for the end tile */
   pos: number;
+}
+
+/** a surface that keeps its color when the part it is on is painted */
+const own = (s: Surf): Surf => ({ ...s, p: 0 });
+
+/** The outline of a gear that is small on the screen: straight flanks, four corners a tooth. */
+const cogs = (teeth: number, r: number): V2[] =>
+  Array.from({ length: teeth * 4 }, (_, i): V2 => {
+    const m = (2 * r) / teeth;
+    const [rho, wide] = i % 4 === 0 || i % 4 === 3 ? [r - 1.2 * m, 0.86] : [r + 0.9 * m, 0.4];
+    const a = ((Math.floor(i / 4) + (i % 4 < 2 ? -1 : 1) * wide * 0.36) / teeth) * Math.PI * 2;
+    return [rho * Math.cos(a), rho * Math.sin(a)];
+  });
+/** A block standing on z = 0, without what is never seen of it. */
+const block = (b: Builder, x: number, y: number, z: number, w: number, h: number, t: number, s: Surf, bevel: number): void =>
+  void b.prism(rrect(w, h), t, s, { at: [x, y, z], bevel, crease: 100 });
+/** A worm about z, its middle at 0. At azimuth `at` it has a gap at its middle, for the tooth of a wheel. */
+function worm(b: Builder, r: number, long: number, lead: number, starts: number, at: number, s: Surf): void {
+  b.cyl(r * 0.72, long, s, { at: [0, 0, -long / 2], segs: 10, bevel: 0 });
+  // (a collar at each end)
+  for (const d of [-1, 1]) b.cyl(r * 0.94, long * 0.1, s, { at: [0, 0, (d * long - long * 0.1) / 2], segs: 12, bevel: 0, back: d < 0 });
+  for (let i = 0; i < starts; i++) {
+    const phase = at - ((long / 2 + (lead / starts) * (i + 0.5)) / lead) * Math.PI * 2;
+    b.helix(r * 0.74, r * 0.27, long, long / lead, s, { at: [0, 0, -long / 2], phase, step: 8, radial: 4 });
+  }
+}
+/** A miter gear about z whose cone points at 0, 0, 0: two of them turn shafts that meet at a right angle. */
+function miter(b: Builder, r: number, face: number, s: Surf): void {
+  b.lathe([[r * 0.5, -r * 1.25], [r, -r * 1.02], [r - face, face - r], [r * 0.3, face - r]], s, { bevel: 0.3, segs: 18 });
+  const mid = r - face / 2;
+  const high = r * 0.2;
+  for (let i = 0; i < MITER; i++)
+    b.in({ rot: [0, 0, (i / MITER) * Math.PI * 2] }, (q) => {
+      q.in({ at: [mid, 0, -mid], rot: [0, Math.PI / 4, 0] }, (p) => p.prism(rrect(face * 1.3, (Math.PI * r) / MITER * 0.86), high, s, { bevel: high * 0.4, crease: 100 }));
+    });
+}
+/** A block with a brass bush for a shaft along x that lies `high` above z = 0. */
+function bush(b: Builder, x: number, y: number, r: number, high: number, w: number): void {
+  block(b, x, y, 0, w, r * 3.4, high + r * 1.5, M.black, 0.7);
+  b.cyl(r * 1.35, w + r, M.brass, { at: [x - (w + r) / 2, y, high], rot: LYING, segs: 12, bevel: 0 });
 }
 
 async function build(k: Kit): Promise<Rig> {
@@ -95,76 +151,105 @@ async function build(k: Kit): Promise<Rig> {
   const u = small ? k.w / 358 : Math.min(k.w / 830, k.h / 668);
   const W = k.w;
   const top = k.h / 2;
-  const railH = 46 * u;
+  const railH = 47 * u;
   const railY = -k.h / 2 + railH / 2 + 2 * u;
   const label = small ? Math.max(10 * u, 9.5) : Math.max(12 * u, 10.4);
   const plate = 12 * u;
 
   // The rack. A key is `pitch` wide, and `deep` along the console, which is seen at a slant.
-  const pitch = (small ? 6.5 : 9.48) * u;
-  const deep = pitch * 1.07;
-  const field = N * pitch;
   const gap = (small ? 5.4 : 8) * u;
-  /** a strip along the lower edge for the labels, where no key leans over them */
+  /** beside the rack of a tall slot runs the main shaft; in a wide one it runs along the column */
+  const beside = small ? 21 * u : 0;
+  const pitch = small ? (W - beside - 6 * gap) / (N * (heads + 1)) : 9.48 * u;
+  const deep = pitch * 1.05;
+  const field = N * pitch;
+  /** a strip along the lower edge for the labels, where no key leans over them, and a lane along the upper one for the shaft */
   const strip = (small ? 15 : 20) * u;
+  const lane = (small ? 8.4 : 10) * u;
   const fields = heads + 1;
   const bandW = fields * field + (fields + 1) * gap;
-  const bandH = gap + N * deep + strip;
-  const rackX = -W / 2 + bandW / 2;
+  const bandH = lane + N * deep + strip;
+  const rackX = beside + bandW / 2 - W / 2;
   const fieldX = (h: number) => rackX - bandW / 2 + gap + h * (field + gap);
-  /** the lower edge of the keys, from the middle of a console */
+  /** the lower edge of the keys, and the shaft, from the middle of a console */
   const keysY = strip - bandH / 2;
+  const laneY = (bandH - lane) / 2;
+  /** how high all shafts lie over the page, and the shaft of a layer over its console */
+  const shaftZ = 22 * u;
+  const laneZ = 4.4 * u;
   /** a tall slot spreads the consoles out */
   const bandGap = (small ? 8 : 14 + clamp((k.h / u - 668) / 3, 0, 26)) * u;
-  const bands: { y: number; z: number; lean: number; sin: number; cos: number }[] = [];
+  const bands: { y: number; z: number; lean: number; sin: number; cos: number; shaft: number }[] = [];
   for (let l = layers - 1, edge = top; l >= 0; l--) {
-    // each leans back as far as it takes to be seen at the same slant from the middle of the window
+    // each leans back as far as it takes to be seen at the same slant from the middle of the window,
+    // about its upper edge, so that the shafts of all layers lie at one height
     const lean = PITCH - Math.atan((edge - bandH / 2) / 1200);
     const sin = Math.sin(lean);
     const cos = Math.cos(lean);
     const y = edge - (bandH / 2) * cos;
-    bands[l] = { y, z: (bandH / 2) * sin + plate * cos + 2 * u, lean, sin, cos };
+    bands[l] = { y, z: shaftZ + laneY * sin - laneZ * cos, lean, sin, cos, shaft: y + laneY * cos + laneZ * sin };
     edge = y - (bandH / 2) * cos - bandGap;
   }
   const rackBottom = bands[0]!.y - (bandH / 2) * bands[0]!.cos;
 
-  const wires = 16;
+  const wires = 12;
   const wire = 2.9 * u;
   const comb = wires * wire;
-  const spineX = rackX + bandW / 2 + 11 * u + comb / 2;
+  const wireZ = 7 * u;
+  const rackR = rackX + bandW / 2;
+  const spineX = rackR + 9 * u + comb / 2;
 
-  const colW = small ? W : W / 2 - (spineX + comb / 2 + 12 * u);
-  const colX = small ? 0 : W / 2 - colW / 2;
-  const colZ = (small ? 5 : 17) * u;
+  const colL = small ? -W / 2 : spineX + comb / 2 + 9 * u;
+  const colW = W / 2 - colL;
+  const colX = colL + colW / 2;
+  const colZ = 4 * u;
+  const board = 10 * u;
+  /** the face of the column */
+  const face = colZ + board;
   const rowsShown = small ? 5 : TOP;
   const colTop = small ? rackBottom - 12 * u : top;
-  const colBottom = small ? railY + railH / 2 + 30 * u : railY + railH / 2 + (28 + wires * 2.9) * u;
+  const colBottom = railY + railH / 2 + (small ? 30 * u : 28 * u + comb);
   const colH = colTop - colBottom;
-  const colHead = (small ? 38 : 42) * u;
+  const colHead = (small ? 46 : 54) * u;
   const rowH = (colH - colHead - 7 * u) / rowsShown;
-  const drum = Math.min(rowH * 0.72, 30 * u);
-  const drumW = (small ? 108 : 86) * u;
   const rowY = (r: number) => colBottom + 6 * u + rowH * (r + 0.5);
-  const drumX = colX - colW / 2 + 12 * u + drumW / 2;
-  const barX = drumX + drumW / 2 + 9 * u;
+  /** the main shaft, and the wheel by which its worm turns a drum (it stands in front of the shaft) */
+  const mainX = colL + (small ? 10 : 16) * u;
+  const wormR = 5.6 * u;
+  const wheelR = 8 * u;
+  const drum = Math.min(rowH * 0.66, 27 * u);
+  const drumW = (small ? 100 : 80) * u;
+  const drumX = mainX + 12 * u + drumW / 2;
+  const drumZ = shaftZ + wormR * 0.84 + wheelR;
+  /** where a slide starts, and how far it goes for a certainty */
+  const barX = drumX + drumW / 2 + 19 * u;
   const numW = 34 * u;
-  const barMax = colX + colW / 2 - 10 * u - numW - barX;
-  const drumZ = colZ + plate + drum * 0.62;
+  const barMax = colX + colW / 2 - 21 * u - numW - barX;
+  const barZ = face + 6 * u;
 
   const endX = W / 2 - 18 * u;
-  const tileH = 33 * u;
+  const tileH = 32 * u;
   const tileT = 12 * u;
-  const railZ = 8 * u;
   const type = 16.5 * u;
+  /** the belt: links on two chains that turn back round a wheel at its end; between them there is room to lift a tile */
+  const LINK = { pitch: 13 * u, t: 3 * u, from: 8.5 * u, to: 19.5 * u };
+  const roll = { x: endX + 5 * u, r: 10 * u, z: 13 * u };
+  const railZ = roll.z + roll.r + LINK.t;
 
   /** how long a key is, how far it stands out at 0, and how much farther at 1 */
-  const DEEP = (small ? 38 : 52) * u;
+  const DEEP = (small ? 36 : 50) * u;
   const LOW = 3 * u;
   const HIGH = (small ? 30 : 42) * u;
   const UNIT = (small ? 18 : 24) * u;
 
   // ------------------------------------------------------------------ what never moves
   const s = k.still;
+  const dir = small ? -1 : 1;
+  const headR = field * 0.2;
+  /** the pitch line of a head's wheel touches that of its worm */
+  const headWorm = headR * 0.19;
+  const headX = (h: number) => fieldX(h) + field - headR * 1.12;
+  const headY = laneY - headR - headWorm;
   for (let l = 0; l < layers; l++) {
     const { y, z, lean, sin, cos } = bands[l]!;
     // the console's body: a wedge from the page to the back of its plate, the keys' shafts inside
@@ -176,6 +261,10 @@ async function build(k: Kit): Promise<Rig> {
     s.in({ at: [0, y, z], rot: [-lean, 0, 0] }, (b) => {
       b.slab(bandW, bandH, plate, M.graphite, { at: [rackX, 0, -plate], r: 4 * u, bevel: 1.2 * u });
       for (let i = 0; i < fields; i++) b.slab(field + 2 * u, N * deep + 2 * u, 0.8 * u, BED, { at: [fieldX(i) + field / 2, keysY + (N * deep) / 2, 0], bevel: 0.3 });
+      // the lane of the layer's shaft, its bushes, and the posts of the heads' wheels
+      b.slab(bandW - 5 * u, lane - 1.6 * u, 0.6 * u, BED, { at: [rackX, laneY, 0], bevel: 0.2 });
+      for (const x of [rackX - bandW / 2 + 5 * u, fieldX(heads) - gap / 2, rackR - 5 * u]) bush(b, x, laneY, 2 * u, laneZ, 5 * u);
+      for (let h = 0; h < heads; h++) b.cyl(headR * 0.13, laneZ + 4.4 * u, M.turned, { at: [headX(h), headY, 0], segs: 8, bevel: 0 });
       const ty = -bandH / 2 + strip / 2 - label * 0.36;
       b.label(`Layer ${l + 1}`, label, { at: [fieldX(0), ty, 0], ink: 'light' });
       if (l === 0 && k.slot) b.label(matchMedia('(pointer: coarse)').matches ? copy.tap : copy.point, label, { at: [fieldX(heads) + field, ty, 0], ink: 'light', align: 'right' });
@@ -186,122 +275,190 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   // the column of candidates
-  s.slab(colW, colH, plate, M.graphite, { at: [colX, colBottom + colH / 2, colZ], r: 5 * u, bevel: 1.2 * u });
-  const headY = colTop - (small ? 15 : 17) * u;
-  s.label(copy.comes, label * 1.15, { at: [drumX - drumW / 2, headY, colZ + plate], ink: 'light' });
-  s.label('next token', label, { at: [drumX - drumW / 2, headY - 16 * u, colZ + plate], ink: 'light', weight: 400 });
-  s.label('probability', label, { at: [barX, headY - 16 * u, colZ + plate], ink: 'light', weight: 400, max: barMax + numW });
-  for (const dx of [-1, 1]) for (const dy of [-1, 1]) s.cyl(4 * u, colZ, M.rod, { at: [colX + dx * (colW / 2 - 10 * u), colBottom + colH / 2 + dy * (colH / 2 - 10 * u), 0], segs: 10 });
-  // the axles the drums turn on, and the groove each bar runs in
+  const right = colX + colW / 2;
+  s.slab(colW, colH, board, M.graphite, { at: [colX, colBottom + colH / 2, colZ], r: 5 * u, bevel: 1.2 * u });
+  const headLine = colTop - (small ? 14 : 17) * u;
+  s.label(copy.comes, label * 1.15, { at: [drumX - drumW / 2, headLine, face], ink: 'light' });
+  s.label('next token', label, { at: [drumX - drumW / 2, headLine - 16 * u, face], ink: 'light', weight: 400 });
+  s.label('probability', label, { at: [barX, headLine - 16 * u, face], ink: 'light', weight: 400, max: barMax + numW });
+  for (const x of [colL + 6 * u, right - 6 * u]) for (const y of [colBottom + 6 * u, colTop - 6 * u]) s.screw(x, y, face, 2.6 * u, M.steel);
+  /** where a chance stands on the scale: by its square root, or the runners-up could not be seen */
+  const scaleX = (p: number) => barX + Math.sqrt(p) * barMax;
+  let free = -1e9;
+  for (const p of SCALE.filter((p) => barMax > 220 * u || p === 0.1 || p === 1 || (p === 0.5 && barMax > 100 * u))) {
+    const x = scaleX(p);
+    if (x - free < 24 * u) continue;
+    free = x;
+    s.label(`${p * 100}%`, label * 0.92, { at: [x, headLine - (small ? 29 : 32) * u, face], ink: 'light', weight: 500, align: 'center' });
+  }
+  const mark: Surf = { c: M.inks.light, r: 0.6, m: 0 };
   for (let r = 0; r < rowsShown; r++) {
-    s.rod([drumX - drumW / 2 - 5 * u, rowY(r), drumZ], [drumX + drumW / 2 + 5 * u, rowY(r), drumZ], 2.6 * u, M.rod);
-    for (const d of [-1, 1]) s.box(3 * u, 9 * u, drumZ - colZ - plate + 4 * u, M.steel, { at: [drumX + d * (drumW / 2 + 4 * u), rowY(r), colZ + plate + (drumZ - colZ - plate) / 2 + 1 * u], bevel: 0.6 * u });
-    s.box(barMax + 4 * u, 3 * u, 1.6 * u, BED, { at: [barX + barMax / 2, rowY(r), colZ + plate + 0.6 * u], bevel: 0.4 });
+    const y = rowY(r);
+    // the axle of the drum in its two brackets
+    s.rod([mainX - 4.5 * u, y, drumZ], [drumX + drumW / 2 + 6 * u, y, drumZ], 2.2 * u, M.rod, { segs: 8 });
+    for (const x of [mainX + 8.8 * u, drumX + drumW / 2 + 3.6 * u]) block(s, x, y, face, 3 * u, 9 * u, drumZ - face + 4.5 * u, M.black, 0.6 * u);
+    // the spool that lets the band out, the rail its slide runs on, and the scale
+    block(s, barX - 5 * u, y, face, 9 * u, 13 * u, 12 * u, M.black, 1 * u);
+    block(s, barX + (barMax + 9 * u) / 2, y, face, barMax + 11 * u, 3.4 * u, 3 * u, M.steel, 0.5 * u);
+    for (const p of SCALE) s.sheet(1 * u, 4.4 * u, mark, { at: [scaleX(p), y - 10 * u, face + 0.2] });
   }
 
-  // the rail runs off the left edge of the window
+  // The belt runs off the left edge of the window. Here are its bed, its two side bars, and the wheel
+  // at its end (a plain one, so nobody could tell that it turns) with the motor that feeds it.
   const railL = -W / 2 - k.left - 80;
-  const railR = W / 2 - 4 * u;
-  s.slab(railR - railL, railH, railZ, M.graphite, { at: [(railL + railR) / 2, railY, 0], bevel: 1.2 * u });
-  for (const d of [-1, 1]) s.rod([railL, railY + d * (tileH / 2 + 4.4 * u), railZ + 4 * u], [railR, railY + d * (tileH / 2 + 4.4 * u), railZ + 4 * u], 2.8 * u, M.rod, { segs: 12 });
-  s.slab(9 * u, railH, railZ + 20 * u, M.steel, { at: [endX + 9 * u, railY, 0], r: 2 * u, bevel: 1.2 * u });
+  const railR = roll.x + 6 * u;
+  s.slab(railR - railL, railH - 4 * u, 3 * u, M.black, { at: [(railL + railR) / 2, railY, 0], bevel: 0.8 * u });
+  for (const d of [-1, 1]) {
+    s.slab(railR - railL, 3 * u, roll.z + 5 * u, M.steel, { at: [(railL + railR) / 2, railY + d * (railH / 2 - 1.5 * u), 0], bevel: 0.7 * u });
+    s.cyl(4 * u, 2 * u, M.brass, { at: [roll.x, railY + d * (railH / 2 + (d > 0 ? 2 * u : 0)), roll.z], rot: [Math.PI / 2, 0, 0], segs: 16, bevel: 0.4 });
+  }
+  s.rod([roll.x, railY - railH / 2 + 3 * u, roll.z], [roll.x, railY + railH / 2 - 3 * u, roll.z], 4 * u, M.rod, { segs: 12 });
+  s.rod([roll.x, railY - LINK.from + 1 * u, roll.z], [roll.x, railY + LINK.from - 1 * u, roll.z], roll.r, M.rod, { segs: 18 });
+  s.in({ at: [roll.x, railY + railH / 2 + 4 * u, roll.z - 9 * u], rot: [0, 0, -Math.PI / 2], scale: u }, (b) => motor(b, 18, 27, { shaft: 4 }));
 
   // the sign of the rail stands on its upper edge
   const signW = k.print(copy.sofar, label * 1.05).w * label * 1.05 + 20 * u;
-  const signX = rackX - bandW / 2 + signW / 2;
-  s.slab(signW, 24 * u, railZ + 3 * u, M.graphite, { at: [signX, railY + railH / 2 + 8 * u, 0], r: 4 * u, bevel: 1.2 * u });
-  s.label(copy.sofar, label * 1.05, { at: [signX, railY + railH / 2 + 11 * u - label * 0.38, railZ + 3 * u], ink: 'light', align: 'center' });
+  const signX = (small ? mainX + 15 * u : rackX - bandW / 2) + signW / 2;
+  const signZ = 14 * u;
+  s.slab(signW, 24 * u, signZ, M.graphite, { at: [signX, railY + railH / 2 + 8 * u, 0], r: 4 * u, bevel: 1.2 * u });
+  s.label(copy.sofar, label * 1.05, { at: [signX, railY + railH / 2 + 11 * u - label * 0.38, signZ], ink: 'light', align: 'center' });
 
   // the reading head over the newest token, and the wires that carry it to every layer
   const readX = endX - 34 * u;
   const readY = railY + railH / 2 + 5 * u;
-  const readZ = railZ + tileT + 14 * u;
-  const reader = k.part((b) => void b.slab(62 * u, 13 * u, 13 * u, M.white, { r: 3 * u, bevel: 1.4 * u, back: true }), { at: [readX, readY, readZ - 6 * u] });
-  for (const d of [-1, 1]) s.cyl(3.2 * u, readZ, M.rod, { at: [readX + d * 24 * u, readY, 0], segs: 10 });
-  /** the pushers that hand the token from the wires to each layer */
-  let pushers: Copies | null = null;
-  let spineZ = (_y: number): number => 0;
+  const readZ = railZ + tileT + 12 * u;
+  s.slab(56 * u, 12 * u, 10 * u, M.white, { at: [readX, readY, readZ - 10 * u], r: 3 * u, bevel: 1.4 * u, back: true });
+  for (const d of [-1, 1]) s.box(5 * u, 8 * u, readZ - 8 * u, M.black, { at: [readX + d * 22 * u, readY, readZ / 2 - 4 * u], bevel: 0.7 * u });
+  const runY = readY + 13 * u + comb / 2 + 5 * u;
+  const topY = top - comb / 2 - 7 * u;
   if (!small) {
-    spineZ = (y: number): number => {
-      // level with the middle of each console
-      let z = bands[0]!.z;
-      for (let l = 1; l < layers; l++) z = mix(z, bands[l]!.z, ramp(bands[l - 1]!.y, bands[l]!.y, y));
-      return z + 5 * u;
-    };
-    const runY = readY + 36 * u;
-    const topY = top - comb / 2 - 7 * u;
     const R = 26 * u;
     for (let i = 0; i < wires; i++) {
       const o = (i - (wires - 1) / 2) * wire;
       const pts: V3[] = [];
-      const arc = (cx: number, cy: number, r: number, a0: number, a1: number, z0: number, z1: number) => {
+      const arc = (cx: number, cy: number, r: number, a0: number, a1: number, z0: number) => {
         for (let q = 0; q <= 8; q++) {
           const a = a0 + ((a1 - a0) * q) / 8;
-          pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a), mix(z0, z1, q / 8)]);
+          pts.push([cx + r * Math.cos(a), cy + r * Math.sin(a), mix(z0, wireZ, ramp(0, 1, q / 8))]);
         }
       };
-      const run = spineZ(runY);
       // up out of the reading head, left under the column, up the side of the rack, into the column
-      pts.push([readX + o, readY, readZ]);
-      arc(readX - R, runY - R, R + o, 0, Math.PI / 2, readZ, run);
-      arc(spineX + R, runY + R, R - o, -Math.PI / 2, -Math.PI, run, run);
-      const y0 = runY + R;
-      const y1 = topY - R;
-      for (let q = 1; q < 48; q++) {
-        const y = mix(y0, y1, q / 48);
-        pts.push([spineX + o, y, spineZ(y)]);
-      }
-      arc(spineX + R, y1, R - o, Math.PI, Math.PI / 2, spineZ(y1), colZ + plate + 6 * u);
-      pts.push([colX - colW / 2 + 4 * u, topY - o, colZ + plate + 5 * u]);
-      s.tube(pts, wire * 0.47, M.plastic(i === 0 ? HUE.red : i % 2 ? 0xd4d6d8 : 0xe9ebec, 0.42), { radial: 7 });
+      pts.push([readX + o, readY, readZ - 3 * u]);
+      arc(readX - R, runY - R, R + o, 0, Math.PI / 2, readZ - 3 * u);
+      arc(spineX + R, runY + R, R - o, -Math.PI / 2, -Math.PI, wireZ);
+      arc(spineX + R, topY - R, R - o, Math.PI, Math.PI / 2, wireZ);
+      if (colL - spineX > R) pts.push([colL, topY - o, wireZ]);
+      s.tube(pts, wire * 0.47, M.plastic(i === 0 ? HUE.red : i % 2 ? 0xd4d6d8 : 0xe9ebec, 0.42), { radial: 5 });
     }
     // every layer clamps onto the same wires: it reads from them and adds to them
-    for (let l = 0; l < layers; l++) {
-      const y = bands[l]!.y;
-      const z = spineZ(y);
-      s.box(comb + 8 * u, 13 * u, 12 * u, M.ink, { at: [spineX, y, z], bevel: 1.4 * u });
-      for (const d of [-1, 1]) s.screw(spineX + d * (comb / 2 - 0.5 * u), y, z + 6 * u, 2.4 * u, M.steel);
+    for (const { shaft: y } of bands) {
+      s.box(comb + 8 * u, 11 * u, 5 * u, M.ink, { at: [spineX, y, wireZ + 4 * u], bevel: 1 * u });
+      for (const d of [-1, 1]) s.screw(spineX + d * (comb / 2 + 0.6 * u), y, wireZ + 6.5 * u, 2 * u, M.steel);
+      s.box(9 * u, 6 * u, 4 * u, M.steel, { at: [rackR + 1 * u, y, wireZ + 3 * u], bevel: 0.7 * u });
+      // the bush on the column in which the layer's shaft ends
+      s.in({ at: [0, 0, face] }, (b) => bush(b, colL + 4.4 * u, y, 2 * u, shaftZ - face, 5 * u));
     }
-    s.box(12 * u, comb + 8 * u, 12 * u, M.ink, { at: [colX - colW / 2 + 1 * u, topY, colZ + plate + 5 * u], bevel: 1.4 * u });
-    pushers = k.copies(layers, (b) => void b.box(22 * u, 7 * u, 5 * u, M.steel, { bevel: 0.8 * u }));
+    s.box(9 * u, comb + 7 * u, face + 3 * u, M.ink, { at: [colL - 3 * u, topY, (face + 3 * u) / 2], bevel: 1.2 * u });
   }
-  /** (a push takes hold slowly, and goes back more slowly still) */
-  const push = (t: number) => ramp(0, 0.26, t) - ramp(0.3, 0.86, t);
-  function showWork(t: number): void {
-    reader.position.z = readZ - 6 * u - 5 * u * push(t);
-    for (let l = 0; pushers && l < layers; l++) pushers.at(l, spineX - comb / 2 - 8 * u - 7 * u * push(t - 0.08 - l * WAVE.layer), bands[l]!.y, spineZ(bands[l]!.y));
+
+  // ------------------------------------------------------------------ the shafts
+  /** the side of a layer's shaft on which the gear stands that drives it: where the next drum is farther away */
+  const miterR = 6 * u;
+  const sides = bands.map(({ shaft }) => {
+    let near = rowY(0);
+    for (let r = 0; r < rowsShown; r++) if (Math.abs(rowY(r) - shaft) < Math.abs(near - shaft)) near = rowY(r);
+    return near > shaft ? -1 : 1;
+  });
+  const drumLead = ((wheelR * Math.PI * 2) / DRUM.teeth) * DRUM.starts;
+  const mainTop = bands[layers - 1]!.shaft + (sides[layers - 1]! > 0 ? 9 : 6) * u;
+  const feedY = colBottom + 9 * u;
+  const main = k.part((b) => {
+    b.rod([0, feedY, 0], [0, mainTop, 0], 2.6 * u, M.rod, { segs: 12 });
+    for (let r = 0; r < rowsShown; r++) b.in({ at: [0, rowY(r), 0], rot: [-Math.PI / 2, 0, 0] }, (q) => worm(q, wormR, 15 * u, drumLead, DRUM.starts, -Math.PI / 2, M.steel));
+    bands.forEach(({ shaft }, l) => b.in({ at: [0, shaft, 0], rot: [(sides[l]! * Math.PI) / 2, 0, 0] }, (q) => miter(q, miterR, 3 * u, M.brass)));
+  }, { at: [mainX, 0, shaftZ] });
+  // its bearings stand halfway between two drums, away from the layers' shafts
+  const seats: number[] = [];
+  const seat = (y: number) => {
+    if (seats.every((q) => Math.abs(q - y) > 70 * u) && bands.every((q) => Math.abs(q.shaft - y) > 17 * u)) seats.push(y);
+  };
+  for (let r = 0; r + 1 < rowsShown; r++) seat((rowY(r) + rowY(r + 1)) / 2);
+  for (const y of seats) s.in({ at: [mainX, y, face], scale: u }, (b) => pillow(b, 0, 0, 0, 2.6, (shaftZ - face) / u, { along: 'y', deep: 7 }));
+  if (small) for (let l = 0; l + 1 < layers; l++) s.in({ at: [mainX, (bands[l]!.shaft + bands[l + 1]!.shaft) / 2, 0], scale: u }, (b) => pillow(b, 0, 0, 0, 2.6, shaftZ / u, { along: 'y', deep: 7 }));
+  s.in({ at: [mainX, feedY, shaftZ - 8 * u], rot: [0, 0, Math.PI / 2], scale: u }, (b) => motor(b, 16, 30));
+
+  // a layer's shaft, from the far end of its console to the gear on the main shaft
+  const headLead = ((headR * Math.PI * 2) / HEAD.teeth) * HEAD.starts;
+  const shafts = k.copies(layers, (b) => {
+    b.rod([small ? rackR - mainX : rackX - bandW / 2 + 2 * u - mainX, 0, 0], [-dir * 2.8 * u, 0, 0], 2 * u, M.rod, { segs: 10 });
+    for (let h = 0; h < heads; h++) b.in({ at: [headX(h) - mainX, 0, 0], rot: LYING }, (q) => worm(q, headWorm * 1.2, headR * 0.9, headLead, HEAD.starts, Math.PI, M.steel));
+    b.in({ rot: [dir > 0 ? Math.PI / 2 : 0, (dir * Math.PI) / 2, 0] }, (q) => miter(q, miterR, 3 * u, M.brass));
+  });
+  // the wheel of each head: it moves on by one of the ten rows its field shows
+  const wheels = k.copies(layers * heads, (b) => {
+    const holes = Array.from({ length: 5 }, (_, i): V2[] => Array.from({ length: 6 }, (__, j): V2 => {
+      const a = ((i + 0.5) / 5) * Math.PI * 2;
+      const c = (j / 6) * Math.PI * 2;
+      return [headR * (0.56 * Math.cos(a) + 0.17 * Math.cos(c)), headR * (0.56 * Math.sin(a) + 0.17 * Math.sin(c))];
+    }));
+    b.teeth = HEAD.teeth;
+    b.prism(cogs(HEAD.teeth, headR), 4 * u, HEAD_STEEL, { at: [0, 0, -2 * u], bevel: 0.6 * u, holes, crease: 100 });
+    b.cyl(headR * 0.3, 5.4 * u, M.brass, { at: [0, 0, -2 * u], segs: 12, bevel: 0.6 * u });
+  });
+  /** Puts a copy on a console: where it stands, and how it is turned about the console's own normal. */
+  const mount = (all: Copies, i: number, l: number, x: number, y: number, z: number, spin: number, size = 1): void => {
+    const { sin, cos } = bands[l]!;
+    const [c, d] = [Math.cos(spin) * size, Math.sin(spin) * size];
+    all.at(i, x, y, z);
+    all.x.set([c, -d, 0], i * 4);
+    all.y.set([cos * d, cos * c, sin], i * 4);
+    all.z.set([-sin * d, -sin * c, cos], i * 4);
+  };
+  /** Everything the main shaft drives, when it has made this many turns. */
+  function drive(turns: number): void {
+    const a = turns * Math.PI * 2;
+    main.rotation.y = -a;
+    const shaft = dir * a;
+    for (let l = 0; l < layers; l++) {
+      const { y, z, lean, sin, cos } = bands[l]!;
+      shafts.pose(l, mainX, bands[l]!.shaft, shaftZ, shaft - lean + Math.PI / MITER, 0, 0);
+      for (let h = 0; h < heads; h++) mount(wheels, l * heads + h, l, headX(h), y + headY * cos + laneZ * sin, z - headY * sin + laneZ * cos, (shaft * HEAD.starts) / HEAD.teeth);
+    }
   }
 
   // ------------------------------------------------------------------ what moves
   const perHead = (N * (N + 1)) / 2;
-  const pins = k.copies(layers * heads * perHead, (b) => void b.box(pitch * 0.87, deep * 0.87, DEEP, M.white, { at: [0, 0, -DEEP / 2], bevel: 0.1 * pitch }));
-  const pinZ = new Float32Array(pins.max).fill(LOW);
-  const pinV = new Float32Array(pins.max);
-  const pinAim = new Float32Array(pins.max).fill(LOW);
-  const pinTo = new Float32Array(pins.max).fill(LOW);
-  const pinRed = new Uint8Array(pins.max);
-  const pinGlow = new Float32Array(pins.max);
+  const PINS = layers * heads * perHead;
+  const UNITS = layers * ff;
+  /** all keys are cut from the same bar; those of the feed-forward units are smaller and stand on a corner */
+  const bar = pitch * 0.87;
+  const keys = k.copies(PINS + UNITS, (b) => void b.prism(rrect(bar, bar), DEEP, M.white, { at: [0, 0, -DEEP], bevel: 0.1 * pitch, crease: 100 }));
+  const pinZ = new Float32Array(PINS).fill(LOW);
+  const pinV = new Float32Array(PINS);
+  const pinAim = new Float32Array(PINS).fill(LOW);
+  const pinTo = new Float32Array(PINS).fill(LOW);
+  const pinRed = new Uint8Array(PINS);
+  const pinGlow = new Float32Array(PINS);
   const pinAt = (l: number, h: number, r: number, c: number) => (l * heads + h) * perHead + (r * (r + 1)) / 2 + c;
   // the feed-forward units, 12 by 12 in a field of the same size
   const across = Math.ceil(Math.sqrt(ff));
   const step = field / across;
-  const units = k.copies(layers * ff, (b) => void b.cyl(step * 0.42, DEEP, M.plastic(HUE.white, 0.32), { at: [0, 0, -DEEP], segs: 12, bevel: 0.08 * step }));
-  const unitZ = new Float32Array(units.max).fill(LOW);
-  const unitV = new Float32Array(units.max);
-  const unitAim = new Float32Array(units.max).fill(LOW);
-  const unitTo = new Float32Array(units.max).fill(LOW);
+  const unitZ = new Float32Array(UNITS).fill(LOW);
+  const unitV = new Float32Array(UNITS);
+  const unitAim = new Float32Array(UNITS).fill(LOW);
+  const unitTo = new Float32Array(UNITS).fill(LOW);
 
   /** Where the keys of a console stand at height 0, and which way they move: up its slope and out. */
-  const foot = { pins: new Float32Array(pins.max * 3), units: new Float32Array(units.max * 3) };
-  const stand = (all: Copies, at: Float32Array, i: number, l: number, x: number, up: number) => {
-    const { y, z, lean, sin, cos } = bands[l]!;
-    at.set([x, y + (keysY + up) * cos, z - (keysY + up) * sin], i * 3);
-    all.pose(i, x, 0, 0, -lean, 0, 0);
+  const foot = new Float32Array(keys.max * 3);
+  const stand = (i: number, l: number, x: number, up: number, spin: number, size: number) => {
+    const { y, z, sin, cos } = bands[l]!;
+    foot.set([x, y + (keysY + up) * cos, z - (keysY + up) * sin], i * 3);
+    mount(keys, i, l, x, 0, 0, spin, size);
   };
-  const raise = (all: Copies, at: Float32Array, i: number, l: number, high: number) => {
+  const raise = (i: number, l: number, high: number) => {
     const { sin, cos } = bands[l]!;
-    all.slide(i, at[i * 3]!, at[i * 3 + 1]! + high * sin);
-    all.lift(i, at[i * 3 + 2]! + high * cos);
+    keys.slide(i, foot[i * 3]!, foot[i * 3 + 1]! + high * sin);
+    keys.lift(i, foot[i * 3 + 2]! + high * cos);
   };
   /** the key looked at, or the column of keys that belongs to the token looked at on the rail */
   let key = -1;
@@ -310,39 +467,88 @@ async function build(k: Kit): Promise<Rig> {
   const shadePin = (i: number) => {
     const high = clamp((pinZ[i]! - LOW) / HIGH);
     const [plain, red] = [blend(...KEY, high), i === key ? HUE.red : blend(...NEW, high)];
-    pins.tint(i, blend(plain, red, pinGlow[i]!));
+    keys.tint(i, blend(plain, red, pinGlow[i]!));
   };
-  const shadeUnit = (i: number) => units.tint(i, blend(KEY[0], KEY[1], clamp((unitZ[i]! - LOW) / UNIT)));
+  const shadeUnit = (i: number) => keys.tint(PINS + i, blend(KEY[0], KEY[1], clamp((unitZ[i]! - LOW) / UNIT)));
   for (let l = 0; l < layers; l++) {
-    for (let h = 0; h < heads; h++) for (let r = 0; r < N; r++) for (let c = 0; c <= r; c++) stand(pins, foot.pins, pinAt(l, h, r, c), l, fieldX(h) + (c + 0.5) * pitch, (N - r - 0.5) * deep);
-    for (let n = 0; n < ff; n++) stand(units, foot.units, l * ff + n, l, fieldX(heads) + ((n % across) + 0.5) * step, (across - Math.floor(n / across) - 0.5) * ((N * deep) / across));
+    for (let h = 0; h < heads; h++) for (let r = 0; r < N; r++) for (let c = 0; c <= r; c++) stand(pinAt(l, h, r, c), l, fieldX(h) + (c + 0.5) * pitch, (N - r - 0.5) * deep, 0, 1);
+    for (let n = 0; n < ff; n++) stand(PINS + l * ff + n, l, fieldX(heads) + ((n % across) + 0.5) * step, (across - Math.floor(n / across) - 0.5) * ((N * deep) / across), Math.PI / 4, (step * 0.63) / bar);
   }
-  for (let i = 0; i < pins.max; i++) {
-    raise(pins, foot.pins, i, Math.floor(i / (heads * perHead)), LOW);
+  for (let i = 0; i < PINS; i++) {
+    raise(i, Math.floor(i / (heads * perHead)), LOW);
     shadePin(i);
   }
-  for (let i = 0; i < units.max; i++) {
-    raise(units, foot.units, i, Math.floor(i / ff), LOW);
+  for (let i = 0; i < UNITS; i++) {
+    raise(PINS + i, Math.floor(i / ff), LOW);
     shadeUnit(i);
   }
 
-  const drums = k.copies(rowsShown, (b) => void b.box(drumW, drum, drum, M.white, { bevel: 1.6 * u }));
-  const drumInk = [k.prints(rowsShown * 2, 'dark'), k.prints(rowsShown * 2, 'light')] as const;
-  const bars = k.copies(rowsShown, (b) => void b.box(8 * u, 11 * u, 13 * u, M.white, { bevel: 1.4 * u }));
-  const shares = k.prints(rowsShown, 'light');
-  const rows = Array.from({ length: rowsShown }, () => ({ id: -1, next: -1, then: -1, turn: 1, wait: 0, len: new Spring(0, 0, 44), to: 0, p: 0 }));
+  const drums = k.copies(rowsShown, (b) => {
+    b.box(drumW, drum, drum, M.white, { bevel: 1.6 * u });
+    for (const d of [-1, 1]) b.box(2.4 * u, drum + 0.8 * u, drum + 0.8 * u, own(M.black), { at: [d * (drumW / 2 - 4 * u), 0, 0], bevel: 0.8 * u });
+    b.in({ at: [mainX - drumX - 2.4 * u, 0, 0], rot: [0, Math.PI / 2, 0] }, (q) => {
+      q.prism(cogs(DRUM.teeth, wheelR), 4.8 * u, own(M.brass), { bevel: 0.5 * u, crease: 100 });
+      q.cyl(3.6 * u, 8 * u, own(M.turned), { segs: 12, bevel: 0.4 * u });
+    });
+  });
+  /** a band of steel, drawn out by the slide at its end */
+  const bars = k.copies(rowsShown, (b) => {
+    b.box(8 * u, 8 * u, 2.4 * u, M.white, { bevel: 0.6 * u });
+    b.box(7 * u, 13 * u, 9 * u, own(M.gray), { at: [5.5 * u, 0, -1.4 * u], bevel: 1 * u });
+    b.box(1.2 * u, 13.4 * u, 1 * u, M.white, { at: [5.5 * u, 0, 3.2 * u], bevel: 0 });
+  });
+  const rows = Array.from({ length: rowsShown }, () => ({ id: -1, next: -1, len: new Spring(0, 0, 32), p: 0 }));
   const share = (p: number) => (p >= 0.01 ? `${Math.round(p * 100)}%` : '<1%');
 
-  const TILES = 90;
-  const caps = k.copies(TILES, (b) => void b.slab(20 * u, tileH, tileT, M.white, { r: 4 * u, bevel: 1.8 * u, dish: 0.9 * u, at: [0, 0, -tileT / 2] }));
-  const tileInk = [k.prints(TILES, 'dark'), k.prints(TILES, 'light')] as const;
+  /** as many as there is room for on the belt, and some more */
+  const TILES = Math.ceil((endX - railL) / (32 * u)) + 4;
+  const LIFT = (small ? 11 : 16) * u;
+  /** (under each runs a keel between the two chains: that is what lifts it) */
+  const caps = k.copies(TILES, (b) => {
+    b.slab(20 * u, tileH, tileT, M.white, { r: 3 * u, bevel: 1.8 * u, dish: 0.9 * u, at: [0, 0, -tileT / 2] });
+    b.prism(rrect(9 * u, 6 * u), LIFT, own(M.steel), { at: [0, 0, -tileT / 2 - LIFT + 0.5 * u], bevel: 0, crease: 100 });
+  });
+  /** everything printed on what moves: two faces and a share for each row, and the tiles */
+  const inks = k.prints(rowsShown * 3 + TILES);
+  const ink = (i: number, light: boolean) => inks.tint(i, light ? M.inks.light : M.inks.dark);
+  const tileInk = rowsShown * 3;
   const tiles: (Tile | null)[] = Array.from({ length: TILES }, () => null);
-  for (const c of [caps, ...tileInk]) for (let i = 0; i < TILES; i++) c.at(i, 0, 0, -900, 0);
-  /** 1 for a tile that is on the rail */
-  const onRail = new Uint8Array(TILES);
+  const away = (i: number) => {
+    caps.at(i, 0, 0, -900, 0);
+    inks.at(tileInk + i, 0, 0, -900, 0);
+  };
+  for (let i = 0; i < TILES; i++) away(i);
+  /** 1 for a tile that is on the belt */
+  const onBelt = new Uint8Array(TILES);
   let made = 0;
   let tapeEnd = 0;
-  const tape = new Spring(0, 0, 50);
+  const tape = new Spring(0, 0, 32);
+  /** the links in sight: along the bed, and round the wheel at the end */
+  const bend = Math.PI * roll.r + LINK.pitch;
+  const LINKS = Math.ceil((roll.x - railL + bend) / LINK.pitch) + 1;
+  const links = k.copies(LINKS, (b) => {
+    const [mid, high] = [(LINK.from + LINK.to) / 2, LINK.to - LINK.from];
+    for (const d of [-1, 1]) {
+      b.prism(rrect(LINK.pitch - 1.6 * u, high, 0, 0, d * mid), LINK.t, M.gray, { bevel: 0.7 * u, crease: 100 });
+    }
+  });
+  /** where a hinge is, `s` px from the top of the wheel, and the next one (x and z) */
+  const hinge = [0, 0, 0, 0];
+  const hingeAt = (j: number, s: number) => {
+    const a = Math.max(0, -s / roll.r);
+    hinge[j] = roll.x - Math.max(0, s) + roll.r * Math.sin(a);
+    hinge[j + 1] = roll.z + roll.r * Math.cos(a);
+  };
+  /** the belt has run on by `way`: each link reaches from hinge to hinge */
+  function feed(way: number): void {
+    const all = LINKS * LINK.pitch;
+    for (let i = 0; i < LINKS; i++) {
+      const s = ((((way + i * LINK.pitch) % all) + all) % all) - bend;
+      hingeAt(0, s);
+      hingeAt(2, s - LINK.pitch);
+      links.pose(i, (hinge[0]! + hinge[2]!) / 2, railY, (hinge[1]! + hinge[3]!) / 2, 0, Math.atan2(hinge[1]! - hinge[3]!, hinge[2]! - hinge[0]!), 0);
+    }
+  }
 
   const pieces = lm.pieces.map((p) => p.trim() || p);
   const printOf = (id: number, px: number): Print => k.print(id === lm.config.end ? 'end' : (pieces[id] ?? ''), px, 600);
@@ -352,6 +558,10 @@ async function build(k: Kit): Promise<Rig> {
   let view: StepView | null = null;
   let pos = -1;
   let top12 = new Int32Array(TOP);
+  /** the turn the main shaft is in, 0 to 1; how many it has made; and whether the drums are out of date */
+  let turn = 1;
+  let turns = 0;
+  let stale = false;
   let probs = new Float32Array(1);
   const odds = new Float32Array(TOP);
   const due = new Float32Array(layers * N).fill(1e9);
@@ -360,8 +570,10 @@ async function build(k: Kit): Promise<Rig> {
   let clock = 0;
   let heat = 0;
   let written = 0;
-  /** the token on its way to the rail, and when it lands */
+  /** the token on its way to the belt, and when it lands */
   let pending = -1;
+  /** the main shaft was pressed: the next piece comes as soon as this one is read */
+  let hurry = false;
   let landAt = 0;
   let paused = false;
   /** when the newest token was read, and the one a visitor has picked to come next */
@@ -445,22 +657,11 @@ async function build(k: Kit): Promise<Rig> {
     // (at 0 nothing is drawn: the likeliest is taken, and the model's own numbers are shown)
     for (let r = 0; r < TOP; r++) odds[r] = heat < 0.05 ? probs[top12[r]!]! : odds[r]! / sum;
   }
-  function setDrums(t: number): void {
+  function setBars(): void {
     weigh();
     rows.forEach((row, r) => {
-      const id = top12[r]!;
-      const p = odds[r]!;
-      // on a square-root scale, or the runners-up could not be seen
-      row.to = Math.sqrt(p) * (barMax - 8 * u);
-      row.p = p;
-      row.then = -1;
-      const wait = t ? t + WAVE.drums + r * WAVE.drum : 0;
-      if (id === (row.turn < 1 ? row.next : row.id)) return void (row.wait = wait);
-      // a drum that is turning finishes its turn first
-      if (row.turn > 0 && row.turn < 1) return void (row.then = id);
-      row.next = id;
-      row.turn = 0;
-      row.wait = wait;
+      row.p = odds[r]!;
+      row.len.to = Math.sqrt(row.p) * barMax;
     });
   }
 
@@ -473,7 +674,7 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   /**
-   * Puts a token on the rail. It comes `from` its drum, or up through the rail if it was given.
+   * Puts a token on the belt. It comes `from` its drum, or up through the belt if it was given.
    * Says how many seconds that takes.
    */
   function lay(id: number, kind: Tile['kind'], first: boolean, from: V3 | null): number {
@@ -485,7 +686,7 @@ async function build(k: Kit): Promise<Rig> {
     const fly = from ? Math.max(FLY, Math.hypot(from[0] - endX, from[1] - railY) / SPEED) : FLY;
     tiles[i] = { kind, c: tapeEnd - w / 2, w, print, age: 0, fly, glow: kind === 'word' ? 1 : 0, up: 0, part: new Spring(0, 0, 60), from, pos: kind === 'end' ? -1 : pos + 1 };
     caps.stretch(i, w - 20 * u);
-    for (const c of tileInk) c.at(i, 0, 0, -900, 0);
+    inks.at(tileInk + i, 0, 0, -900, 0);
     return fly;
   }
 
@@ -520,7 +721,7 @@ async function build(k: Kit): Promise<Rig> {
   }
   /** Runs ahead without showing it: a page never opens on an idle machine. */
   function skip(words: number, t: number): void {
-    // (a token on its way to the rail arrives first)
+    // (a token on its way to the belt arrives first)
     if (pending >= 0) read(pending, t);
     pending = -1;
     for (let guard = 0; guard < 300 && mode !== 'rest' && written < words; guard++) {
@@ -529,7 +730,7 @@ async function build(k: Kit): Promise<Rig> {
       pending = -1;
     }
     for (const x of tiles) if (x) x.age = 9;
-    setDrums(t);
+    stale = true;
   }
 
   // ------------------------------------------------------------------ drawing it
@@ -537,6 +738,7 @@ async function build(k: Kit): Promise<Rig> {
     tape.to = tapeEnd;
     if (all) tape.set(tapeEnd);
     else tape.step(dt);
+    feed(tape.x);
     const left = -W / 2 - k.left - 60;
     for (let j = Math.max(0, made - TILES); j < made; j++) {
       const i = j % TILES;
@@ -546,14 +748,14 @@ async function build(k: Kit): Promise<Rig> {
       let y = railY;
       let z = railZ + tileT / 2;
       if (x < left) {
-        if (onRail[i]) for (const c of [caps, ...tileInk]) c.at(i, 0, 0, -900, 0);
-        onRail[i] = 0;
+        if (onBelt[i]) away(i);
+        onBelt[i] = 0;
         continue;
       }
-      onRail[i] = 1;
+      onBelt[i] = 1;
       const a = clamp(t.age / t.fly);
       if (a < 1) {
-        // off its drum, across to its place over the rail, and down onto it
+        // off its drum, across to its place over the belt, and down onto it
         if (t.from) {
           x = mix(t.from[0], x, ramp(0, 0.86, a));
           y = mix(t.from[1], railY, ramp(0.04, 0.9, a));
@@ -566,49 +768,55 @@ async function build(k: Kit): Promise<Rig> {
       t.part.to = t.pos >= 0 && !lit ? Math.min(1, drawn[t.pos]! / mostDrawn) ** 1.5 : 0;
       if (all) t.part.set(t.part.to);
       else t.part.step(dt);
-      z += 6 * u * ramp(0, 1, t.up) + (small ? 11 : 16) * u * t.part.x;
+      z += Math.min(LIFT, 6 * u * ramp(0, 1, t.up) + LIFT * t.part.x);
       caps.at(i, x, y, z);
       // a tile is red while it is the newest one or looked at
       const red = lit || (t.kind === 'word' && key < 0 && looked < 0 && j === made - 1) ? 1 : 0;
       t.glow = all ? red : ease(t.glow, red, FOLLOW.color, dt);
       caps.tint(i, blend(t.kind === 'term' ? HUE.graphite : t.kind === 'end' ? HUE.gray : HUE.white, HUE.red, Math.max(t.glow, 0.42 * t.part.x)));
-      const light = t.kind !== 'word' || t.glow > 0.5 ? 1 : 0;
-      tileInk[light].print(i, t.print, type, x, y, z + tileT / 2 + 0.3);
-      tileInk[light ? 0 : 1].at(i, 0, 0, -900, 0);
+      inks.print(tileInk + i, t.print, type, x, y, z + tileT / 2 + 0.3);
+      ink(tileInk + i, t.kind !== 'word' || t.glow > 0.5);
     }
   }
 
+  /** One turn of the main shaft: every drum rolls over to the next word, and the slides set off with it. */
   function showRows(f: Frame, all: boolean): void {
-    const px = Math.min(15 * u, drum * 0.54);
-    rows.forEach((row, r) => {
-      if (all && row.then >= 0) [row.next, row.then, row.turn] = [row.then, -1, 0];
-      if (row.turn < 1 && (all || f.t >= row.wait)) {
-        row.turn = all ? 1 : Math.min(1, row.turn + f.dt / TURN);
-        if (row.turn >= 1) {
-          row.id = row.next;
-          if (row.then >= 0) [row.next, row.then, row.turn] = [row.then, -1, 0];
-        }
+    if (stale && (all || (turn >= 1 && f.t >= readAt + TURN.wait))) {
+      stale = false;
+      turn = 0;
+      rows.forEach((row, r) => ([row.id, row.next] = [row.next, top12[r]!]));
+      setBars();
+    }
+    if (turn < 1) {
+      turn = all ? 1 : Math.min(1, turn + f.dt / TURN.time);
+      if (turn >= 1) {
+        // (the wheels are back where they were after 80 turns)
+        turns = (turns + 1) % 80;
+        for (const row of rows) row.id = row.next;
       }
-      const a = row.turn < 1 ? (ramp(0, 1, row.turn) * Math.PI) / 2 : 0;
+    }
+    const part = turn < 1 ? ramp(0, 1, turn) : 0;
+    drive(turns + part);
+    const a = (part * Math.PI) / 2;
+    const px = Math.min(15 * u, drum * 0.56);
+    rows.forEach((row, r) => {
       const y = rowY(r);
-      drums.pose(r, drumX, y, drumZ, a, 0, 0);
-      const hot = r === 0 ? 1 : 0;
-      drums.tint(r, HUE.red, hot);
-      const put = (at: number, id: number, turn: number) => {
-        drumInk[hot ? 0 : 1].at(at, 0, 0, -900, 0);
-        if (id < 0) return void drumInk[hot].at(at, 0, 0, -900, 0);
+      const hot = r === 0;
+      drums.pose(r, drumX, y, drumZ, a, 0, 0).tint(r, HUE.red, hot ? 1 : 0);
+      const put = (at: number, id: number, turned: number) => {
+        if (id < 0) return void inks.at(at, 0, 0, -900, 0);
         const p = printOf(id, px);
-        drumInk[hot].printFace(at, p, Math.min(px, (drumW - 12 * u) / p.w), drumX, y, drumZ, turn, drum / 2 + 0.3);
+        inks.printFace(at, p, Math.min(px, (drumW - 16 * u) / p.w), drumX, y, drumZ, turned, drum / 2 + 0.3);
+        ink(at, hot);
       };
-      put(r * 2, row.id, a);
-      put(r * 2 + 1, row.turn < 1 ? row.next : -1, a - Math.PI / 2);
-      // (the bar sets off with its drum, and its number counts along with it)
-      if (all || f.t >= row.wait) row.len.to = row.to;
-      const w = all ? row.len.set(row.to).x : Math.max(0, row.len.step(f.dt));
-      bars.at(r, barX + (8 * u + w) / 2, y, colZ + plate + 7.5 * u).stretch(r, w);
-      bars.tint(r, HUE.red, hot);
-      const p = k.print(share(Math.abs(w - row.to) < 0.4 * u ? row.p : (w / (barMax - 8 * u)) ** 2), label, 600);
-      shares.print(r, p, label, barX + barMax + 6 * u + (p.w * label) / 2, y, colZ + plate + 0.5);
+      put(r * 3, row.id, a);
+      put(r * 3 + 1, turn < 1 ? row.next : -1, a - Math.PI / 2);
+      const w = all ? row.len.set(row.len.to).x : Math.max(0, row.len.step(f.dt));
+      bars.at(r, barX + w / 2 - 4 * u, y, barZ).stretch(r, w).tint(r, HUE.red, hot ? 1 : 0);
+      // (the number counts along with its slide)
+      const p = k.print(share(Math.abs(w - row.len.to) < 0.4 * u ? row.p : (w / barMax) ** 2), label, 600);
+      inks.print(r * 3 + 2, p, label, right - 12 * u - (p.w * label) / 2, y, face + 0.5);
+      ink(r * 3 + 2, true);
     });
   }
 
@@ -626,12 +834,12 @@ async function build(k: Kit): Promise<Rig> {
       const moved = follow(pinTo, pinAim, pinV, pinZ, i, FOLLOW.key, f.dt, all);
       if (!moved && Math.abs(d) < 0.004) continue;
       pinGlow[i] = Math.abs(d) < 0.004 ? pinRed[i]! : pinGlow[i]! + d * fade;
-      if (moved) raise(pins, foot.pins, i, Math.floor(i / (heads * perHead)), pinZ[i]!);
+      if (moved) raise(i, Math.floor(i / (heads * perHead)), pinZ[i]!);
       shadePin(i);
     }
     for (let i = 0; i < unitZ.length; i++) {
       if (!follow(unitTo, unitAim, unitV, unitZ, i, FOLLOW.unit, f.dt, all)) continue;
-      raise(units, foot.units, i, Math.floor(i / ff), unitZ[i]!);
+      raise(PINS + i, Math.floor(i / ff), unitZ[i]!);
       shadeUnit(i);
     }
   }
@@ -689,8 +897,8 @@ async function build(k: Kit): Promise<Rig> {
       for (let r = N - 1; r >= 0; r--) {
         for (let n = 0; n < heads * (r + 1); n++) {
           const i = pinAt(l, Math.floor(n / (r + 1)), r, n % (r + 1));
-          const y = foot.pins[i * 3 + 1]!;
-          const z = foot.pins[i * 3 + 2]!;
+          const y = foot[i * 3 + 1]!;
+          const z = foot[i * 3 + 2]!;
           // from its foot to its head, where they are seen on the page
           const near = z / (eye.z - z);
           const top = y + pinZ[i]! * sin;
@@ -699,7 +907,7 @@ async function build(k: Kit): Promise<Rig> {
           const y1 = top + (top - eye.y) * far;
           const half = (deep / 2) * cos;
           if (py < Math.min(y0, y1) - half || py > Math.max(y0, y1) + half) continue;
-          const x = foot.pins[i * 3]!;
+          const x = foot[i * 3]!;
           const along = Math.abs(y1 - y0) < 0.01 ? 1 : clamp((py - y0) / (y1 - y0));
           if (Math.abs(x + (x - eye.x) * mix(near, far, along) - px) < pitch / 2) return i;
         }
@@ -741,11 +949,22 @@ async function build(k: Kit): Promise<Rig> {
   const fill = (text: string, values: Record<string, string | number>): string => text.replace(/\{(\w+)\}/g, (_, name: string) => String(values[name]));
   const tells = copy.tells;
   if (!small) {
-    const y0 = readY + 36 * u;
-    k.tell({ x: spineX, y: (y0 + top) / 2, z: spineZ(0) + 6 * u, w: comb, h: top - y0, ...tells.wires, exact: fill(tells.wires.exact, { dim }) });
+    k.tell({ x: spineX, y: (runY + top) / 2, z: wireZ + wire, w: comb, h: top - runY, ...tells.wires, exact: fill(tells.wires.exact, { dim }) });
+    k.tell({
+      x: roll.x, y: railY + railH / 2 + 20 * u, z: roll.z + 9 * u, w: 18 * u, h: 30 * u, name: 'The feed motor',
+      plain: 'It moves the text to the left by exactly the width of the newest piece.', exact: 'One piece is one token: a word, or a part of one.',
+    });
   }
-  k.tell({ x: readX, y: readY, z: readZ + 7 * u, w: 62 * u, h: 13 * u, ...tells.reader });
-  k.tell({ x: colX, y: colTop - colHead / 2, z: colZ + plate, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab }) });
+  k.tell({ x: readX, y: readY, z: readZ, w: 56 * u, h: 12 * u, ...tells.reader });
+  k.tell({
+    x: mainX, y: (mainTop + colBottom) / 2, z: shaftZ, w: 14 * u, h: mainTop - colBottom + 40 * u, name: 'The main shaft',
+    plain: 'One turn for each new piece of text. It drives the four layers and all the drums.', exact: `Worms, ${DRUM.starts} starts on ${DRUM.teeth} teeth: a quarter turn for each drum.`,
+  });
+  k.tell({
+    x: barX + barMax / 2, y: colBottom + (colH - colHead) / 2, z: barZ, w: barMax, h: colH - colHead - 10 * u, name: 'The slides',
+    plain: 'The farther a slide is out, the likelier it is that its piece of text comes next.', exact: 'The scale is a square root, so that small chances can be seen.',
+  });
+  k.tell({ x: colX, y: colTop - colHead / 2, z: face, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab }) });
   for (let l = 0; l < layers; l++) {
     const { y, z, sin, cos } = bands[l]!;
     const up = keysY + (N * deep) / 2;
@@ -778,7 +997,7 @@ async function build(k: Kit): Promise<Rig> {
     eye = from;
     const r = rowAt(px, py);
     if (r >= 0) {
-      const id = top12[r]!;
+      const id = rows[r]!.next;
       candidate.y = rowY(r);
       candidate.name = word(id);
       candidate.plain = fill(mode === 'write' && !calm ? tells.candidate.plain : tells.candidate.only, { share: percent(odds[r]!) });
@@ -799,6 +1018,26 @@ async function build(k: Kit): Promise<Rig> {
     }
     return null;
   };
+
+  // ------------------------------------------------------------------ what is said meanwhile
+  let saidAt = -9;
+  let topic = 0;
+  function talk(t: number): void {
+    if (calm) return k.say('A finished definition, written one piece at a time.');
+    if (t - saidAt < LINE || pos < 0) return;
+    saidAt = t;
+    if (mode === 'rest') return k.say('The definition is finished. The next term follows.');
+    if (mode === 'read') return k.say('The model reads the term it has to define.');
+    const newest = word(ids[pos]!);
+    topic = (topic + 1) % 3;
+    if (topic === 1) return k.say(`The four layers read ${newest} and look back from there.`);
+    if (topic === 2) {
+      let best = 0;
+      for (let p = 0; p < pos; p++) if (drawn[p]! > drawn[best]!) best = p;
+      if (key < 0 && looked < 0) return k.say(`${newest} draws most on ${word(ids[best]!)}, which stands up on the belt.`);
+    }
+    k.say(`After ${newest}, the likeliest next piece is ${word(top12[0]!)}, with ${percent(odds[0]!)}.`);
+  }
 
   // ------------------------------------------------------------------ its controls
   const panel = k.slot?.querySelector<HTMLElement>('[data-panel]');
@@ -829,7 +1068,7 @@ async function build(k: Kit): Promise<Rig> {
     const slide = on('[data-model-heat]', 'input', (el) => {
       heat = Number((el as HTMLInputElement).value);
       out.textContent = heat.toFixed(2).replace(/0$/, '').replace(/\.0$/, '');
-      setDrums(0);
+      if (!stale) setBars();
       if (!calm) return;
       begin(subject);
       settled = held = false;
@@ -858,24 +1097,31 @@ async function build(k: Kit): Promise<Rig> {
         clock -= f.dt;
         if (pending >= 0 && f.t >= landAt) {
           read(pending, f.t);
-          setDrums(f.t);
+          stale = true;
           pending = -1;
+        }
+        if (hurry && pending < 0) {
+          clock = Math.min(clock, 0.3);
+          hurry = false;
         }
         if (clock <= 0 && pending < 0 && key < 0 && looked < 0 && (row < 0 || wanted >= 0 || mode !== 'write')) advance(f.t);
       }
       eye = f.eye;
       look(f);
-      showWork(all ? 9 : f.t - readAt);
       showTiles(f.dt, all);
       showRows(f, all);
       showKeys(f, all);
+      talk(f.t);
       return !still;
     },
     press(x, y) {
       Object.assign(gaze, { x, y, left: LOOK, tap: true });
       const r = rowAt(x, y);
-      if (r < 0 || mode !== 'write' || still || pending >= 0) return;
-      wanted = top12[r]!;
+      if (mode !== 'write' || still) return;
+      // (a press on the main shaft asks for the next piece at once)
+      if (Math.abs(pointAt(x, y, shaftZ, eye).x - mainX) < 9 * u && y < mainTop) return void (hurry = true);
+      if (r < 0 || pending >= 0) return;
+      wanted = rows[r]!.next;
       clock = Math.min(clock, 0.1);
     },
     dispose() {

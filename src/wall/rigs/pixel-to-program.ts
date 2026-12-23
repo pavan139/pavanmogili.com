@@ -1,12 +1,15 @@
 /**
  * pixel-to-program: a program is read one token at a time, and draws its picture in pins.
  *
- * The program is written on a chain of tiles that runs up through a reading head. The head comes
- * down on each tile, and the sign in it says what the token stands for. The numbers of a shape set
- * two calipers on the rulers of the screen: where the shape begins, and how far it reaches. A low
- * ridge in the pins follows the jaws. Once an instruction is complete, the pins of the shape come
- * forward in its color, row by row and in each row from the left. There is one pin for each pixel
- * of the 32 by 32 image.
+ * The program is written on a chain of tiles that runs up through a reading frame, and the sign in
+ * the frame says what the token stands for. The numbers of a shape set the pointers on the rulers of
+ * the screen: where the shape begins, and how far it reaches. A low ridge in the pins follows them.
+ * Once an instruction is complete, an arm goes down over the screen, and behind it the pins of the
+ * shape come forward in its color. There is one pin for each pixel of the 32 by 32 image. As the arm
+ * goes back up, it takes the picture with it.
+ *
+ * What drives what: a motor on the axle of the lower drum moves the chain by one tile for each sixth
+ * of a turn. The arm hangs on a screw, and a turn of the screw is two rows of pins.
  *
  * The program and the rules are the project's (its scene.py): a shape has a kind, a color, x, y,
  * width and height, in pixels from the upper left corner; a pixel belongs to an ellipse when its
@@ -15,6 +18,8 @@
  */
 import { circle, rrect, slot, type V2 } from '../build';
 import type { Print } from '../labels';
+import { motor } from '../machine';
+import { screwTurn } from '../mechanics';
 import { clamp, type Eye, type Frame, type Kit, mix, pointAt, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips } from '../shared';
 import { HUE, M } from '../surf';
@@ -41,12 +46,16 @@ const RULED = 28;
 const PLAIN = 9;
 const FRAME = SIDE * P + RULED + PLAIN;
 /** how far the pins come out for a rectangle, and for the rim and the middle of an ellipse */
-const FLAT = 28;
-const RIM = 10;
-const DOME = 52;
+const FLAT = 17;
+const RIM = 9;
+const DOME = 25;
 /** height of the ridge that follows the jaws, and of the bump under the pointer */
-const RIDGE = 4.5;
-const BUMP = 8;
+const RIDGE = 4;
+const BUMP = 5;
+/** the screw of the arm, how high the arm is, and the row it waits at */
+const SCREW = { x: 62, z: 62 };
+const ARM = FACE + DOME + BUMP + 2;
+const PARK = -0.4;
 
 // ------------------------------------------------------------------ the chain
 /**
@@ -70,27 +79,20 @@ const hingeY = (u: number) => (up(u) + Math.sin(around(u))) * T;
 const hingeZ = (u: number) => AXLE + Math.cos(around(u)) * T;
 
 // ------------------------------------------------------------------ time, in seconds
-/**
- * The beat: the chain brings a tile, the head sets off a little before it is there, has read it a
- * little after, and is on its way up when the chain brings the next one.
- */
-const BRING = 0.44;
-const EARLY = 0.22;
-const TOUCH = 0.12;
-const NEXT = 0.24;
-/** from the last number of a shape to its first row, from row to row, and until the next tile */
-const AFTER = 0.3;
-const ROW = 0.07;
-const SETTLE = 0.3;
-/** a pin sets off this much of a row later than the one to its left */
-const LAG = 0.2;
-/** from row to row as the image goes back */
-const BACK = 0.03;
+/** the chain brings a tile, it is read, and the next one comes */
+const BRING = 0.46;
+const TOUCH = 0.1;
+const NEXT = 0.26;
+/** the arm goes to the first row of a shape, over its rows, and rests; and the way back up */
+const AFTER = 1.1;
+const ROW = 0.17;
+const SETTLE = 0.5;
+const BACK = 2.8;
 /** before the first token, and at the end */
 const REST = 0.6;
 const HOLD = 2.9;
 /** how fast the pins follow, per second */
-const FOLLOW = 10;
+const FOLLOW = 9;
 
 interface Tile {
   word: string;
@@ -115,27 +117,49 @@ function build(k: Kit): Rig {
   s.slab(FRAME - 4, ruler, 3, M.graphite, { at: [cx, Y0 + 7 + ruler / 2, 34], bevel: 0.6 });
   s.slab(ruler, FRAME - 5 - ruler, 3, M.graphite, { at: [X0 - 7 - ruler / 2, cy - (ruler + 1) / 2, 34], bevel: 0.6 });
   for (let i = 0; i <= SIDE; i += 4) {
-    const long = i % 8 ? 3 : 5;
+    const long = i % 8 ? 2.6 : 4;
     s.prism(rrect(0.9, long), 0.4, M.white, { at: [X0 + i * P, Y0 + 7.6 + long / 2, 37], bevel: 0 });
     s.prism(rrect(long, 0.9), 0.4, M.white, { at: [X0 - 7.6 - long / 2, Y0 - i * P, 37], bevel: 0 });
     if (i % 8) continue;
-    s.label(String(i), 10, { at: [X0 + i * P, Y0 + 16.5, 37], ink: 'light', align: 'center' });
-    s.label(String(i), 10, { at: [X0 - 19.6, Y0 - i * P - 3.6, 37], ink: 'light', align: 'center' });
+    // (the last one keeps clear of the bearing of the screw)
+    s.label(String(i), 10.5, { at: [X0 + i * P - (i === SIDE ? 5 : 0), Y0 + 16.3, 37], ink: 'light', align: 'center' });
+    s.label(String(i), 10.5, { at: [X0 - 18.6, Y0 - i * P - 3.8, 37], ink: 'light', align: 'center' });
   }
-  // (less lacquer than white enamel has, so that a painted pin keeps its color in the light)
-  const pins = k.copies(SIDE * SIDE, (b) => void b.prism(rrect(P - 0.8, P - 0.8), PIN, { ...M.white, k: 0.35 }, { bevel: 0.7, crease: 100 }));
+  const pins = k.copies(SIDE * SIDE, (b) => void b.prism(rrect(P - 0.8, P - 0.8), PIN, { ...M.white, k: 0.35 }, { bevel: 0 }));
   for (let p = 0; p < SIDE * SIDE; p++) pins.at(p, X0 + ((p % SIDE) + 0.5) * P, Y0 - (Math.floor(p / SIDE) + 0.5) * P, FACE - PIN);
-  // the jaws of the calipers: a measuring edge at x = 0, the image below it, the jaw to one side
-  const jaws = (side: number) => k.copies(2, (b) => void b.prism([[0, 1], [0, 13.5], [side * 9, 13.5], [side * 9, 7], [side * 2, 1]], 8, M.steelY, { bevel: 0.9 }));
-  const before = jaws(-1);
-  const after = jaws(1);
+  // the pointers, two on each ruler, and the rods they slide on
+  const pointers = k.copies(4, (b) => void b.prism([[0, 0.6], [4.2, 5.5], [4.2, 13], [-4.2, 13], [-4.2, 5.5]], 8, M.steelY, { bevel: 0.9 }));
+  s.rod([X0 - 5, Y0 + 9.6, 41.5], [X0 + SIDE * P + 5, Y0 + 9.6, 41.5], 1.5, M.rod);
+  s.rod([X0 - 9.6, Y0 + 5, 41.5], [X0 - 9.6, Y0 - SIDE * P - 5, 41.5], 1.5, M.rod);
+
+  // ------------------------------------------------------------------ the arm
+  const LEAD = 2 * P;
+  const reach = { top: Y0 + 14, foot: Y0 - SIDE * P - 8 };
+  s.rod([X0 + SIDE * P + 4.6, reach.top, 40], [X0 + SIDE * P + 4.6, reach.foot, 40], 2.6, M.rod);
+  for (const y of [reach.top + 3, reach.foot - 1]) s.box(17, 7, SCREW.z + 2, M.black, { at: [SCREW.x - 1, y, 5 + (SCREW.z + 2) / 2], bevel: 1 });
+  const screw = k.part(
+    (b) => b.in({ rot: [Math.PI / 2, 0, 0] }, (q) => {
+      for (const a of [0, Math.PI]) q.thread(3.4, LEAD, reach.top - reach.foot, M.steel, { rot: [0, 0, a], segs: 9, deep: 1.1 });
+      q.cyl(4.6, 5, M.turned, { at: [0, 0, -11.5], segs: 16, bevel: 0.8 });
+    }),
+    { at: [SCREW.x, reach.top, SCREW.z] },
+  );
+  const arm = k.part((b) => {
+    const edge = X0 - 3;
+    b.prism(rrect(SCREW.x - 8 - edge, 9, 2, (SCREW.x - 8 + edge) / 2, 0), 7, M.graphite, { at: [0, 0, ARM], bevel: 1.1 });
+    b.box(SCREW.x - 14 - edge, 1.6, 1.4, M.steel, { at: [(SCREW.x - 14 + edge) / 2, 0, ARM + 7.4], bevel: 0.4 });
+    b.box(18, 20, 14, M.black, { at: [SCREW.x - 13, 0, ARM + 1], bevel: 1.4 });
+    b.box(13, 14, 20, M.brass, { at: [SCREW.x + 0.5, 0, SCREW.z + 2], bevel: 1.2 });
+    b.box(10, 18, 34, M.black, { at: [X0 + SIDE * P + 4.6, 0, 53], bevel: 1 });
+    for (const y of [-6, 6]) b.cyl(1.9, 1.2, M.steel, { at: [SCREW.x - 13, y, ARM + 8], segs: 10, bevel: 0.4 });
+  });
 
   // ------------------------------------------------------------------ the chain and the head
   for (const d of [-1, 1]) s.prism(slot(0, (-RUN / 2) * T, 0, (RUN / 2) * T, 40, 6), 3.5, M.steelY, { at: [XT + d * 40 - 1.75, 0, AXLE], rot: [0, Math.PI / 2, 0], bevel: 0.7, back: true });
   const drums = k.copies(2, (b) => {
     b.in({ rot: [0, Math.PI / 2, 0] }, (q) => {
       q.prism(circle(T - 1.6, 0, 0, 6), 72, M.black, { at: [0, 0, -36], bevel: 0 });
-      q.cyl(4, 88, M.turned, { at: [0, 0, -44], segs: 12, bevel: 0.7, back: true });
+      q.cyl(4, 87, M.turned, { at: [0, 0, -44], segs: 12, bevel: 0.7, back: true });
     });
   });
   const tiles = k.copies(TILES, (b) => {
@@ -144,15 +168,16 @@ function build(k: Kit): Rig {
   });
   const inks = { dark: k.prints(TILES, 'dark'), light: k.prints(TILES, 'light') };
 
-  // the head slides on two posts, and carries the sign
+  motor(s, 22, 12, { at: [XT + 44, (-RUN / 2) * T, AXLE - 11], rot: [0, 0, Math.PI] });
+
+  // the reading frame, screwed to the sides of the chain, with the sign in it
   const headY = (HEAD + 0.5 - RUN / 2) * T - 1;
-  for (const d of [-1, 1]) s.rod([XT + d * 46, headY, 5], [XT + d * 46, headY, FRONT + 18], 2.4, M.rod);
-  const head = k.part((b) => {
-    b.prism(rrect(102, 27, 3), 9, M.black, { bevel: 1, holes: [rrect(74, T + 0.6, 1, 0, 1.4)] });
-    b.prism(rrect(102, 26, 3), 18, M.black, { at: [0, -24.5, 0], bevel: 1, holes: [rrect(64, 16.4, 1.5)] });
-  });
-  const sign = new Flips(k, 1, { w: 61.5, h: 14.4, px: 12 }, head);
-  sign.at(0, 0, -24.5, 9.8).show(0, 'start').step(0, true);
+  const front = FRONT + 1.2;
+  s.prism(rrect(89, 27, 3, XT, headY), 8, M.black, { at: [0, 0, front], bevel: 1, holes: [rrect(74, T + 0.6, 1, XT, headY + 1.4)] });
+  s.prism(rrect(89, 26, 3, XT, headY - 24.5), 16, M.black, { at: [0, 0, front], bevel: 1, holes: [rrect(64, 16.4, 1.5, XT, headY - 24.5)] });
+  for (const d of [-1, 1]) for (const y of [headY + 1.4, headY - 24.5]) s.cyl(1.8, 1, M.steel, { at: [XT + d * 40.6, y, front + (y < headY ? 16 : 8)], segs: 10, bevel: 0.4 });
+  const sign = new Flips(k, 1, { w: 61.5, h: 14.4, px: 12 });
+  sign.at(0, XT, headY - 24.5, front + 8.6).show(0, 'start').step(0, true);
 
   // ------------------------------------------------------------------ the state of it
   const program = [...PROGRAM];
@@ -167,7 +192,7 @@ function build(k: Kit): Rig {
   const color = new Int32Array(SIDE * SIDE);
   const has = new Int32Array(SIDE * SIDE);
 
-  /** the jaws, in pixels: where the shape begins and ends across, and down */
+  /** the pointers, in pixels: where the shape begins and ends across, and down */
   const left = new Spring(0);
   const right = new Spring(0);
   const top = new Spring(0);
@@ -177,9 +202,7 @@ function build(k: Kit): Rig {
   const ridgeY = new Spring(0);
   const inColumn = new Float32Array(SIDE);
   const inRow = new Float32Array(SIDE);
-  /** how far the head is off the tiles */
-  const lift = new Spring(2.5, 2.5, 150);
-  const springs = [left, right, top, bottom, ridgeX, ridgeY, lift];
+  const springs = [left, right, top, bottom, ridgeX, ridgeY];
 
   /**
    * the place of the chain, in tiles that have passed the head, and how many go by in a second;
@@ -193,13 +216,13 @@ function build(k: Kit): Rig {
   /** seconds since the chain set off for this token, and whether the head has read it */
   let into = -REST;
   let heard = false;
-  /** the shape that comes out (its place in the program, or 0), for how long, and its rows so far */
+  /** the shape that is drawn (its place in the program, or 0), and for how long */
   let shape = 0;
   let since = 0;
-  let sent = 0;
-  /** rows of the last image that have gone back, and for how long they have been going */
-  let cleared = SIDE;
-  let wiped = 0;
+  /** the row the arm is at, the one its move began at, and for how long it has been going back up */
+  let row = PARK;
+  let start = PARK;
+  let wiped = BACK;
 
   // ------------------------------------------------------------------ reading
   function go(to: number): void {
@@ -209,7 +232,8 @@ function build(k: Kit): Rig {
     into = 0;
     heard = false;
     if (token % PROGRAM.length) return;
-    shape = cleared = wiped = ridgeX.to = ridgeY.to = 0;
+    shape = wiped = ridgeX.to = ridgeY.to = 0;
+    start = row;
   }
 
   /** What a token does once the head has read it. */
@@ -229,18 +253,17 @@ function build(k: Kit): Rig {
     if (field === 3) ridgeY.to = 1;
     if (field < FIELDS.length - 1) return;
     shape = i - field;
-    since = sent = 0;
+    since = 0;
+    start = row;
   }
 
-  /** Sends out the pins of the shape whose turn has come after this many rows. */
+  /** Sends out the pins of the shape in this many of its rows. */
   function send(rows: number): void {
     const round = program[shape] === 'ELLIPSE';
     const w = number(shape + 4);
     const h = number(shape + 5);
-    if (sent >= h + w * LAG) return;
-    sent = rows;
-    for (let r = 0; r < h; r++) {
-      for (let c = 0; c < w && r + c * LAG < rows; c++) {
+    for (let r = 0; r < Math.min(h, Math.round(rows)); r++) {
+      for (let c = 0; c < w; c++) {
         const dx = (c + 0.5) / (w / 2) - 1;
         const dy = (r + 0.5) / (h / 2) - 1;
         const inside = 1 - dx * dx - dy * dy;
@@ -255,14 +278,14 @@ function build(k: Kit): Rig {
   /** Seconds until the next token. A complete shape comes out first, and a finished image is held. */
   function stay(i: number): number {
     if (i === LAST) return HOLD;
-    return i && i % FIELDS.length === 0 ? AFTER + (number(i) + number(i - 1) * LAG) * ROW + SETTLE : NEXT;
+    return i && i % FIELDS.length === 0 ? AFTER + number(i) * ROW + SETTLE : NEXT;
   }
 
   function advance(dt: number): void {
     into += dt;
     const i = token % PROGRAM.length;
     // (a longer way takes more time, but less for each tile)
-    const travel = BRING * Math.sqrt(token - from);
+    const travel = BRING * Math.sqrt(token - from) * (token - from > 1.5 ? 1.25 : 1);
     const q = travel ? clamp(into / travel) : 1;
     // it comes to rest at the token, whatever speed it had when it was sent there
     const now = mix(from, token, ramp(0, 1, q)) + carried * travel * q * (1 - q) ** 3 * (1 + 3 * q);
@@ -270,18 +293,22 @@ function build(k: Kit): Rig {
     if (dt) pace = (now - tape) / dt;
     tape = now;
     const there = into - travel;
-    lift.to = there > -EARLY && there < TOUCH + 0.04 ? 0 : 2.5;
     if (!heard && there > TOUCH) {
       heard = true;
       read(i);
     }
-    // the last image goes back from the top down
-    wiped += dt;
-    for (; cleared < Math.min(SIDE, wiped / BACK); cleared++) for (const a of [want, color]) a.fill(0, cleared * SIDE, (cleared + 1) * SIDE);
     if (shape) {
       since += dt;
       if (since > AFTER) ridgeX.to = ridgeY.to = 0;
-      send((since - AFTER) / ROW);
+      const first = number(shape + 3);
+      const high = number(shape + 5);
+      row = mix(start, first - 0.5, ramp(0, AFTER, since)) + (high + 1) * ramp(AFTER, AFTER + high * ROW, since);
+      if (since > AFTER) send(row - first);
+    } else if (wiped < BACK) {
+      // the last image goes back in behind the arm on its way up
+      wiped += dt;
+      row = mix(start, PARK, ramp(0, BACK, wiped));
+      for (const a of [want, color]) a.fill(0, Math.max(0, Math.ceil(row)) * SIDE);
     }
     if (heard && there > TOUCH + stay(i)) go(token + 1);
   }
@@ -293,8 +320,9 @@ function build(k: Kit): Rig {
     color.fill(0);
     for (let i = 0; i <= LAST; i++) {
       read(i);
-      if (shape) send(Infinity);
+      if (shape) send(SIDE);
     }
+    row = number(shape + 3) + number(shape + 5) + 0.5;
     ridgeX.to = ridgeY.to = 0;
     for (const q of springs) q.set(q.to);
     tape = from = token;
@@ -318,10 +346,10 @@ function build(k: Kit): Rig {
 
   function draw(f: Frame, all: boolean): void {
     for (const q of springs) q.step(f.dt);
-    before.pose(0, X0 + left.x * P, Y0, 37.3, 0, 0, 0);
-    after.pose(0, X0 + right.x * P, Y0, 37.3, 0, 0, 0);
-    after.pose(1, X0, Y0 - top.x * P, 37.3, 0, 0, Math.PI / 2);
-    before.pose(1, X0, Y0 - bottom.x * P, 37.3, 0, 0, Math.PI / 2);
+    [left, right].forEach((q, i) => pointers.pose(i, X0 + q.x * P, Y0, 37.3, 0, 0, 0));
+    [top, bottom].forEach((q, i) => pointers.pose(2 + i, X0, Y0 - q.x * P, 37.3, 0, 0, Math.PI / 2));
+    arm.position.y = Y0 - row * P;
+    screw.rotation.y = -screwTurn(row * P, LEAD);
     for (let c = 0; c < SIDE; c++) {
       inColumn[c] = RIDGE * ridgeX.x * edge(c, left.x, right.x);
       inRow[c] = RIDGE * ridgeY.x * edge(c, top.x, bottom.x);
@@ -365,9 +393,29 @@ function build(k: Kit): Rig {
       inks[chain[i]!.ink].printFace(i, chain[i]!.print, 12, XT, y, z, turn, 2.5);
     }
     for (const d of [0, 1]) drums.pose(d, XT, (d - 0.5) * RUN * T, AXLE, -tape * (Math.PI / 3), 0, 0);
-    head.position.set(XT, headY, FRONT + 1.3 + lift.x);
     sign.step(f.dt, all);
+    const i = token % PROGRAM.length;
+    k.say(
+      all || i === LAST
+        ? 'The program has run to its end, and the picture is complete.'
+        : i < 3
+          ? 'The program is a row of words and numbers, read one at a time.'
+          : i < 6 || (i === 6 && !shape)
+            ? 'A color, a place and a size: that is one shape.'
+            : i < 9
+              ? 'The arm draws the shape, one row of pins after the other.'
+              : i < 12 || !shape
+                ? 'The next shape is written the same way.'
+                : 'The arm draws it too. A later shape covers an earlier one.',
+    );
   }
+
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: XT, y: 28, z: FRONT, w: 80, h: 150, name: 'Program', plain: 'One word or number on each tile. Together they describe the picture.', exact: `${PROGRAM.length} tokens: kind, color, x, y, width, height` });
+  k.tell({ x: XT, y: headY - 12, z: front + 16, w: 90, h: 54, name: 'Reader', plain: 'It reads the tile behind it, and its sign says what the tile stands for.', exact: 'a parser with a fixed order of fields' });
+  k.tell({ x: middle[0], y: middle[1], z: FACE, w: SIDE * P, h: SIDE * P, name: 'Picture', plain: 'One pin for each pixel. A click moves the rectangle and runs the program again.', exact: '32 x 32 pixels, origin in the upper left corner' });
+  k.tell({ x: middle[0], y: Y0 + 12, z: 40, w: SIDE * P, h: 22, name: 'Pointers', plain: 'They show where the shape begins and how far it reaches.', exact: 'from x to x + width, in pixels; the same for y' });
+  k.tell({ x: SCREW.x, y: 0, z: SCREW.z, w: 16, h: 200, name: 'Screw', plain: 'With every turn, the arm on it moves down by two rows of pins.', exact: 'two threads side by side: one turn = two of 32 rows' });
 
   let settled = false;
   let eye: Eye = { x: 0, y: 0, z: 1000 };
@@ -403,4 +451,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, reach: [162, 60], build } satisfies RigModule;

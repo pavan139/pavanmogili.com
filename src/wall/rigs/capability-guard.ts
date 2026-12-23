@@ -1,452 +1,355 @@
 /**
- * One key and two locks.
+ * Two permissions, one made from the other, and one bar that has to move both of their counters.
  *
- * What a signed capability lets an agent's tool call do, as a lock and its key. The key was cut
- * for note a, and for a single write:
+ * An agent was given a signed permission for a few writes, and made a smaller one from it for a
+ * helper. In the project, each call with the smaller one is charged to both, and it works only
+ * while both of them do. Here that is a machine:
  *
- *  - in its own lock it turns a quarter. The wheel of the lock drives a rack, and the pen on the
- *    rack writes a line of 24 marks: the demo of the project appends 24 bytes;
- *  - that was its only write. The counter goes to 0 and a bolt sinks into the wheel. When the key is
- *    turned again it only leans on the bolt, as the project turns a repeated request away;
- *  - the lock of note b has its groove on the other side. The rib on the blade meets the face of
- *    that lock, so the key does not go all the way in, and nothing behind it moves.
+ *  - a request of the helper is one stroke of the red bar. Its two pawls turn both counters on by one
+ *    tooth, and the pen on it writes a line. Either all of that happens or none of it;
+ *  - a counter at 0 has its pin against a stop, so it cannot turn, and with it the bar stands still;
+ *  - a bolt cancels the agent's permission. It holds that counter, and so the helper is stopped too,
+ *    whatever its own counter says.
  *
- * An arm carries the key. It swings on a column that also slides, and its wrist shows the key from
- * the side on the way from one lock to the other. A click on a lock sends the key there.
+ * What drives what: a spring pushes the bar, and a cam holds it back. Once round for the cam is one
+ * request: it lets the bar go as far as the counters let it, and brings it back. On the way back the
+ * pawls slide over the teeth, a second pawl holds each counter, and a finger on the bar pulls the note on.
  */
-import { circle, gearOutline, sector, soften, type Builder, type V2 } from '../build';
-import { SIZE, Spring, clamp, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
-import { Flips } from '../shared';
-import { Grain, M, type Surf } from '../surf';
+import { circle, rrect, soften, type V2 } from '../build';
+import { coil, cylinder, flange, LYING, pivot, rail } from '../machine';
+import { Cam, pawlDrop, ratchetOutline, TAU } from '../mechanics';
+import { ease, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { plate } from '../shared';
+import { M, type Surf } from '../surf';
 
-/** what the demo appends: one mark for each byte */
-const BYTES = 24;
+/** The two permissions, and how many writes each of them is good for. */
+const GRANTS = [
+  { name: 'agent', uses: 3, x: -84 },
+  { name: 'helper', uses: 2, x: 92 },
+] as const;
+/** What happens in a round: requests of the helper, and in every second round the agent's permission is canceled. */
+type Step = 'ask' | 'cancel' | 'rest' | 'renew';
+const ROUNDS: readonly (readonly Step[])[] = [
+  ['ask', 'ask', 'ask', 'rest', 'renew'],
+  ['ask', 'cancel', 'ask', 'rest', 'renew'],
+];
+/** Seconds: the cam sets off after the first of these, goes round once in the second, and the step takes the third. */
+const SETOFF = 0.7;
+const ROUND = 4;
+const LASTS: Record<Step, number> = { ask: 6.6, cancel: 3, rest: 2.4, renew: 3 };
 
-/** the locks stand this far to the left and right; the arm turns about a column between them */
-const LOCK = { x: 96, y: 20 };
-const COLUMN = -5;
-const REACH = Math.hypot(LOCK.x, LOCK.y - COLUMN);
-/** from upright to a lock */
-const SWING = Math.PI / 2 - Math.atan2(LOCK.y - COLUMN, LOCK.x);
-const QUARTER = Math.PI / 2;
+/** A counter: its teeth, their size, and where a pawl presses on one of them. */
+const TEETH = 12;
+const PITCH = TAU / TEETH;
+const R = 56;
+const DEEP = 7;
+const PRESS = 52;
+const Y = 48;
+/** the pawl of the bar is at the lowest tooth: it takes it as far to the right as it stood to the left */
+const FROM = -Math.PI / 2 - PITCH / 2;
+const STROKE = 2 * PRESS * Math.sin(PITCH / 2);
+/** the pawl that holds a counter, and how a pawl lies: from its tip to its pivot, at the lowest tooth */
+const HOLD = Math.PI / 4;
+const BACK: V2 = [-24, -9];
+const PAWL = Math.hypot(...BACK);
+/** the teeth stand so that one of them has its steep side at the tip of the pawl */
+const PHASE = FROM + (PITCH * 0.12 * (R - PRESS)) / DEEP;
+/** how far the bar gets when a counter holds it */
+const GIVE = 1.4;
 
-/** heights above the wall */
-const PLATE = 8;
-const FACE = 25;
-/** the key along its shank, from the middle of its collar: the tip, where the rib ends, the bow */
-const KEY = { collar: 8, tip: 52, rib: 34, bow: 31, r: 20 };
-/** the arm when the key is out, and how deep the key goes: into its own lock, and into the other */
-const OUT = FACE + KEY.tip + 2;
-const DEPTH = { own: OUT - FACE - KEY.collar - 1, other: OUT - FACE - KEY.rib };
-
-/** the wheel of a lock, and how far a quarter turn moves its rack */
-const WHEEL = { r: 41, teeth: 40 };
-const STROKE = WHEEL.r * QUARTER;
-/** the bolt leaves the wheel this much play, in radians, and the other lock leaves the key this much */
-const PLAY = { own: 0.095, other: 0.07 };
-
-/** the cards: their middle, and the height of the axis they turn on */
-const CARD = { y: -84, z: 29.5, w: 148, h: 40, t: 4, line: 8 };
-/** a mark, and the seconds its ink takes to spread */
-const MARK = { w: 1.4, h: 10, s: 0.4 };
-/** the joint of a pen on its rack, and how far the pen stands off when it is up, and out of the way */
-const PEN = { y: -27, z: 22, up: 0.42, away: 1.1 };
-
-/** what the counter says, by the number of writes that are left */
-const LEFT = ['0 writes left', '1 write left'];
-
-const HOLLOW: Surf = { c: 0x0b0c0e, r: 0.9, m: 0 };
+const BAR = { y: -15, h: 10, z: 7 };
+const CAM = { x: 140, y: -66, base: 8, roller: 5 };
+const NOTE = { x: -46, y: -66, w: 138, h: 56, z: 20 };
+/** the pen: where it is at rest, and how long the line of one write is */
+const PEN = { x: -73, y: -76 };
+/** ... and the springy finger beside it, which slides over the slots of the note and pulls it back */
+const FINGER = PEN.x - 9;
 const INK: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
-/** a little darker than bright steel, so that the faces keep their shape in full light */
-const TURNED: Surf = { c: 0xb9bcc0, r: 0.25, m: 1, g: Grain.turned };
-const STEEL: Surf = { c: 0xc2c5c9, r: 0.24, m: 1 };
-const DARK: Surf = { c: 0x7d8186, r: 0.36, m: 1 };
-
-/** One movement. What it does not name goes on with what it was doing. */
-interface Move {
-  /** seconds until the next one sets off, which may be while this one still comes to rest */
-  next: number;
-  /** seconds it takes to get to these places */
-  s?: number;
-  /** the arm: -1 at the lock of note a, 1 at that of note b, 0 upright */
-  side?: number;
-  /** how deep the key is in */
-  deep?: number;
-  /** how far it is turned */
-  turn?: number;
-  /** how far the card has turned over */
-  card?: number;
-  /** the pen, while it is not just off the paper: 0 to write, or out of the way */
-  pen?: number;
-}
-
-/**
- * Something that is sent from place to place. The ways add up, so one that begins while the last is
- * still under way takes over from it without a jerk.
- */
-class Glide {
-  x = 0;
-  to = 0;
-  private readonly ways: { by: number; s: number; t: number }[] = [];
-  go(to: number | undefined, s = 0): void {
-    if (to === undefined) return;
-    this.ways.push({ by: to - this.to, s, t: 0 });
-    this.to = to;
-  }
-  /** Be there at once. */
-  set(x: number): void {
-    this.x = this.to = x;
-    this.ways.length = 0;
-  }
-  step(dt: number): void {
-    this.x = this.to;
-    for (const w of this.ways) this.x -= w.by * (1 - ramp(0, w.s, (w.t += dt)));
-    if (this.ways[0] && this.ways[0].t >= this.ways[0].s) this.ways.shift();
-  }
-}
 
 function build(k: Kit): Rig {
   const s = k.still;
+  const base = 6;
+  plate(s, 0, 0, k.w - 2, k.h - 2, { t: base });
 
-  // ------------------------------------------------------------------ the plate and what is fixed to it
-  s.prism(soften(plateOutline(), 6), PLATE, M.graphite, { bevel: 1.6, round: 2 });
-  for (const [x, y] of [[-170, -52], [170, -52], [0, -106]] as const) s.screw(x, y, PLATE, 3, M.steel);
-  s.lathe([[16, 0], [16, 7], [13, 10], [8, 10]], M.black, { at: [0, COLUMN, PLATE], segs: 32 });
-  for (const x of [-LOCK.x, LOCK.x]) {
-    // the way of the rack: a rail below it, and two keepers over it
-    s.slab(156, 8.5, 11, M.black, { at: [x, -35.7, PLATE], r: 2 });
-    for (const d of [-52, 52]) {
-      s.box(10, 15, 3, M.black, { at: [x + d, -29.5, 18.6] });
-      s.screw(x + d, -34, 20, 2.3, M.steel);
+  // ------------------------------------------------------------------ the counters
+  const wheels = k.copies(2, (b) => {
+    b.teeth = TEETH;
+    b.prism(ratchetOutline(TEETH, R, DEEP), 5.5, M.steel, { at: [0, 0, 0], rot: [0, 0, PHASE], bevel: 0.6, crease: 30, holes: [circle(14)] });
+    // on it a disk with a notch for each tooth, which the bolt fits, and the pin that meets the stop at 0
+    const rim: V2[] = [];
+    for (let i = 0; i < TEETH; i++)
+      for (const [r, a] of [[50, -0.44], [50, -0.07], [45.5, -0.06], [45.5, 0.06], [50, 0.07]] as const) rim.push([r * Math.cos(i * PITCH + a), r * Math.sin(i * PITCH + a)]);
+    b.prism(rim, 2.5, M.white, { at: [0, 0, 5.5], bevel: 0.5, crease: 30 });
+    b.cyl(2, 5.5, M.brass, { at: [47 * Math.cos(pinAt), 47 * Math.sin(pinAt), 8], segs: 12, bevel: 0.5 });
+  });
+  const wheelZ = 11;
+  const digits = GRANTS.flatMap((g, w) => Array.from({ length: g.uses + 1 }, (_, used) => ({ w, a: Math.PI / 2 - used * PITCH, print: k.print(String(g.uses - used), 19, 700) })));
+  const digitInk = k.prints(digits.length);
+
+  GRANTS.forEach((g, w) => {
+    s.cyl(8, wheelZ + 8 - base, M.brass, { at: [g.x, Y, base], segs: 20 });
+    // the cover stands on the fixed axle, and shows one number
+    s.in({ at: [g.x, Y, wheelZ + 9] }, (b) => {
+      b.prism(circle(42.5, 0, 0, 64), 3, M.black, { bevel: 0.8, holes: [rrect(16, 22, 2.4, 0, 26)] });
+      b.label('uses left', 11.5, { at: [0, 0.5, 3], align: 'center', ink: 'light', weight: 500 });
+      b.label(g.name, 17, { at: [0, -16.5, 3], align: 'center', ink: 'light', weight: 700 });
+      b.screw(0, -30, 3, 3.2, M.steel);
+    });
+    // the stop for the pin
+    const a = stopAt(g.uses);
+    s.in({ at: [g.x, Y, base], rot: [0, 0, a] }, (b) => {
+      b.box(9, 11, 18, M.black, { at: [65, 2.5, 9], bevel: 1 });
+      b.box(25, 6, 4, M.steel, { at: [57, 3, 19], bevel: 0.8 });
+      b.screw(65, 3, 21, 2.2, M.black);
+    });
+    // the pivot of the pawl that holds it
+    const p = pivotOf(HOLD);
+    pivot(s, g.x + p[0], Y + p[1], base, 3, wheelZ + 7 - base);
+  });
+
+  // ------------------------------------------------------------------ the bar, its spring and its cam
+  const barEnd = [-136, 148] as const;
+  const bar = k.part((b) => {
+    b.box(barEnd[1] - barEnd[0], BAR.h, 4, M.red, { at: [(barEnd[0] + barEnd[1]) / 2, BAR.y, BAR.z + 2], bevel: 1 });
+    for (const g of GRANTS) {
+      const p = pivotOf(FROM);
+      pivot(b, g.x + p[0], Y + p[1], BAR.z + 4, 2.6, 8);
     }
-    // the bearings of the card
-    for (const d of [-1, 1]) {
-      s.slab(6, 14, 27, M.black, { at: [x + d * (CARD.w / 2 + 4), CARD.y, PLATE], r: 1.5 });
-      s.cyl(1.7, 4, M.steel, { at: [x + d * (CARD.w / 2 + 2) - 2, CARD.y, CARD.z], rot: [0, QUARTER, 0], segs: 10 });
-    }
+    // the arm to the roller on the cam
+    const x = CAM.x - CAM.base - CAM.roller - STROKE;
+    b.box(9, BAR.y - CAM.y + 4, 4, M.gray, { at: [x, (BAR.y + CAM.y) / 2, BAR.z + 6], bevel: 0.9 });
+    b.screw(x, BAR.y, BAR.z + 8, 2.6, M.black);
+    b.cyl(CAM.roller, 6, M.brass, { at: [x, CAM.y, BAR.z + 1], segs: 20, bevel: 0.6, back: true });
+    b.cyl(2.2, 10, M.rod, { at: [x, CAM.y, BAR.z + 1], segs: 12 });
+    // the arm with the pen, and the finger that takes the note along on the way back
+    const front = NOTE.z + 3;
+    b.box(8, 8, front + 5 - BAR.z, M.black, { at: [PEN.x, BAR.y, (front + 5 + BAR.z) / 2], bevel: 0.9 });
+    b.box(6, BAR.y - PEN.y - 2, 3.6, M.gray, { at: [PEN.x, (BAR.y + PEN.y) / 2 + 1, front + 4.8], bevel: 0.9 });
+    b.box(10, 5, 2, M.brass, { at: [PEN.x - 6, NOTE.y + NOTE.h / 2 - 5, front + 4], bevel: 0.6 });
+    b.box(2, 4, front + 4 - NOTE.z, M.brass, { at: [FINGER, NOTE.y + NOTE.h / 2 - 5, (front + 4.6 + NOTE.z) / 2], bevel: 0.4 });
+    b.lathe([[0.7, 0], [2.4, 3.6], [4, 4], [4, 10], [2.6, 11], [0, 11]], M.black, { at: [PEN.x, PEN.y, NOTE.z + 0.8], segs: 16, bevel: 0.5 });
+  });
+  for (const x of [-8, 143]) {
+    s.box(12, BAR.h + 10, BAR.z - base + 0.6, M.black, { at: [x, BAR.y, (BAR.z + base) / 2], bevel: 0.4 });
+    s.box(12, BAR.h + 14, 3, M.black, { at: [x, BAR.y, BAR.z + 6], bevel: 0.8 });
+    for (const e of [-1, 1]) s.screw(x, BAR.y + e * (BAR.h / 2 + 3.6), BAR.z + 7.5, 2, M.steel);
   }
-  s.in({ at: [LOCK.x, CARD.y, CARD.z] }, (b) => card(b, 'note b'));
+  const wall = -162;
+  s.box(9, 18, 16, M.black, { at: [wall - 4.5, BAR.y, base + 8], bevel: 1.1 });
+  const springLong = barEnd[0] - wall;
+  const spring = k.part((b) => coil(b, 5.4, 1.1, springLong, 7, M.rod, { step: 12, radial: 5 }), { at: [wall, BAR.y, BAR.z + 5], rot: LYING });
+  // (it holds the bar back over the first and the last part of a turn)
+  const held = (turn: number) => 1 - ramp(0.08, 0.42, turn) + ramp(0.54, 0.94, turn);
+  const cam = new Cam((part) => STROKE * held((((0.5 - part) % 1) + 1) % 1), CAM.base, CAM.roller);
+  flange(s, CAM.x, CAM.y, base, 17, 4, { t: 3, balls: 0 });
+  const disk = k.part((b) => {
+    b.prism(cam.outline(64), 5, M.steel, { bevel: 0.8, holes: [circle(3.6, -20, 0)] });
+    b.cyl(6.5, 8, M.turned, { segs: 20 });
+    b.screw(0, 0, 8, 3.6, M.black);
+  }, { at: [CAM.x, CAM.y, base + 3.2] });
 
-  // ------------------------------------------------------------------ the counter and its bolt
-  const count = new Flips(k, 1, { w: 90, h: 20, px: 13 });
-  count.at(0, -125, 101, 24).show(0, LEFT[1]!).step(0, true);
-  for (const d of [-1, 1]) s.slab(6, 14, 22, M.black, { at: [-125 + d * 49, 101, PLATE], r: 1.5 });
-  s.slab(26, 13, 19, M.black, { at: [-LOCK.x, 79.5, PLATE], r: 2 });
-  const bolt = k.part((b) => void b.box(9, 27, 7, M.white, { at: [0, 13.5, 0], bevel: 1 }), { at: [-LOCK.x, 0, 20.5] });
+  /** the pawls of the bar, and the ones that hold the counters */
+  const pawls = k.copies(4, (b) => void b.prism(soften([[-4.5, 4], [-4.5, -4], [PAWL - 7, -3], [PAWL, 0.6], [PAWL - 1.2, 2], [PAWL - 9, 2.6]], 1.2, 2), 4.6, M.gray, { bevel: 0.6, back: true, holes: [circle(2.7, 0, 0, 12)] }));
 
-  // ------------------------------------------------------------------ the locks
-  k.part((b) => shell(b, true), { at: [-LOCK.x, LOCK.y, 0] });
-  const wheel = k.part((b) => rotor(b, -1), { at: [-LOCK.x, LOCK.y, 0] });
-  k.part((b) => {
-    shell(b, false);
-    rotor(b, 1);
-  }, { at: [LOCK.x, LOCK.y, 0] });
-  const racks = k.copies(2, rack);
-  const pens = k.copies(2, pen);
+  // ------------------------------------------------------------------ the note on its rail
+  rail(s, -172, NOTE.y, 62, NOTE.y, { z: base, w: 11, h: 8, step: 46 });
+  const note = k.part((b) => {
+    for (const x of [-34, 34]) b.box(24, 20, 6, M.black, { at: [x, 0, -7], bevel: 0.8 });
+    b.slab(NOTE.w, NOTE.h, 3, M.paper, { at: [0, 0, -3], r: 2, bevel: 0.7 });
+    // the slots at its edge that the finger on the bar takes hold of: two of them to a stroke
+    for (let i = -2; i < 8; i++) b.box(3, 5, 0.4, INK, { at: [FINGER - NOTE.x + (i * STROKE) / 2, NOTE.h / 2 - 5, 0.1], bevel: 0 });
+    // (left of everywhere the pen goes)
+    b.label('note', 13, { at: [7 - NOTE.w / 2, 4, 0], weight: 700 });
+  });
+  const lines = k.copies(GRANTS[1].uses, (b) => void b.box(1, 3.4, 0.6, INK, { bevel: 0 }), note);
 
-  // ------------------------------------------------------------------ note a
-  const note = k.part((b) => card(b, 'note a'), { at: [-LOCK.x, CARD.y, CARD.z] });
-  /** a line for each side of the card, and how much there is of each mark, 0 to 1 */
-  const marks = k.copies(BYTES * 2, (b) => void b.box(MARK.w, MARK.h, 0.7, INK, { bevel: 0 }), note);
-  const inked = new Float32Array(BYTES * 2);
-  const markX = (i: number) => mix(-STROKE / 2 + 5, STROKE / 2 - 1.5, i / (BYTES - 1));
-  for (let i = 0; i < BYTES; i++) {
-    marks.at(i, markX(i), CARD.line, CARD.t / 2);
-    marks.at(BYTES + i, markX(i), -CARD.line, -CARD.t / 2);
-  }
-
-  // ------------------------------------------------------------------ the arm and the key
-  const arm = k.part(carrier);
-  const key = k.part(cutKey, { at: [REACH, 0, 0] }, arm);
+  // ------------------------------------------------------------------ the bolt that cancels the agent's permission
+  const boltZ = wheelZ + 5.6;
+  const far = GRANTS[0].x - 73;
+  s.box(20, 20, boltZ - 6 - base, M.black, { at: [far - 4, Y, (boltZ - 6 + base) / 2], bevel: 1 });
+  cylinder(s, 6, 20, { at: [far - 14, Y, boltZ - 6] });
+  s.label('cancel', 11, { at: [far - 17.4, Y - 28, base], ink: 'light' });
+  const bolt = k.part((b) => {
+    b.box(24, 4.6, 3, M.steelY, { at: [-12, 0, 0], bevel: 0.7 });
+    b.cyl(3.4, 4, M.steel, { at: [-26, 0, 0], rot: LYING, segs: 14, bevel: 0.6 });
+  }, { at: [0, Y, boltZ + 1.6] });
 
   // ------------------------------------------------------------------ what happens
-  const side = new Glide();
-  const deep = new Glide();
-  const turn = new Glide();
-  const flip = new Glide();
-  let writes = 1;
-  /** how far along the line the pen has written */
-  let written = -STROKE;
-  /** how often the card has turned over */
-  let turned = 0;
+  let round = 0;
+  let step = 0;
+  let clock = 0;
+  /** uses that are gone from each counter, and lines in the note */
+  let used = 0;
+  let canceled = false;
+  /** the present request: whether it goes through, and whether it has */
+  let passes = true;
+  let through = false;
+  let asked: Step | null = null;
+  /** a request that waits makes the machine a little faster */
+  let pace = 1;
+  const now = (): Step => ROUNDS[round % ROUNDS.length]![step]!;
+  const shut = new Spring(0, 0, 40);
+  /** how far each pawl has swung (they follow the teeth softly) */
+  const swing = new Float32Array(4).fill(NaN);
+  /** the pawl that holds a counter, and the one on the bar: does it ride on the tip of a tooth? */
+  const rides = [false, false];
 
-  /** The key goes to a lock and does there what it can. */
-  function* visit(lock: -1 | 1): Generator<Move> {
-    const own = lock < 0;
-    if (turn.to) {
-      const s = turn.to === QUARTER ? 1.3 : 0.6;
-      yield { s, turn: 0, next: s - 0.15 };
-    }
-    if (side.to !== lock) {
-      if (deep.to) yield { s: 0.8, deep: 0, next: 0.7 };
-      const s = 0.65 + 0.55 * Math.abs(side.to - lock);
-      yield { s, side: lock, next: s - 0.15 };
-    }
-    if (!deep.to) yield { s: 0.9, deep: own ? DEPTH.own : DEPTH.other, next: 0.7 };
-    if (own && writes) {
-      yield { pen: 0, next: 0.25 };
-      yield { s: 2, turn: QUARTER, pen: 0, next: 2 };
-      yield { next: 0.3 };
-      yield { s: 1.3, turn: 0, next: 1.6 };
-    } else {
-      // it leans on what does not give, and goes back as slowly as it came
-      yield { s: 0.6, turn: own ? PLAY.own : PLAY.other, next: 1 };
-      yield { s: 0.6, turn: 0, next: 0.5 };
-    }
-  }
-  /** The key goes back to its place, and everything stands still. Then the next note, and one more write. */
-  function* home(): Generator<Move> {
-    if (deep.to) yield { s: 0.8, deep: 0, next: 0.7 };
-    if (side.to) yield { s: 1.2, side: 0, next: 1.2 };
-    yield { next: 2.3 };
-    if (writes) return;
-    // the pen makes room, and the card turns its clean side to the front
-    yield { pen: PEN.away, next: 0.2 };
-    yield { s: 1.15, card: flip.to + Math.PI, pen: PEN.away, next: 0.7 };
-  }
-  function* rounds(): Generator<Move> {
-    for (;;) {
-      yield { next: 0.35 };
-      yield* visit(-1);
-      yield* visit(-1);
-      yield* visit(1);
-      yield* home();
-    }
-  }
-  function* asked(lock: -1 | 1): Generator<Move> {
-    yield* visit(lock);
-    yield* home();
-    yield* rounds();
+  function next(to?: Step): void {
+    if (now() === 'renew') {
+      round++;
+      step = used = 0;
+    } else step++;
+    if (to) step = ROUNDS[round % ROUNDS.length]!.indexOf(to);
+    clock = 0;
+    through = false;
+    passes = !canceled && GRANTS.every((g) => used < g.uses);
+    if (now() === 'cancel') canceled = true;
+    if (now() === 'renew') canceled = false;
   }
 
-  /** after less motion had put the key back in the middle */
-  function* resumed(): Generator<Move> {
-    yield* home();
-    yield* rounds();
-  }
-  let story = rounds();
-  /** the movement that set off last, and the seconds until the next one does */
-  let move: Move = { next: 0 };
-  let left = 0;
-  function advance(dt: number): void {
-    left -= dt;
-    while (left <= 0) {
-      move = story.next().value as Move;
-      left += move.next;
-      side.go(move.side, move.s);
-      deep.go(move.deep, move.s);
-      turn.go(move.turn, move.s);
-      flip.go(move.card, move.s);
-    }
-    side.step(dt);
-    deep.step(dt);
-    turn.step(dt);
-    flip.step(dt);
-  }
-
-  const drop = new Spring(0);
-  const stylus = new Spring(PEN.up);
-  const lean = new Spring(0);
   function draw(f: Frame, all: boolean): void {
-    const { pointer: p, dt } = f;
-    const to = (v: Spring, goal: number) => ((v.to = goal), all ? v.set(goal).x : v.step(dt));
-    // at rest the key leans to the lock the pointer is on
-    const near = !all && p.over && Math.abs(p.x) > 24 && side.to === 0;
-    const at = side.x + to(lean, near ? Math.sign(p.x) * 0.06 : 0);
-
-    const swing = QUARTER - at * SWING;
-    arm.position.set(0, COLUMN, OUT - deep.x);
-    arm.rotation.z = swing;
-    // the wrist keeps the key upright, and turns it from its side to its tip on the way to a lock
-    key.rotation.set(QUARTER * (1 - ramp(0.1, 1, Math.abs(at))), 0, Math.PI - swing + turn.x);
-
-    const driven = side.x < -0.99 ? turn.x : 0;
-    wheel.rotation.z = driven;
-    const x = -STROKE / 2 + driven * WHEEL.r;
-    racks.at(0, -LOCK.x + x, LOCK.y - WHEEL.r, 0).at(1, LOCK.x - STROKE / 2, LOCK.y - WHEEL.r, 0);
-
-    pens.pose(0, -LOCK.x + x, PEN.y, PEN.z, -to(stylus, move.pen ?? PEN.up), 0, 0).pose(1, LOCK.x - STROKE / 2, PEN.y, PEN.z, -PEN.up, 0, 0);
-    if (move.pen === 0) written = Math.max(written, x);
-    // with the last mark the write is used up
-    if (written > markX(BYTES - 1)) writes = 0;
-    note.rotation.x = flip.x;
-    if (Math.round(flip.x / Math.PI) > turned) {
-      // the clean side has come to the front
-      turned++;
-      writes = 1;
-      written = -STROKE;
+    const at = now();
+    const t = clock;
+    const turn = at === 'ask' ? glide(t - SETOFF, ROUND, 0.8) : 0;
+    disk.rotation.z = turn * TAU;
+    // the cam lets the bar go, and the counters stop it or go with it
+    const free = CAM.x - cam.out(turn * TAU, Math.PI) - (CAM.x - CAM.base - CAM.roller - STROKE);
+    const way = passes || at !== 'ask' ? free : GIVE * (1 - Math.exp(-free / GIVE));
+    if (at === 'ask' && passes && !through && turn > 0.48) {
+      through = true;
+      used++;
     }
-    // each mark spreads from under the pen when it has got there. On the back it shrinks away twice as
-    // fast, or it would shine through while the card comes to rest
-    for (let i = 0; i < BYTES * 2; i++) {
-      const on = turned % 2 === (i < BYTES ? 0 : 1) && markX(i % BYTES) <= written;
-      inked[i] = all ? +on : clamp(inked[i]! + (on ? dt : dt * -2) / MARK.s);
-      const less = ramp(0, 1, inked[i]!) - 1;
-      marks.stretch(i, MARK.w * less, MARK.h * less);
+    bar.position.x = way;
+    spring.scale.z = (springLong + way) / springLong;
+
+    // at the end of a round the pawls let go, and everything turns back
+    const renew = at === 'renew' ? ramp(0.5, 2.4, t) : 0;
+    const off = at === 'renew' ? ramp(0, 0.5, t) - ramp(2.4, 2.9, t) : 0;
+    const across = way - PRESS * Math.sin(PITCH / 2);
+    const part = through ? 0 : Math.asin(across / PRESS) + PITCH / 2;
+    const angle = (used * PITCH + part) * (1 - renew);
+    // (a pawl clicks when it falls off a tooth: the one that holds on the way out, the other on the way back)
+    const tipAt = -Math.PI / 2 + Math.asin(across / PRESS);
+    [HOLD, tipAt].forEach((a, i) => {
+      const deep = pawlDrop(angle + PHASE, TEETH, DEEP, a);
+      if (rides[i] && deep > 2.5 && at === 'ask') k.note?.('latch', GRANTS[i]!.x, Y, i ? 0.3 : 0.5);
+      rides[i] = deep < 0.6 || (rides[i]! && deep < 2.5);
+    });
+    GRANTS.forEach((g, w) => {
+      wheels.pose(w, g.x, Y, wheelZ, 0, 0, angle);
+      // the pawl on the bar pushes a tooth, and slides back over the next one
+      const push = pivotOf(FROM);
+      lay(w, g.x + push[0] + way, Y + push[1], g.x, tipAt, through ? R - pawlDrop(angle + PHASE, TEETH, DEEP, tipAt) : PRESS);
+      const hold = pivotOf(HOLD);
+      lay(2 + w, g.x + hold[0], Y + hold[1], g.x, HOLD, R - pawlDrop(angle + PHASE, TEETH, DEEP, HOLD));
+    });
+    function lay(i: number, px: number, py: number, x: number, a: number, r: number): void {
+      const to = Math.atan2(Y + r * Math.sin(a) - py, x + r * Math.cos(a) - px) - off * 0.3;
+      swing[i] = all || Number.isNaN(swing[i]!) ? to : ease(swing[i]!, to, 22, f.dt);
+      pawls.pose(i, px, py, wheelZ + 0.4, 0, 0, swing[i]!);
+    }
+    digits.forEach((d, i) => {
+      const a = d.a + angle;
+      const g = GRANTS[d.w]!;
+      // (only what stands near the window is drawn)
+      if (Math.abs(a - Math.PI / 2) > PITCH * 0.9) return void digitInk.at(i, 0, 0, -900, 0);
+      digitInk.print(i, d.print, 19, 0, 0, 0);
+      const drop = digitInk.y[i * 4 + 3]!;
+      const out = 26 + drop;
+      digitInk.pose(i, g.x + out * Math.cos(a), Y + out * Math.sin(a), wheelZ + 8.3, 0, 0, a - Math.PI / 2);
+    });
+
+    // the note goes back with the bar, and the line grows under the pen
+    const gone = through ? used - 1 + (1 - way / STROKE) : used;
+    note.position.set(NOTE.x - gone * STROKE * (1 - renew), NOTE.y, NOTE.z);
+    for (let i = 0; i < lines.max; i++) {
+      const done = i < used ? 1 - renew : i === used && at === 'ask' ? way / STROKE : 0;
+      const long = Math.max(0, done * STROKE - 3);
+      if (long < 1) lines.at(i, 0, 0, -900);
+      else lines.at(i, PEN.x - NOTE.x + i * STROKE + long / 2, PEN.y - NOTE.y, 0.3).stretch(i, long - 1);
     }
 
-    count.show(0, LEFT[writes]!).step(dt, all);
-    // the bolt can only sink when the notch in the wheel is under it
-    bolt.position.y = mix(58.5, 50, to(drop, !writes && turn.x <= PLAY.own ? 1 : 0));
+    const near = f.pointer.over && f.pointer.x < far + 24 && Math.abs(f.pointer.y - Y) < 26;
+    shut.to = canceled ? 1 : near && !all ? 0.16 : 0;
+    const inn = all ? shut.set(shut.to).x : shut.step(f.dt);
+    bolt.position.x = GRANTS[0].x - mix(58, 46.4, inn);
+
+    const [a, h] = [GRANTS[0].uses - used, GRANTS[1].uses - used];
+    k.say(
+      at === 'renew' ? `The agent may write ${GRANTS[0].uses} times, and its helper ${GRANTS[1].uses} times.`
+      : at === 'cancel' ? 'The agent’s permission is canceled. Its helper was not told.'
+      : at === 'ask' && t < SETOFF + ROUND * 0.42 ? 'The helper asks to write. Both counters have to turn.'
+      : passes ? `Done: one line is written, and both counters paid for it.`
+      : canceled && h ? `The helper has ${h} ${h > 1 ? 'uses' : 'use'} left, but the agent’s permission is gone.`
+      : canceled ? 'The agent’s permission is gone, and the helper’s uses are too.'
+      : `The helper’s uses are gone, though the agent still has ${a}.`,
+    );
   }
 
-  let calm = false;
+  // ------------------------------------------------------------------ what the parts are, for whoever points at them
+  k.tell({ x: (barEnd[0] + barEnd[1]) / 2, y: BAR.y, z: BAR.z + 4, w: barEnd[1] - barEnd[0], h: 22, name: 'The request', plain: 'One bar turns both counters and writes. It does all of it or nothing.', exact: 'Nonce, quotas and effect share one transaction' });
+  k.tell({ x: GRANTS[0].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The agent’s permission', plain: 'A signed permission. Each write takes one use away from it.', exact: 'A capability: HMAC-SHA256 claims, quota kept by the host' });
+  k.tell({ x: GRANTS[1].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The helper’s permission', plain: 'A smaller one, made from the agent’s. Its uses are taken from both.', exact: 'attenuate(): a child narrows, and charges every ancestor' });
+  k.tell({ x: far - 2, y: Y + 4, z: boltZ, w: 34, h: 40, name: 'Cancel', plain: 'It holds the agent’s counter, and so the helper stops as well.', exact: 'Revocation: a child works while all its ancestors are active' });
+  k.tell({ x: -54, y: NOTE.y, z: NOTE.z, w: 232, h: NOTE.h, name: 'The note', plain: 'What the permission is for. A refused request leaves no trace in it.', exact: 'A storage failure rolls back the whole call' });
+  k.tell({ x: CAM.x - 6, y: CAM.y, z: 14, w: 76, h: 72, name: 'The cam', plain: 'Once round is one request. It only lets the bar go; it never forces it.', exact: 'A spring drives, the cam returns' });
+
+  // (what stands still at first is the beginning of a round)
+  round = 1;
+  step = ROUNDS[1]!.length - 1;
+  used = 0;
+  clock = 1.2;
+  let first = true;
   return {
     update(f) {
       if (f.calm) {
-        // after the round: the line is written, the counter is at 0, and the other card is blank
-        if (!calm) for (const v of [side, deep, turn, flip]) v.set(0);
-        calm = true;
-        move = { next: 0 };
-        turned = writes = 0;
-        written = STROKE;
+        // the helper has written, the agent's permission was canceled, and a second request got nowhere
+        round = 1;
+        step = 3;
+        used = 1;
+        canceled = true;
+        passes = through = false;
         draw(f, true);
         return false;
       }
-      if (calm) {
-        story = resumed();
-        left = 0;
+      pace = ease(pace, asked ? 1.5 : 1, 4, f.dt);
+      clock += f.dt * pace;
+      if (clock >= LASTS[now()]) {
+        const wish = asked;
+        asked = null;
+        const plan = ROUNDS[round % ROUNDS.length]!;
+        if (wish === 'cancel' && !canceled) {
+          round = now() === 'renew' ? 0 : 1;
+          next('cancel');
+        } else if (wish === 'ask' && now() !== 'renew' && plan[step + 1] !== 'ask') {
+          step = 1;
+          round = 0;
+          next();
+        } else next();
       }
-      calm = false;
-      advance(f.dt);
-      draw(f, false);
+      draw(f, first);
+      first = false;
       return true;
     },
-    press(x) {
-      const lock = Math.abs(x) > 24 ? (x < 0 ? -1 : 1) : writes ? -1 : 1;
-      if (calm) {
-        side.set(lock);
-        deep.set(lock < 0 ? DEPTH.own : DEPTH.other);
-        return;
-      }
-      story = asked(lock);
-      // what is under way comes to its end first, but a pause is over at once
-      if (!move.s) left = 0;
+    /** A tap on the bolt cancels the agent's permission, and one anywhere else is one more request. */
+    press(x, y) {
+      asked = x < far + 24 && y > 0 ? 'cancel' : 'ask';
+      const at = now();
+      // (a pause is over at once)
+      const over = at === 'ask' ? SETOFF + ROUND + 0.6 : at === 'renew' ? LASTS.renew : 1.6;
+      if (clock > over) clock = Math.max(clock, LASTS[at] - 0.2);
     },
   };
 }
 
-/** One plate for everything: a lobe behind each lock, the cards below, and a tab for the counter. */
-function plateOutline(): V2[] {
-  const r = 60;
-  const lobe = (side: number, a0: number, a1: number): V2[] =>
-    Array.from({ length: 25 }, (_, i) => {
-      const a = mix(a0, a1, i / 24);
-      return [side * LOCK.x + r * Math.cos(a), LOCK.y + r * Math.sin(a)];
-    });
-  return [
-    [-177, -114], [177, -114], [177, -46], [156, -28],
-    ...lobe(1, 0, Math.PI - 0.27),
-    ...lobe(-1, 0.27, 1.16),
-    [-72, 117], [-178, 117], [-178, 80], [-156, 60],
-    [-156, -28], [-177, -46],
-  ];
+/** Where the pivot of a pawl is whose tip is at this angle of the counter, from the axis of that. */
+function pivotOf(tip: number): V2 {
+  const [c, s] = [Math.cos(tip - FROM), Math.sin(tip - FROM)];
+  return [PRESS * Math.cos(tip) + BACK[0] * c - BACK[1] * s, PRESS * Math.sin(tip) + BACK[0] * s + BACK[1] * c];
 }
-
-/** The fixed part of a lock: a steel ring, open below for the rack and above for the bolt. */
-function shell(b: Builder, bolted: boolean): void {
-  b.cyl(55, 2.5, M.black, { at: [0, 0, PLATE], segs: 72 });
-  b.cyl(34, 0.2, HOLLOW, { at: [0, 0, PLATE + 2.5], bevel: 0 });
-  const gap = 0.12;
-  const arcs = bolted ? [[-QUARTER / 2, QUARTER - gap], [QUARTER + gap, 2.5 * QUARTER]] : [[-QUARTER / 2, 2.5 * QUARTER]];
-  for (const [a0, a1] of arcs) b.prism(sector(45.5, 52.5, a0!, a1!), FACE - PLATE, TURNED, { at: [0, 0, PLATE], bevel: 1.4, round: 2 });
-}
-
-/**
- * The part the key turns: a toothed wheel, and on it a face with a plug in the middle. The keyway
- * has its groove on one side, and there is a notch in the rim for the bolt.
- */
-function rotor(b: Builder, side: -1 | 1): void {
-  b.teeth = WHEEL.teeth;
-  b.prism(gearOutline(WHEEL.teeth, WHEEL.r), 5, DARK, { at: [0, 0, PLATE + 2.6], bevel: 0.5, crease: 26, holes: [circle(33)] });
-  const R = 36;
-  const a0 = QUARTER + Math.asin(6 / R);
-  const a1 = QUARTER * 5 - Math.asin(8 / R);
-  const rim: V2[] = Array.from({ length: 65 }, (_, i) => {
-    const a = mix(a0, a1, i / 64);
-    return [R * Math.cos(a), R * Math.sin(a)];
-  });
-  const base = PLATE + 7.6;
-  b.prism([...rim, [8, 28.5], [-6, 28.5]], FACE - base, TURNED, { at: [0, 0, base], bevel: 1, holes: [circle(22, 0, 0, 48), circle(2.3, 29, 0), circle(2.3, -29, 0)] });
-  const way = soften([[-3.5, -11.5], [3.5, -11.5], [3.5, 11.5], [-3.5, 11.5], [-3.5, 4.4], [-8.5, 4.4], [-8.5, -3.2], [-3.5, -3.2]], 1, 2);
-  b.prism(circle(20.5, 0, 0, 48), FACE - base - 0.8, TURNED, { at: [0, 0, base], bevel: 0.8, holes: [side < 0 ? way : way.map(([x, y]) => [-x, y])] });
-}
-
-/** A toothed bar in mesh with the wheel, y = 0 on its pitch line, with the joint for the pen. */
-function rack(b: Builder): void {
-  const m = (2 * WHEEL.r) / WHEEL.teeth;
-  const pitch = Math.PI * m;
-  const half = 42;
-  const top: V2[] = [];
-  // (at rest the bar stands half a stroke to the left; there a gap has to be under the wheel)
-  for (let i = 12; i > -14; i--) {
-    const x = (i + 0.5) * pitch + STROKE / 2;
-    if (Math.abs(x) > half - 3) continue;
-    top.push([x + pitch * 0.36, -1.12 * m], [x + pitch * 0.115, 0.92 * m], [x - pitch * 0.115, 0.92 * m], [x - pitch * 0.36, -1.12 * m]);
-  }
-  b.prism([[-half, -10], [half, -10], [half, -1.12 * m], ...top, [-half, -1.12 * m]], 5, STEEL, { at: [0, 0, PLATE + 2.6], bevel: 0.5, crease: 20 });
-  const y = PEN.y - LOCK.y + WHEEL.r;
-  b.box(13, 9, PEN.z - PLATE - 6, M.black, { at: [0, y, (PEN.z + PLATE + 6) / 2] });
-  b.cyl(2.6, 15, M.steel, { at: [-7.5, y, PEN.z], rot: [0, QUARTER, 0], segs: 12 });
-}
-
-/** A pen on its lever, which turns about the x axis; at 0 the tip is on the card. */
-function pen(b: Builder): void {
-  const y = CARD.y + CARD.line - PEN.y;
-  const tip = CARD.z + CARD.t / 2 + 0.6 - PEN.z;
-  b.rod([0, 2, 0], [0, y, tip + 7], 2.2, M.black, { segs: 10 });
-  b.lathe([[0.7, 0], [2, 4], [4.4, 5], [4.4, 14], [2.4, 15], [0, 15]], M.black, { at: [0, y, tip], segs: 18, bevel: 0.5 });
-}
-
-/** A card on pins at its ends, the same on both sides, so that it can be turned over. */
-function card(b: Builder, title: string): void {
-  const { w, h, t, line } = CARD;
-  b.box(w, h, t, M.paper, { bevel: 0.8 });
-  for (const turn of [0, Math.PI])
-    b.in({ rot: [turn, 0, 0] }, (q) => {
-      q.box(STROKE + 6, 1.1, 0.5, M.gray, { at: [0, line - 6.6, t / 2], bevel: 0 });
-      q.label(title, 13, { at: [0, -14.5, t / 2], align: 'center' });
-    });
-}
-
-/** The outline of a bar with round ends of two sizes, one at x0 and one at x1. */
-function taper(x0: number, r0: number, x1: number, r1: number): V2[] {
-  const lean = Math.asin((r0 - r1) / (x1 - x0));
-  const end = (x: number, r: number, a0: number, a1: number): V2[] =>
-    Array.from({ length: 13 }, (_, i) => {
-      const a = mix(a0, a1, i / 12);
-      return [x + r * Math.cos(a), r * Math.sin(a)];
-    });
-  return [...end(x0, r0, QUARTER - lean, 3 * QUARTER + lean), ...end(x1, r1, lean - QUARTER, QUARTER - lean)];
-}
-
-/** The arm along the x axis, with its hub and the column that slides in the plate. */
-function carrier(b: Builder): void {
-  b.prism(taper(0, 14, REACH - 20, 7.5), 8, M.white, { at: [0, 0, -4], bevel: 1.6, round: 2, back: true, holes: [taper(25, 7.6, 63, 5)] });
-  b.lathe([[10.5, 3.8], [10.5, 8], [0, 8]], M.black, { segs: 28 });
-  b.screw(0, 0, 8, 5, M.steel);
-  b.cyl(7.5, OUT, M.rod, { at: [0, 0, -OUT - 3], segs: 20 });
-  // the wrist
-  b.cyl(4.6, 14, STEEL, { at: [REACH - 23, 0, 0], rot: [0, QUARTER, 0], segs: 16 });
-}
-/** The key: its shank is the z axis, with the tip at the back. */
-function cutKey(b: Builder): void {
-  const { collar, tip, rib, bow, r } = KEY;
-  b.lathe([[0, -collar], [10, -collar], [11, 1 - collar], [11, -1.6], [10, -1], [10, 1], [11, 1.6], [11, collar - 1], [10, collar], [0, collar]], STEEL, { segs: 28, bevel: 0.5 });
-  // drawn as it is seen from the side: the bow to the right, the cuts below
-  b.in({ rot: [Math.PI, QUARTER, 0] }, (q) => {
-    const neck = Math.asin(9 / r);
-    const outline: V2[] = [...Array.from({ length: 41 }, (_, i): V2 => {
-      const a = mix(neck - Math.PI, Math.PI - neck, i / 40);
-      return [bow + r * Math.cos(a), r * Math.sin(a)];
-    }), [collar - 1.5, 9], [collar - 1.5, -9]];
-    q.prism(outline, 8, M.red, { at: [0, 0, -4], bevel: 1.8, round: 2, back: true, holes: [circle(3.6, bow + 13, 0)] });
-    q.label('a', 23, { at: [bow - 4, -6, 4], align: 'center', ink: 'light' });
-    const cuts: V2[] = [[-14, -10], [-17, -5], [-20, -5], [-23, -9], [-26, -9], [-29, -4], [-32, -4], [-35, -10], [-38, -10], [-41, -6.5], [-44, -6.5], [-47, -9]];
-    q.prism([[-6, 10], [-6, -10], ...cuts, [-tip, -3], [-tip, 4], [6 - tip, 10]], 5.5, STEEL, { at: [0, 0, -2.75], bevel: 0.8, back: true });
-    q.box(rib - 6, 6, 3.4, DARK, { at: [-(rib + 6) / 2, 0.6, 4], bevel: 0.8 });
-    q.box(tip - 9, 1.2, 0.4, INK, { at: [-(tip + 3) / 2, 6.2, 2.7], bevel: 0 });
-  });
-}
+/** The stop is where the pin on a counter has got to at 0. Both counters are the same, so it depends on the uses. */
+const stopAt = (uses: number): number => (Math.PI * 5) / 6 + (uses - GRANTS[0].uses) * PITCH;
+/** ... and the pin on the counter, which is left a little play */
+const pinAt = stopAt(0) - 2 / 47 - GIVE / PRESS;
 
 export default { ...SIZE.s, build } satisfies RigModule;

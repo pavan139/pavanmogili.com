@@ -97,7 +97,7 @@ export class Raised {
         const cy = live ? my : 0;
         for (const g of outlines) {
           const f = (p: readonly [number, number]): [number, number] => [x - cx + p[0] * fs, cy - y + p[1] * fs];
-          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: bevel > 2 ? 3 : bevel > 1.2 ? 2 : 1, crease: 28, back: live, side: SIDES });
+          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: bevel > 2 ? 3 : bevel > 1.2 ? 2 : 1, crease: 28, back: live, side: M.signSide });
         }
         if (live) {
           const part = new Part(b.geometry(), stage.solid);
@@ -197,6 +197,6 @@ export class Raised {
 /** The words of a heading, their size, and the box they were broken into. */
 const cutOf = (el: HTMLElement, box: DOMRect): string => `${el.textContent} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
 
-/** Cut from thick plate: a brushed face in the page's color, and darker sides. */
-const headingSurf: Surf = { ...M.steelY, r: 0.36 };
-const SIDES: Surf = { c: 0x6e7176, r: 0.3, m: 1, p: 0 };
+/** Cut from thick plate: a brushed face in the page's color, and darker sides. (Low in the window steel
+    mirrors the dark end of the room. A little of its white stays, so a heading is read there too.) */
+const headingSurf: Surf = { ...M.steelY, r: 0.36, m: 0.78 };

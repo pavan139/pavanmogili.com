@@ -27,6 +27,9 @@ interface Slot {
   y: number;
   w: number;
   h: number;
+  /** the middle of its instrument */
+  cx: number;
+  cy: number;
   /** idle, then its file is fetched, then it is built, then it moves */
   state: 'idle' | 'loading' | 'loaded' | 'building' | 'ready' | 'failed';
   mod: RigModule | null;
@@ -36,6 +39,8 @@ interface Slot {
   built: string;
   rise: Spring;
   frame: Frame;
+  /** it has been in view, so its story has begun */
+  met: boolean;
   /** it said it has nothing more to do until something changes */
   resting: boolean;
   /** the figure it stands in, the line under it, and what that says now */
@@ -155,6 +160,8 @@ export class Wall {
       y: 0,
       w: 0,
       h: 0,
+      cx: 0,
+      cy: 0,
       state: 'idle',
       mod: null,
       kit: null,
@@ -162,6 +169,7 @@ export class Wall {
       built: '',
       rise: new Spring(0, 0, 22),
       frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
+      met: false,
       resting: false,
       figure: el.closest('figure') ?? el,
       line: el.closest('figure')?.querySelector('.says') ?? null,
@@ -439,12 +447,26 @@ export class Wall {
   private sizeKey(s: Slot): string {
     return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w].map(Math.round).join(' ');
   }
-  /** where on the page the middle of an instrument is */
-  private middle(s: Slot): number {
-    return s.y + (s.tall ? s.kit!.h : s.h) / 2;
-  }
   private putAt(s: Slot): void {
-    s.kit!.root.position.set(s.x + s.w / 2, -this.middle(s), 0);
+    const { w, h, scale, root } = s.kit!;
+    // (one that is drawn smaller than its slot keeps the upper left corner)
+    const full = s.tall ? 1 : Math.min(s.w / w, s.h / h);
+    s.cx = s.x + s.w / 2 - (w * (full - scale)) / 2;
+    s.cy = s.y + (s.tall ? h : s.h) / 2 - (s.tall ? 0 : (h * (full - scale)) / 2);
+    root.position.set(s.cx, -s.cy, 0);
+  }
+  /**
+   * How much smaller an instrument has to be so that it stays clear of the lift. What stands out
+   * of the wall is seen farther from the middle of the window than it is, so in the last column
+   * the parts at the right end lean over the margin, where the lift runs.
+   */
+  private fit(s: Slot, scale: number, [x, z]: readonly [number, number]): number {
+    const lift = this.slots.find((q) => q.tall)?.w ?? 0;
+    const far = eyeDistance(this.height);
+    const mid = this.width / 2;
+    // (the lift begins after a fifth of the margin)
+    const room = this.width - lift * 0.8;
+    return clamp((far * (room - s.x)) / (far * (s.w / 2 + x * scale) + (room - mid) * z * scale), 0.9, 1);
   }
   private drop(s: Slot): void {
     if (s.kit) this.explainer.leave(s.kit);
@@ -490,16 +512,17 @@ export class Wall {
       const size = small ? mod.small! : mod.size;
       // a rig without a size of its own is laid out in the slot's own pixels
       const [w0, h0] = size ?? [s.w, s.h];
-      const scale = size ? Math.min(s.w / w0, s.h / h0) : 1;
+      const full = size ? Math.min(s.w / w0, s.h / h0) : 1;
+      const scale = mod.reach && !small ? full * this.fit(s, full, mod.reach) : full;
       const kit = (made = new Kit(this.stage, w0, h0, small, scale, s.el));
       kit.left = s.x / scale;
-      kit.right = (this.width - s.x - s.w) / scale;
+      kit.right = (this.width - s.x) / scale - w0;
       kit.wake = () => {
         s.resting = false;
         this.wake();
       };
       kit.splash = (x, y) => {
-        this.wave = { x: s.x + s.w / 2 + x * scale, y: s.y + s.h / 2 - y * scale, r: 0 };
+        this.wave = { x: s.cx + x * scale, y: s.cy - y * scale, r: 0 };
         this.wake();
       };
       kit.say = (text) => {
@@ -576,7 +599,7 @@ export class Wall {
     for (const s of this.slots) {
       if (!s.rig || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
       const k = s.kit!.scale;
-      const [rx, ry] = [(x - s.x - s.w / 2) / k, (s.y + s.h / 2 - y) / k];
+      const [rx, ry] = [(x - s.cx) / k, (s.cy - y) / k];
       // a finger cannot point without pressing, so what it touched is explained for a while
       const part = this.touch ? partAt(s.kit!, rx, ry, s.frame.eye) : null;
       if (part) this.held = { slot: s, part, until: performance.now() + 8000 };
@@ -677,7 +700,7 @@ export class Wall {
       if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down, wave)) busy = true;
     }
 
-    if (this.keys.update(dt, px, py, p.over, wave)) busy = true;
+    if (this.keys.update(dt, px, py, p.over, wave, scroll - 60, scroll + vh + 60)) busy = true;
 
     // only the instruments in the window move
     this.near.length = 0;
@@ -695,25 +718,30 @@ export class Wall {
       if (s.y < scroll + vh * 0.94) s.rise.to = 1;
       if (!s.rise.still || wave) {
         busy = true;
-        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt)) * (1 - 0.25 * dip(wave, s.x + s.w / 2, s.y + s.h / 2, s.w / 3));
+        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt)) * (1 - 0.25 * dip(wave, s.cx, s.cy, s.w / 3));
       }
       const inside = p.over || p.down;
       const was = f.pointer.over;
-      f.pointer.x = (px - s.x - s.w / 2) / kit.scale;
-      f.pointer.y = (this.middle(s) - py) / kit.scale;
+      f.pointer.x = (px - s.cx) / kit.scale;
+      f.pointer.y = (s.cy - py) / kit.scale;
       f.pointer.over = inside && px > s.x && px < s.x + s.w && py > s.y && py < s.y + s.h;
       f.pointer.down = p.down && f.pointer.over;
       // (one more time when the pointer has left: something may have to go back)
       if (f.pointer.over || was) s.resting = false;
-      f.eye.x = (this.width / 2 + this.eyeX.x - s.x - s.w / 2) / kit.scale;
-      f.eye.y = (this.middle(s) - scroll - vh / 2 - this.eyeY.x) / kit.scale;
+      f.eye.x = (this.width / 2 + this.eyeX.x - s.cx) / kit.scale;
+      f.eye.y = (s.cy - scroll - vh / 2 - this.eyeY.x) / kit.scale;
       f.eye.z = far / kit.scale;
       if (f.pointer.over && p.over && !this.held) [asked, part] = [s, partAt(kit, f.pointer.x, f.pointer.y, f.eye)];
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
       s.tempo = ease(s.tempo, asked === s && part ? kit.tempo : 1, 3, dt);
-      f.dt = still ? 0 : dt * s.tempo;
+      // (its story waits for the visitor, so nobody comes in the middle of the first round)
+      if (!s.met && Math.min(s.y + s.h, scroll + vh) - Math.max(s.y, scroll) > Math.min(s.h, vh) * 0.3) {
+        s.met = true;
+        s.resting = false;
+      }
+      f.dt = still || !s.met ? 0 : dt * s.tempo;
       f.t += f.dt;
       if ((s.resting || still) && !this.dirty) continue;
       try {

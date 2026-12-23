@@ -287,9 +287,9 @@ export class Chain {
   readonly links: Copies;
   readonly wheels: Part[];
   readonly count: number;
-  private readonly start: { s: number; a: number }[];
+  /** where a roller first meets each wheel, and how far one link turns the wheel */
+  private readonly start: { s: number; a: number; tooth: number }[];
   private readonly spots = [{ x: 0, y: 0, a: 0 }, { x: 0, y: 0, a: 0 }];
-  private readonly sizes: number[];
 
   /** `z` is the height of its middle. The pitch is fitted a little, so that the chain closes. */
   constructor(
@@ -300,10 +300,10 @@ export class Chain {
     o: { surf?: Surf; wheel?: Surf; parent?: Group } = {},
   ) {
     const roller = pitch * 0.27;
-    this.sizes = wheels.map((w) => sprocketRadius(w.teeth, pitch));
-    this.loop = new Loop(wheels.map((w, i) => ({ x: w.x, y: w.y, r: this.sizes[i]! })));
+    const sizes = wheels.map((w) => sprocketRadius(w.teeth, pitch));
+    this.loop = new Loop(wheels.map((w, i) => ({ x: w.x, y: w.y, r: sizes[i]! })));
     this.count = Math.round(this.loop.long / pitch / 2) * 2;
-    this.start = wheels.map((_, i) => this.loop.meets(i));
+    this.start = wheels.map((w, i) => ({ ...this.loop.meets(i), tooth: TAU / w.teeth }));
     const t = pitch * 0.14;
     const plate = slot(-pitch / 2, 0, pitch / 2, 0, pitch * 0.62, 4);
     this.links = k.copies(
@@ -318,7 +318,7 @@ export class Chain {
     this.wheels = wheels.map((w, i) =>
       k.part(
         (b) => {
-          const r = this.sizes[i]!;
+          const r = sizes[i]!;
           b.teeth = w.teeth;
           const holes = r > pitch * 2.4 ? Array.from({ length: 5 }, (_, j) => circle(r * 0.17, r * 0.52 * Math.cos((j / 5) * TAU), r * 0.52 * Math.sin((j / 5) * TAU), 12)) : [];
           b.prism(sprocketOutline(w.teeth, pitch, roller), roller * 1.5, o.wheel ?? M.black, { at: [0, 0, -roller * 0.75], bevel: 0.4, holes, crease: 40 });
@@ -341,10 +341,9 @@ export class Chain {
       this.links.pose(i, (p.x + q.x) / 2, (p.y + q.y) / 2, this.z + (i % 2 ? this.pitch * 0.07 : 0), 0, 0, Math.atan2(q.y - p.y, q.x - p.x));
     }
     this.wheels.forEach((w, i) => {
-      // a gap stands where a roller meets the wheel
-      const { s, a } = this.start[i]!;
-      const ahead = (((way - s) % step) + step) % step;
-      w.rotation.z = a + ahead / this.sizes[i]!;
+      // a gap stands where a roller meets the wheel, and every link is one tooth further
+      const { s, a, tooth } = this.start[i]!;
+      w.rotation.z = a + ((way - s) / step) * tooth;
     });
   }
 }

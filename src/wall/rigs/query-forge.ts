@@ -7,14 +7,21 @@
  * of them, and the counter turns after every second one.
  *
  * On the right the same rows go through a hash table. The 31 rows of the smaller side glide down
- * into the bucket that their key belongs to. Then weights on lines go down for the rows of the
- * other side, each straight into one bucket; one in every 35 lookups is shown. The matching rows,
- * the same as on the left, stand out, and in the end the weights rest on the buckets they are in.
+ * into the bucket that their key belongs to. Then the rows of the other side are let down on lines,
+ * each straight into one bucket; one in every 35 lookups is shown. The matching rows, the same as on
+ * the left, stand out, and in the end the lookups rest on the buckets they are in.
+ *
+ * What drives what: the screw on the left carries the beam, one turn to a line of pins, and a belt
+ * on the beam pulls the head along it. On the right every lookup hangs from a winch drum of its own
+ * on one shaft, and the drum turns by as much line as it lets out.
  *
  * Counts: the recorded plans in explain/demo.json (nested_pairs, hash_build_rows, hash_probes).
  * The keys are made up, six of them so that they match; the pairs that match and the bucket each
  * key goes to are worked out from them.
  */
+import { circle, rrect, type V2 } from '../build';
+import { bearing, LYING, pillow } from '../machine';
+import { screwTurn } from '../mechanics';
 import { SIZE, clamp, dice, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, plate, Round } from '../shared';
 import { HUE, M, type Surf } from '../surf';
@@ -56,23 +63,23 @@ const lookups = Array.from({ length: SHOWN }, (_, i) => (i % 2 ? others[LINES + 
 
 /** the head: when it sets off, its time for a line, and how long it takes to get up to speed */
 const SCAN = 0.5;
-const LINE = 0.56;
+const LINE = 0.8;
 const GATHER = 0.5;
 const SCANNED = SCAN + LINES * LINE + GATHER;
 /** how long a pin takes to sink */
 const SINK = 0.4;
 /** the rows of the hash table: from one to the next, and down a lane */
 const EVERY_ROW = 0.075;
-const GLIDE = 0.9;
+const GLIDE = 1.15;
 const FILL = SCANNED - 0.8;
 const FILLED = FILL + (BUILD_ROWS - 1) * EVERY_ROW + GLIDE;
 /** the lookups: from one to the next, and a weight's way down, which is as long as its way up */
-const EVERY_LOOKUP = 0.16;
-const PLUNGE = 0.8;
+const EVERY_LOOKUP = 0.2;
+const PLUNGE = 1.15;
 const LOOK = FILLED - 0.35;
 const LOOKED = LOOK + (SHOWN - 1) * EVERY_LOOKUP + PLUNGE;
 const RESTS = LOOKED + PLUNGE;
-const RESET = RESTS + 2.1;
+const RESET = RESTS + 2.4;
 const CYCLE = RESET + 1.6;
 
 /** How many lines the head has done. It gets going slowly, and comes to rest as slowly. */
@@ -126,25 +133,37 @@ function build(k: Kit): Rig {
   const pinY = (line: number) => 67 - line * LEAD;
   const PIN = { up: 13, pressed: 2 };
   // the two sides of the join, along the top and down the left
-  for (let c = 0; c < COLUMNS; c++) s.box(7.6, 9, 9, M.white, { at: [pinX(c), 95, PLATE + 4.5], bevel: 0.8 });
-  for (let l = 0; l < LINES; l++) s.box(8, 8, 9, M.steelY, { at: [-168.5, pinY(l), PLATE + 4.5], bevel: 0.8 });
-  const pins = k.copies(LINES * COLUMNS, (b) => void b.lathe([[3.7, 0], [3.7, PIN.up], [0, PIN.up]], MATTE, { segs: 11, bevel: 0.7 }));
+  for (let c = 0; c < COLUMNS; c++) s.prism(rrect(7.6, 9), 9, M.white, { at: [pinX(c), 95, PLATE], bevel: 0.8 });
+  for (let l = 0; l < LINES; l++) s.prism(rrect(8, 8), 9, M.steelY, { at: [-168.5, pinY(l), PLATE], bevel: 0.8 });
+  const pins = k.copies(LINES * COLUMNS, (b) => void b.prism(circle(4, 0, 0, 6), PIN.up, MATTE, { bevel: 0.7 }));
 
   const rails = [-177, -7] as const;
   const railZ = 31;
-  for (const x of rails) {
-    s.rod([x, -86, railZ], [x, 104, railZ], 2, M.rod);
-    s.slab(7, 7, railZ + 3, M.black, { at: [x, -82, 0], r: 1.5 });
-  }
+  s.rod([rails[1], -86, railZ], [rails[1], 104, railZ], 2.4, M.rod);
+  for (const x of rails) s.slab(9, 7, railZ + 4, M.black, { at: [x, -81, 0], r: 1.5 });
+  // the screw has two threads side by side, and moves the beam on by one line with each turn
+  const screw = k.part(
+    (b) => void b.in({ rot: [Math.PI / 2, 0, 0] }, (q) => {
+      for (const a of [0, Math.PI]) q.thread(3.6, LEAD, 184, M.steel, { rot: [0, 0, a], segs: 7, deep: 1.2 });
+    }),
+    { at: [rails[0], 104, railZ] },
+  );
   const beam = k.part((b) => {
-    for (const y of [-3.6, 3.6]) b.rod([rails[0], y, railZ], [rails[1], y, railZ], 1.7, M.rod);
-    for (const x of rails) b.slab(8, 17, 12, M.black, { at: [x, 0, railZ - 6], r: 2 });
+    for (const y of [-4.4, 4.4]) b.rod([rails[0], y, railZ], [rails[1], y, railZ], 1.7, M.rod);
+    b.box(13, 15, 13, M.brass, { at: [rails[0], 0, railZ], bevel: 1.2 });
+    b.box(12, 17, 12, M.black, { at: [rails[1], 0, railZ], bevel: 1.2 });
+    // the belt that pulls the head, over a wheel at each end
+    for (const d of [-1, 1]) b.box(rails[1] - rails[0] - 18, 0.9, 4, M.rubber, { at: [(rails[0] + rails[1]) / 2, d * 2.6, railZ + 8.5], bevel: 0 });
+    for (const x of [rails[0] + 9, rails[1] - 9]) {
+      b.cyl(3, 9, M.black, { at: [x, 0, railZ + 2], segs: 12, bevel: 0 });
+      bearing(b, 4.6, 1.8, 2.4, { at: [x, 0, railZ + 10.6], balls: 0 });
+    }
   });
   const head = k.part((b) => {
     b.slab(17, 16, 13, M.white, { at: [0, 0, railZ - 5], r: 3, bevel: 1.4 });
     // the roller that presses the pins, and the lens over it
-    b.cyl(3.4, 9, M.black, { at: [-4.5, 0, railZ - 7.6], rot: [0, Math.PI / 2, 0], segs: 18, bevel: 0.6 });
-    b.lathe([[6, 0], [6, 4], [4, 4], [3.4, 2], [0, 2]], M.turned, { at: [0, 0, railZ + 8], segs: 24, bevel: 0.6 });
+    b.cyl(3.4, 9, M.black, { at: [-4.5, 0, railZ - 7.6], rot: [0, Math.PI / 2, 0], segs: 10, bevel: 0.6 });
+    b.lathe([[6, 0], [6, 4], [4, 4], [3.4, 2], [0, 2]], M.turned, { at: [0, 0, railZ + 8], segs: 18, bevel: 0.6 });
     b.cyl(3.2, 0.6, M.ink, { at: [0, 0, railZ + 10], segs: 20, bevel: 0 });
   });
   const parked = 80.5;
@@ -162,19 +181,33 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the hash table
   const laneX = (bucket: number) => half.right + (bucket - (BUCKETS - 1) / 2) * 20.6;
-  const mouth = 91;
-  s.slab(half.w, 29, 34, M.black, { at: [half.right, mouth + 14.5, 0], r: 3 });
-  s.label('hash table', 12, { at: [half.right, 107.3, 34], ink: 'light', align: 'center' });
+  const mouth = 68;
+  s.slab(half.w, 17, 30, M.black, { at: [half.right, 111.5, 0], r: 3 });
+  s.label('hash table', 12, { at: [half.right, 107.3, 30], ink: 'light', align: 'center' });
+  s.slab(half.w, 15, 6, M.black, { at: [half.right, mouth + 7.5, 27], r: 2 });
+  for (const d of [-1, 1]) s.box(5, 15, 24, M.black, { at: [half.right + d * (half.w / 2 - 2.5), mouth + 7.5, 16], bevel: 0.6 });
+  // the shaft of the winches
+  const SHAFT = { y: 92, z: 23, r: 7 };
+  s.rod([half.right - 84, SHAFT.y, SHAFT.z], [half.right + 84, SHAFT.y, SHAFT.z], 2.4, M.rod, { segs: 12 });
+  for (const d of [-1, 1]) pillow(s, half.right + d * 84, SHAFT.y, PLATE, 2.4, SHAFT.z - PLATE, { deep: 6 });
+  const ratchet = Array.from({ length: 16 }, (_, i): V2 => {
+    const [a, far] = [(i / 16) * Math.PI * 2, i % 2 ? SHAFT.r - 1.2 : SHAFT.r + 1];
+    return [far * Math.cos(a), far * Math.sin(a)];
+  });
+  const winches = k.copies(BUCKETS, (b) => {
+    b.cyl(SHAFT.r - 1.4, 11, M.steel, { at: [-5, 0, 0], rot: LYING, segs: 9, bevel: 0 });
+    b.prism(ratchet, 2.4, M.brass, { at: [5, 0, 0], rot: LYING, bevel: 0 });
+    b.cyl(SHAFT.r + 0.4, 2, M.gray, { at: [-6.6, 0, 0], rot: LYING, segs: 12, bevel: 0 });
+  });
   const floor = -84;
   const wall = 48;
   for (let i = 0; i <= BUCKETS; i++) {
     const x = laneX(i) - 10.3;
-    s.slab(2.6, wall, 19, M.steelY, { at: [x, floor + wall / 2, PLATE], r: 0.8, bevel: 0.5 });
-    s.rod([x, floor + wall - 2, 15], [x, mouth + 2, 15], 1.1, M.rod, { segs: 8 });
+    s.slab(2.6, wall, 19, M.steelY, { at: [x, floor + wall / 2, PLATE], r: 0, bevel: 0.5 });
+    s.rod([x, floor + wall - 2, 15], [x, mouth + 6, 15], 1.1, M.rod, { segs: 8 });
   }
   for (let i = 0; i < BUCKETS; i++) {
-    s.label(String(i), 11, { at: [laneX(i), 94.4, 34], ink: 'light', align: 'center', weight: 500 });
-    s.slab(16, 3, 21, M.steel, { at: [laneX(i), mouth - 0.5, 3], r: 1 });
+    s.label(String(i), 11, { at: [laneX(i), mouth + 3.8, 33], ink: 'light', align: 'center', weight: 500 });
   }
 
   const PIECE = { h: 8.4, z: 9, t: 13 };
@@ -184,13 +217,11 @@ function build(k: Kit): Rig {
     const bucket = bucketOf(key);
     return { bucket, y: floor + (height[bucket]!++ + 0.5) * (PIECE.h + 0.5) + 0.5, found: lookups.indexOf(key) };
   });
-  const pieces = k.copies(BUILD_ROWS, (b) => void b.box(14.6, PIECE.h, PIECE.t, MATTE, { at: [0, 0, PIECE.z + PIECE.t / 2], bevel: 1 }));
+  /** the rows of the table, and after them the lookup of each lane */
+  const pieces = k.copies(BUILD_ROWS + BUCKETS, (b) => void b.prism(rrect(14.6, PIECE.h), PIECE.t, MATTE, { at: [0, 0, PIECE.z], bevel: 1 }));
+  for (let i = 0; i < BUCKETS; i++) pieces.tint(BUILD_ROWS + i, HUE.gray, 0.9);
 
-  const inside = 106;
-  const weights = k.copies(BUCKETS, (b) => {
-    // (built with its tip at 0, pointing down)
-    b.in({ rot: [Math.PI / 2, 0, 0] }, (q) => void q.lathe([[0, 0], [4.6, -7], [4.6, -13], [2.4, -14], [2.4, -17], [0, -17]], M.steel, { segs: 20, bevel: 0.5 }));
-  });
+  const inside = mouth + 7;
   const wires = k.copies(BUCKETS, (b) => void b.cyl(0.8, 1, M.rod, { bevel: 0, segs: 6 }));
   /** when a lookup sets off, and when it reaches its bucket */
   const asks = (lookup: number) => LOOK + lookup * EVERY_LOOKUP;
@@ -200,6 +231,13 @@ function build(k: Kit): Rig {
     asked: lookups.flatMap((key, i) => (bucketOf(key) === bucket ? [i] : [])),
     holds: seats.some((seat) => seat.bucket === bucket && seat.found >= 0),
   }));
+
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: -86, y: -2, z: 20, w: 160, h: 150, name: 'Every pair', plain: 'Each pin is a pair of rows. The head tries them all, and the red ones match.', exact: `nested loop: ${PAIRS.toLocaleString('en-US')} pairs compared, O(n x m)` });
+  k.tell({ x: half.right, y: SHAFT.y, z: 30, w: half.w, h: 20, name: 'Winches', plain: 'One for each bucket. It lets a lookup down and pulls it up again.', exact: 'bucket = key mod 8, a stand-in for the hash' });
+  k.tell({ x: half.right, y: -8, z: 22, w: half.w, h: 152, name: 'Buckets', plain: 'A row can only be in the bucket of its key, so the other seven are left alone.', exact: 'hash join: build the smaller side, probe with the other' });
+  k.tell({ x: half.left, y: -102, z: 34, w: half.w, h: 35, name: 'Pairs compared', plain: 'How many pairs of rows the first plan looked at.', exact: 'saved run, reference executor: nested_pairs' });
+  k.tell({ x: half.right, y: -102, z: 34, w: half.w, h: 35, name: 'Rows and probes', plain: 'Rows that were sorted, and lookups that were made.', exact: 'saved run: hash_build_rows, hash_probes; work, not time' });
 
   // ------------------------------------------------------------------ playing it
   const round = new Round(CYCLE);
@@ -223,8 +261,9 @@ function build(k: Kit): Rig {
     // it steps down while it turns back, a little before and after the end of a line
     const turn = clamp(Math.round(lines), 1, LINES - 1);
     const line = turn - 1 + ramp(turn - 0.27, turn + 0.27, lines);
-    const y = mix(parked, pinY(line), ramp(SCAN - 0.45, SCAN + 0.2, t) - ramp(SCANNED - 0.2, SCANNED + 0.9, t));
+    const y = mix(parked, pinY(line), ramp(SCAN - 0.45, SCAN + 0.2, t) - ramp(SCANNED - 0.2, SCANNED + 2.9, t));
     beam.position.y = y;
+    screw.rotation.y = -screwTurn(104 - y, LEAD);
     head.position.set(x, y, 0);
     for (let l = 0; l < LINES; l++) {
       for (let c = 0; c < COLUMNS; c++) {
@@ -263,9 +302,10 @@ function build(k: Kit): Rig {
         const back = holds && i === asked.length - 1 ? RESET : finds(asked[i]!) + 0.06;
         up *= 1 - ramp(asks(asked[i]!), finds(asked[i]!), t) + ramp(back, back + PLUNGE, t);
       }
-      const tip = mix(bottom, inside - 8, up);
-      weights.at(b, laneX(b), tip, 15);
-      wires.aim(b, laneX(b), tip + 16, 15, laneX(b), mouth + 27, 15);
+      const y = mix(bottom + PIECE.h / 2, inside, up);
+      pieces.at(BUILD_ROWS + b, laneX(b), y, 0);
+      wires.aim(b, laneX(b), y + PIECE.h / 2 - 1, SHAFT.z - SHAFT.r + 1.4, laneX(b), SHAFT.y, SHAFT.z - SHAFT.r + 1.4);
+      winches.pose(b, laneX(b), SHAFT.y, SHAFT.z, y / (SHAFT.r - 1.4), 0, 0);
     });
 
     // ---- what the counters say
@@ -279,6 +319,15 @@ function build(k: Kit): Rig {
     count(6, 2, over ? 0 : inTable);
     count(8, 3, over ? 0 : (PROBES / SHOWN) * seen);
     digits.step(f.dt, all);
+    k.say(
+      t < FILL || t > RESET
+        ? 'Plan one: every row is held against every row of the other side.'
+        : t < LOOK
+          ? 'Plan two: 31 rows are sorted into eight buckets first.'
+          : t < RESTS
+            ? 'Then each lookup goes straight to the one bucket it can be in.'
+            : 'Both plans find the same rows. The second looks in fewer places.',
+    );
   }
 
   let fresh = true;

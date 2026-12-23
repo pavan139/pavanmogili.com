@@ -1,16 +1,23 @@
 /**
- * Incremental lakehouse: a batch of rows is checked, staged, and published in one move.
+ * Incremental lakehouse: a staged batch of rows is checked, and published in one move.
  *
- * A row is a bar whose cells stand out of it, in a shape for each type of column. The rows come
- * down one by one and pass through a gauge, whose gaps are cut to the schema. In one row the
- * middle cell is of the wrong type: it does not fit through, and the row is pushed aside. The
- * others gather on a carriage. When the batch is complete a ram moves the carriage over in a
- * single stroke, the lock closes on all of its rows at once, and the drum over the table turns
- * from the old version to the new one. Until then the table is as it was.
+ * A row is a bar whose cells stand out of it, in a shape for each type of column. The staged rows
+ * slide down one by one and pass through a gauge, whose gaps are cut to the schema. In one row the
+ * middle cell is of the wrong type: it does not fit through, and the row is set aside. The others
+ * gather on a lift. When the batch is complete it is moved in under the table and lifted once: the
+ * new rows go in together, the old ones go out behind the header, and two catches close under them.
+ * Until then the table is as it was.
+ *
+ * What drives what: a motor turns the long screw, and its nuts take the lift from one side to the
+ * other. The platform climbs a rack on the mast of the lift, by one row for each that arrives, with
+ * a pinion in its brass housing. The rod of an air cylinder pushes the faulty row aside. The rows
+ * stand on each other, so whatever raises the lowest one raises them all.
  *
  * It shows how publishing works in the README, not the data of a recorded run.
  */
 import { circle, slot, type Builder } from '../build';
+import { cylinder, LYING, motor, rail } from '../machine';
+import { rackOutline, screwTurn } from '../mechanics';
 import { SIZE, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, Round, plate } from '../shared';
 import { M, type Surf } from '../surf';
@@ -18,61 +25,67 @@ import { M, type Surf } from '../surf';
 /** The batch, in the order it arrives: does the row fit the schema? */
 const BATCH = [true, true, false, true, true] as const;
 const GOOD = BATCH.filter(Boolean).length;
-/** rows that were there before: in the table, and set aside */
-const PUBLISHED = 3;
+/** rows that were set aside before */
 const ASIDE = 2;
 
-const ROW = { w: 100, h: 18, pitch: 21, z: 9, t: 10 };
+const ROW = { w: 96, h: 16, pitch: 19, z: 14, t: 9 };
 const rowTop = ROW.z + ROW.t;
 /** the cells of a row, from its middle: a text, a number, and one of a fixed set of words */
-const CELL = { h: 12, t: 6, text: { x: -27, w: 36 }, number: { x: 8, w: 12 }, choice: { x: 34, w: 13 }, wrong: 27 };
+const CELL = { h: 11, t: 5, text: { x: -26, w: 34 }, number: { x: 7.5, w: 11 }, choice: { x: 32.5, w: 12 }, wrong: 26 };
 
-/** middles of the three columns */
-const X = { aside: -121, staged: -9, table: 116 };
+/** middles of the three columns, and of the mast of the lift */
+const X = { aside: -121, staged: -9, table: 116, mast: -69 };
 const STROKE = X.table - X.staged;
-/** y of a row: in the hood, on the gauge, and the lowest one on the carriage */
-const Y = { hood: 110, gauge: 87, floor: -75 };
+/** y of a row: in the hood, on the gauge, and the lowest one when the batch is complete */
+const Y = { hood: 109, gauge: 87, floor: -70 };
 const TEETH = Y.gauge - CELL.h / 2;
+/** where a row lies, counted from there; a new one always lands at the same height, and the table begins there */
+const layer = (n: number): number => Y.floor + n * ROW.pitch;
+const LANDING = layer(GOOD);
+/** from here on up a row is behind the header */
+const behind = layer(2 * GOOD) - 2;
+/** and the axis of the long screw */
+const LOW = -94;
 
 /** Seconds from one row to the next. One that does not fit takes two of these beats. */
-const BEAT = 1.3;
-/** Seconds after a row set off: it was on the gauge and goes on, and it lies on the carriage. */
+const BEAT = 1.4;
+/** Seconds after a row set off: it was on the gauge and goes on, it lands, and the lift has gone down by one row. */
 const FITS = 0.75;
-const DOWN = FITS + 1.3;
+const LANDS = FITS + 1;
+const SUNK = LANDS + 0.55;
 /** or the pusher moves it aside, and is back */
-const ASIDE_AT = [0.95, 1.95, 2.9] as const;
+const ASIDE_AT = [0.95, 2.1, 3.1] as const;
 /** when each row starts, and when the batch is complete */
 const starts: number[] = [];
-let sum = 0.3;
+let sum = 0.4;
 for (const fits of BATCH) {
   starts.push(sum);
   sum += fits ? BEAT : 2 * BEAT;
 }
-const COMPLETE = sum - BEAT + DOWN;
-const PUBLISH = COMPLETE + 0.05;
-const LOCKED = PUBLISH + 1.6;
-/** from here on all is at rest, until the carriage goes back and the rows make room for new ones */
-const SETTLED = LOCKED + 1.1;
-const RESET = SETTLED + 2.2;
-const ROOM = RESET + 1.1;
-const CYCLE = ROOM + 1.7;
+const COMPLETE = sum - BEAT + SUNK;
+/** the lift goes over, up with the new rows, and down again without them */
+const OVER = [COMPLETE + 0.1, COMPLETE + 2] as const;
+const UP = [OVER[1] - 0.05, OVER[1] + 1.45] as const;
+const SINK = [UP[1] + 0.5, UP[1] + 1.8] as const;
+/** from here on all is at rest, until the lift goes back for the next batch */
+const SETTLED = SINK[1];
+const RESET = SETTLED + 1.8;
+const READY = RESET + 1.9;
+const CYCLE = READY + 1.3;
 
 /** The cells are matte, so that a dark one stays dark, and the red one red, wherever the lamp is. */
 const matte = (surf: Surf): Surf => ({ ...surf, r: 0.92, k: 0 });
 const DARK = matte(M.ink);
 const RED = matte(M.red);
 
-/** where a row lies on the carriage, counted from the bottom */
-const layer = (n: number): number => Y.floor + n * ROW.pitch;
-/** the topmost row in the table, and from where on up a row is behind the header */
-const topmost = GOOD + PUBLISHED - 1;
-const behind = layer(topmost + 1);
+/** how far the lift goes with one turn of the long screw */
+const LEAD = 20;
 
 function cells(b: Builder, middle: 'number' | 'wrong'): void {
   const z = rowTop;
-  const long = (x: number, w: number) => slot(x - (w - CELL.h) / 2, 0, x + (w - CELL.h) / 2, 0, CELL.h, 8);
+  const long = (x: number, w: number) => slot(x - (w - CELL.h) / 2, 0, x + (w - CELL.h) / 2, 0, CELL.h, 6);
   b.prism(long(CELL.text.x, CELL.text.w), CELL.t, DARK, { at: [0, 0, z], bevel: 0.8 });
-  if (middle === 'number') b.prism(circle(CELL.number.w / 2, CELL.number.x, 0, 20), CELL.t, DARK, { at: [0, 0, z], bevel: 0.8 });
+  if (middle === 'number') b.prism(circle(CELL.number.w / 2, CELL.number.x, 0, 18), CELL.t, DARK, { at: [0, 0, z], bevel: 0.8 });
   else b.prism(long(CELL.number.x, CELL.wrong), CELL.t, RED, { at: [0, 0, z], bevel: 0.8 });
   b.slab(CELL.choice.w, CELL.h, CELL.t, DARK, { at: [CELL.choice.x, 0, z], r: 1, bevel: 0.8 });
 }
@@ -81,71 +94,67 @@ function build(k: Kit): Rig {
   const s = k.still;
   const PLATE = 6;
 
-  // ------------------------------------------------------------------ the two sides
-  plate(s, -64, 0, 232, 240, { t: PLATE, screws: false });
-  plate(s, 121, 0, 118, 240, { t: PLATE, screws: false });
-  // the places of the batch: before the move, and after it
-  for (const x of [X.staged, X.table]) for (let n = 0; n < GOOD; n++) s.slab(ROW.w, ROW.h, 1, DARK, { at: [x, layer(n), PLATE], r: 2, bevel: 0.4 });
-  // the way across, for the carriage
-  for (const y of [-26, -64]) s.box(236, 5, 2.4, M.steel, { at: [55, y, PLATE + 1.2], bevel: 0.6 });
+  // ------------------------------------------------------------------ what stands still
+  plate(s, 0, 0, 356, 238, { t: PLATE, screws: false });
 
   // the hood the rows come out of
-  s.slab(114, 20, 30, M.black, { at: [X.staged, 110, 0], r: 3 });
-  s.label('new rows', 11.5, { at: [X.staged, 106, 30], ink: 'light', align: 'center' });
+  s.slab(112, 20, 32, M.black, { at: [X.staged, 109, 0], r: 3 });
+  s.label('staged rows', 11.5, { at: [X.staged, 105, 32], ink: 'light', align: 'center' });
 
   // the gauge: teeth that leave a gap for each cell, under a bridge
   const gaps = [CELL.text, CELL.number, CELL.choice].map((c) => [c.x - c.w / 2 - 2, c.x + c.w / 2 + 2] as const);
-  const half = ROW.w / 2 + 5;
+  const half = ROW.w / 2 + 4;
   const teeth = [-half, ...gaps.flat(), half];
   for (let i = 0; i < teeth.length; i += 2) {
     const [a, b] = [teeth[i]!, teeth[i + 1]!];
-    s.slab(b - a, 30, 11, M.steelY, { at: [X.staged + (a + b) / 2, TEETH - 15, rowTop + 1], r: 1.2, bevel: 0.7 });
+    s.slab(b - a, 30, 9, M.steelY, { at: [X.staged + (a + b) / 2, TEETH - 15, rowTop + 1], r: 1.2, bevel: 0.7 });
   }
-  s.slab(2 * half + 8, 16, 9, M.white, { at: [X.staged, TEETH - 20, rowTop + 9], r: 2 });
-  s.label('schema', 11.5, { at: [X.staged, TEETH - 24, rowTop + 18], align: 'center' });
-  for (const d of [-1, 1]) s.slab(7, 26, rowTop + 9, M.black, { at: [X.staged + d * (half + 3.5), TEETH - 17, 0], r: 1.5 });
-  // the slot the pusher runs in
-  s.box(X.staged - X.aside, 4, 0.8, M.ink, { at: [(X.staged + X.aside) / 2 + ROW.w / 2, Y.gauge, PLATE + 0.4], bevel: 0 });
+  s.slab(2 * half + 12, 17, 8, M.white, { at: [X.staged, TEETH - 21, rowTop + 8], r: 2 });
+  s.label('schema', 11.5, { at: [X.staged, TEETH - 25, rowTop + 16], align: 'center' });
+  for (const d of [-1, 1]) {
+    s.slab(7, 26, rowTop + 8, M.black, { at: [X.staged + d * (half + 3.5), TEETH - 17, 0], r: 1.5 });
+    s.screw(X.staged + d * half, TEETH - 21, rowTop + 16, 2.2, M.steel);
+    // the guides in which the rows slide down to the lift
+    s.slab(3.6, TEETH - 32 - LANDING, rowTop - 1 - PLATE, M.steelY, { at: [X.staged + d * (ROW.w / 2 + 3), (TEETH - 32 + LANDING) / 2, PLATE], r: 0.8, bevel: 0.6 });
+  }
+
+  // the cylinder that moves the pusher: most of it lies behind the header of the table
+  const air = { from: 47, to: 174, r: 5 };
+  cylinder(s, air.r, air.to - air.from, { at: [air.to, Y.gauge, PLATE], rot: [0, 0, Math.PI] });
 
   // the rack for rows that were set aside
   const rackY = [Y.gauge, Y.gauge - ROW.pitch, Y.gauge - 2 * ROW.pitch, Y.gauge - 3 * ROW.pitch] as const;
-  for (const d of [-1, 1]) s.slab(4, 56, 16, M.steelY, { at: [X.aside + d * (ROW.w / 2 + 3.4), rackY[1] - 18, PLATE], r: 1 });
-  s.slab(4, 22, 16, M.steelY, { at: [X.aside - ROW.w / 2 - 3.4, Y.gauge, PLATE], r: 1 });
-  s.slab(110, 21, 28, M.black, { at: [X.aside, rackY[3], 0], r: 3 });
-  s.label('set aside', 11.5, { at: [X.aside, rackY[3] - 4, 28], ink: 'light', align: 'center' });
+  s.slab(4, 60, rowTop - PLATE, M.steelY, { at: [X.aside - ROW.w / 2 - 3.6, rackY[1] - 1, PLATE], r: 1 });
+  s.slab(4, 40, rowTop - PLATE, M.steelY, { at: [X.aside + ROW.w / 2 + 3.6, rackY[1] - 11, PLATE], r: 1 });
+  s.slab(108, 19, 32, M.black, { at: [X.aside, rackY[3], 0], r: 3 });
+  s.label('set aside', 11.5, { at: [X.aside, rackY[3] - 4, 32], ink: 'light', align: 'center' });
 
-  // the ram
-  const ram = { y: Y.floor + 1.5 * ROW.pitch, z: 21, x0: -172, x1: -81 };
-  s.in({ at: [ram.x0, ram.y, ram.z], rot: [0, Math.PI / 2, 0] }, (b) => {
-    b.lathe([[17, 6], [17, ram.x1 - ram.x0 - 6]], M.steel, { segs: 40, bevel: 0 });
-    for (const z of [0, ram.x1 - ram.x0 - 9]) b.lathe([[13, z], [19, z], [19, z + 9], [13, z + 9]], M.black, { segs: 40, bevel: 1 });
-    b.lathe([[14, ram.x1 - ram.x0], [9.5, ram.x1 - ram.x0], [9.5, ram.x1 - ram.x0 + 4], [8, ram.x1 - ram.x0 + 4]], M.turned, { segs: 32, bevel: 0.6 });
-  });
-  for (const x of [ram.x0 + 24, ram.x1 - 26]) {
-    s.slab(9, 54, 12, M.black, { at: [x, ram.y, PLATE - 1], r: 2 });
-    for (const d of [-1, 1]) s.screw(x, ram.y + d * 23, PLATE + 11, 2.4, M.steel);
+  // the table: two guides with a catch in each, and a header the old rows go out behind
+  const catchY = LANDING - ROW.pitch / 2 - 1.5;
+  const guideX = ROW.w / 2 + 3;
+  for (const d of [-1, 1]) {
+    s.slab(3.6, 72 - catchY, rowTop - PLATE, M.steelY, { at: [X.table + d * guideX, (72 + catchY) / 2, PLATE], r: 0.8, bevel: 0.6 });
   }
+  s.slab(118, 47, 32, M.black, { at: [X.table + 1, 95, 0], r: 4 });
+  s.label('readers see', 11.5, { at: [X.table + 1, 104, 32], ink: 'light', align: 'center', weight: 500 });
 
-  // the table: a post the rows plug into, and a header they move up behind
-  const post = X.table + ROW.w / 2 + 3;
-  s.slab(12, 164, 24, M.black, { at: [post + 3, -20, PLATE], r: 2 });
-  s.slab(3.4, 62, 16, M.steelY, { at: [X.table - ROW.w / 2 - 3.4, 29, PLATE], r: 1 });
-  s.slab(118, 58, 27, M.black, { at: [121, 91, 0], r: 4 });
-  s.label('readers see', 11.5, { at: [121, 104, 27], ink: 'light', align: 'center', weight: 500 });
-  for (const d of [-1, 1]) s.slab(4, 24, 40, M.steelY, { at: [121 + d * 52, 81, 0], r: 1 });
-
-  // the base both sides stand on
-  s.slab(360, 19, 21, M.black, { at: [0, -110, 0], r: 3 });
-  const names = [['publish', X.aside], ['staged', X.staged], ['published', X.table]] as const;
-  for (const [name, x] of names) s.label(name, 11.5, { at: [x, -114, 21], ink: 'light', align: 'center' });
+  // the long screw, the rail under it, and its motor
+  const drive = { from: -138, to: 166, z: 24 };
+  rail(s, drive.from + 4, LOW, 172, LOW, { z: PLATE, w: 11, h: 8, step: 52 });
+  motor(s, 20, 32, { at: [drive.from, LOW, drive.z - 10] });
+  s.box(32, 18, drive.z - 10 - PLATE, M.black, { at: [drive.from - 16, LOW, (drive.z - 10 + PLATE) / 2], bevel: 0.6 });
+  s.box(7, 15, drive.z + 7 - PLATE, M.black, { at: [drive.to + 4, LOW, (drive.z + 7 + PLATE) / 2], bevel: 0.8 });
+  s.cyl(6, 2, M.brass, { at: [drive.to - 1.5, LOW, drive.z], rot: LYING, segs: 16, bevel: 0.4 });
+  // the names of the two sides
+  for (const [name, x] of [['checked', X.staged], ['published', X.table]] as const) s.label(name, 11.5, { at: [x, -115, PLATE], ink: 'light', align: 'center' });
 
   // ------------------------------------------------------------------ the moving parts
   const body = (b: Builder) => {
     b.slab(ROW.w, ROW.h, ROW.t, M.white, { at: [0, 0, ROW.z], r: 2, bevel: 1 });
-    // the tongue that plugs into the post
-    b.box(8, 9, 3, M.steel, { at: [ROW.w / 2 + 1, 0, ROW.z + ROW.t / 2], bevel: 0.4 });
+    // the feet with which it stands on the one below
+    for (const d of [-1, 1]) b.box(9, ROW.pitch - ROW.h + 0.6, 5, M.steel, { at: [d * 34, -ROW.pitch / 2, ROW.z + 4.5], bevel: 0.3 });
   };
-  const rows = k.copies(GOOD + PUBLISHED, (b) => {
+  const rows = k.copies(2 * GOOD, (b) => {
     body(b);
     cells(b, 'number');
   });
@@ -153,35 +162,47 @@ function build(k: Kit): Rig {
     body(b);
     cells(b, 'wrong');
   });
+
   const pusher = k.part((b) => {
-    b.slab(5, 15, 15, M.steelY, { at: [0, 0, ROW.z], r: 1.2 });
-    b.box(9, 3, 5, M.steel, { at: [2, 0, PLATE + 2], bevel: 0.4 });
+    b.slab(5, 13, rowTop + 2 - PLATE, M.steelY, { at: [0, 0, PLATE + 0.6], r: 1.2 });
+    b.cyl(1.8, air.to - air.from, M.chrome, { at: [2, 0, PLATE + air.r + 1], rot: LYING, segs: 12, bevel: 0.3 });
   });
 
-  const wall = -ROW.w / 2 - 4.5;
-  const stack = GOOD * ROW.pitch;
-  const carriage = k.part((b) => {
-    b.slab(6, stack + 14, 19, M.steelY, { at: [X.staged + wall, Y.floor - 11 + stack / 2, ROW.z], r: 1.5 });
-    b.slab(ROW.w + 7, 6, 15, M.steel, { at: [X.staged - 1, Y.floor - ROW.h / 2 - 4.4, ROW.z], r: 1.5 });
-    b.slab(12, 24, 22, M.black, { at: [X.staged + wall - 5, ram.y, ROW.z], r: 2 });
-    b.rod([X.staged + wall - 8, ram.y, ram.z], [X.staged + wall - 8 - STROKE / 2 - 14, ram.y, ram.z], 5, M.rod);
+  const longScrew = k.part((b) => void b.thread(4, LEAD, drive.to - drive.from, M.steel, { rot: LYING, segs: 9 }), { at: [drive.from, LOW, drive.z] });
+  const mast = { low: LOW + 7, high: LANDING - 2 };
+  const lift = k.part((b) => {
+    // the carriage on the long screw, with a brass nut at either end
+    b.slab(30, 14, 24, M.black, { at: [0, LOW, PLATE + 7], r: 2, bevel: 1 });
+    for (const d of [-1, 1]) b.cyl(6.6, 3, M.brass, { at: [d * 16.4 - 1.5, LOW, drive.z], rot: LYING, segs: 16, bevel: 0.5 });
+    b.lathe([[6, 0], [6, 2], [2.6, 2], [0, 1.6]], M.turned, { at: [0, LOW, PLATE + 31], segs: 20, bevel: 0.5 });
+    // the mast: a back, the rack that the platform climbs, and a stop at its top
+    b.box(12, mast.high - mast.low, 5, M.gray, { at: [0, (mast.high + mast.low) / 2, PLATE + 8], bevel: 0.6 });
+    b.prism(rackOutline(0, mast.high - mast.low - 3, 1.5, 6), 5, M.steel, { at: [-1.5, mast.low, PLATE + 10.4], rot: [0, 0, Math.PI / 2], bevel: 0.3, crease: 20 });
+    b.slab(12, 5, 14, M.black, { at: [0, mast.high, PLATE + 5.5], r: 1.2 });
   });
-  /** the middle stage of the ram goes half as far */
-  const stage = k.part((b) => {
-    b.in({ at: [ram.x1 + 6, ram.y, ram.z], rot: [0, -Math.PI / 2, 0] }, (q) => q.lathe([[5.4, 0], [8, 0], [8, STROKE / 2 + 12]], M.steel, { segs: 28, bevel: 0.6 }));
-  });
-  const lock = k.part((b) => {
-    const x = X.table + ROW.w / 2 - 3;
-    b.slab(8, stack + 1, 5, M.steelY, { at: [x, Y.floor + ((GOOD - 1) * ROW.pitch) / 2, rowTop + 1.5], r: 1.5 });
-    for (let n = 0; n < GOOD; n++) b.screw(x, layer(n), rowTop + 6.5, 1.8, M.black);
-  });
-  const version = new Flips(k, 1, { w: 98, h: 22, px: 14 });
-  version.at(0, 121, 81, 30);
+  /** its place is where the lowest row stands on it */
+  const under = -ROW.pitch / 2 - 1.5;
+  const DECK = 43;
+  const platform = k.part(
+    (b) => {
+      b.box(14, 13, 15, M.brass, { at: [-1, under + 0.5, 23], bevel: 1.2 });
+      b.lathe([[4.4, 0], [4.4, 1.6], [2, 1.6], [0, 1.2]], M.turned, { at: [-1, under + 0.5, 30.5], segs: 18, bevel: 0.4 });
+      // the bar runs below the catches, and the deck on it goes up between them
+      const [a, z] = [X.staged - X.mast - DECK, X.staged - X.mast + DECK];
+      const outline: [number, number][] = [[5, under - 6.5], [z, under - 6.5], [z, under], [a, under], [a, under - 3.5], [5, under - 3.5]];
+      b.prism(outline, 12, M.steel, { at: [0, 0, ROW.z - 1], bevel: 0.6 });
+    },
+    undefined,
+    lift,
+  );
+  const catches = k.copies(2, (b) => void b.box(5, 2.4, 7, M.brass, { at: [0, 0, ROW.z + 5], bevel: 0.6 }));
+  const version = new Flips(k, 1, { w: 98, h: 20, px: 13.5 });
+  version.at(0, X.table + 1, 86, 34);
 
   // ------------------------------------------------------------------ playing it
   const clock = new Round(CYCLE);
   /** which copies are the rows of the batch, from the bottom up, and those published before */
-  const inTable = Array.from({ length: GOOD + PUBLISHED }, (_, i) => i);
+  const inTable = Array.from({ length: 2 * GOOD }, (_, i) => i);
   /** which copies are the row that breaks the schema, and those set aside before */
   const inRack = Array.from({ length: 1 + ASIDE }, (_, i) => i);
   /** how far each row stands out under the pointer: first those that fit, then the others */
@@ -189,11 +210,11 @@ function build(k: Kit): Rig {
 
   /** Every row stays where it is, and those that went out of sight come in again as new ones. */
   function startOver(): void {
-    for (let i = 0; i < PUBLISHED; i++) inTable.push(inTable.shift()!);
+    for (let i = 0; i < GOOD; i++) inTable.push(inTable.shift()!);
     inRack.unshift(inRack.pop()!);
   }
 
-  /** A row that has come to rest, and is not locked, stands out a little under the pointer. */
+  /** A row that has come to rest stands out a little under the pointer. */
   function touch(f: Frame, row: number, x: number, y: number, free: boolean): number {
     const over = free && f.pointer.over && Math.abs(f.pointer.x - x) < ROW.w / 2 && Math.abs(f.pointer.y - y) < ROW.h / 2;
     const lift = out[row]!;
@@ -201,61 +222,83 @@ function build(k: Kit): Rig {
     return f.calm ? lift.set(lift.to).x : lift.step(f.dt);
   }
 
-  /**
-   * When the lock is open, everything makes room for the next batch: in the table the rows move up
-   * behind the header, and in the rack down behind its front. This is how far (0 to 1) the row has
-   * come that sets off after so many others.
-   */
-  const room = (after: number, t: number) => ramp(ROOM + after * 0.05, ROOM + after * 0.05 + 1.3, t);
-
   function draw(f: Frame, dt: number, all: boolean): void {
     const t = clock.at;
-    const go = ramp(PUBLISH, LOCKED, t);
-    const back = ramp(RESET, RESET + 1.4, t);
+    const over = ramp(OVER[0], OVER[1], t) - ramp(RESET, READY, t);
+    const raised = ramp(UP[0], UP[1], t);
+    /** by how many rows the platform has gone down since the first one landed */
+    let sunk = 0;
+    BATCH.forEach((fits, i) => (sunk += fits ? ramp(starts[i]! + LANDS, starts[i]! + SUNK, t) : 0));
 
     // Rows that nobody can see, in the hood, behind the header or in the front of the rack, wait far
     // behind the wall: whatever is moved from there to here is not heard
     let n = 0;
+    let aside = 0;
     BATCH.forEach((fits, i) => {
       const since = t - starts[i]!;
       const checked = mix(Y.hood, Y.gauge, ramp(0, 0.7, since));
       if (fits) {
         const row = inTable[n]!;
-        const x = X.staged + go * STROKE;
-        const y = mix(checked, layer(n), ramp(FITS, DOWN, since)) + room(topmost - n, t) * stack;
-        const z = touch(f, row, x, y, since > DOWN && t < PUBLISH);
-        rows.at(row, x, y, since > 0 && (go < 1 || y < behind) ? z : -900);
+        // (once the rows are in the table they stay there, whatever the lift does)
+        const x = X.staged + (t < UP[1] ? over : 1) * STROKE;
+        const y = since < LANDS ? mix(checked, LANDING, ramp(FITS, LANDS, since)) : LANDING + (n - sunk + raised * GOOD) * ROW.pitch;
+        rows.at(row, x, y, since > 0 ? touch(f, row, x, y, (since > SUNK && t < OVER[0]) || t > SETTLED) : -900);
         n++;
       } else {
         const row = inRack[0]!;
-        const aside = ramp(ASIDE_AT[0], ASIDE_AT[1], since);
-        const y = checked - room(ASIDE, t) * ROW.pitch;
-        const z = touch(f, rows.max + row, X.aside, y, aside === 1 && t < RESET);
-        wrong.at(row, mix(X.staged, X.aside, aside), y, since > 0 && y > rackY[3] ? z : -900);
-        const home = ramp(ASIDE_AT[1] - 0.05, ASIDE_AT[2], since);
-        pusher.position.set(mix(X.staged, X.aside, aside - home) + ROW.w / 2 + 8, Y.gauge, 0);
+        aside = ramp(ASIDE_AT[0], ASIDE_AT[1], since) - ramp(ASIDE_AT[1] + 0.05, ASIDE_AT[2], since);
+        const x = mix(X.staged, X.aside, ramp(ASIDE_AT[0], ASIDE_AT[1], since));
+        const y = checked - ramp(READY - 0.2, CYCLE - 0.2, t) * ROW.pitch;
+        wrong.at(row, x, y, since > 0 ? touch(f, rows.max + row, x, y, since > ASIDE_AT[2] && t < READY - 0.2) : -900);
       }
     });
-    for (let i = 0; i < PUBLISHED; i++) {
+    for (let i = 0; i < GOOD; i++) {
       const row = inTable[GOOD + i]!;
-      const y = layer(GOOD + i) + room(topmost - GOOD - i, t) * stack;
-      const z = touch(f, row, X.table, y, t < RESET);
-      rows.at(row, X.table, y, y < behind ? z : -900);
+      const y = layer(GOOD + i + raised * GOOD);
+      rows.at(row, X.table, y, y < behind ? touch(f, row, X.table, y, t < UP[0]) : -900);
     }
     for (let i = 1; i <= ASIDE; i++) {
       const row = inRack[i]!;
-      const y = rackY[i]! - room(ASIDE - i, t) * ROW.pitch;
-      const z = touch(f, rows.max + row, X.aside, y, t < RESET);
-      wrong.at(row, X.aside, y, y > rackY[3] ? z : -900);
+      const y = rackY[i]! - ramp(READY - 0.2, CYCLE - 0.2, t) * ROW.pitch;
+      wrong.at(row, X.aside, y, y > rackY[3] + 0.5 ? touch(f, rows.max + row, X.aside, y, t < READY - 0.2) : -900);
     }
 
-    carriage.position.x = (go - back) * STROKE;
-    stage.position.x = carriage.position.x / 2;
-    lock.position.x = 10 - 10 * ramp(LOCKED - 0.05, LOCKED + 0.55, t) * ramp(ROOM + 0.1, ROOM - 0.5, t);
-    // (readers see the new rows once they are locked, and not before)
-    version.show(0, t > LOCKED + 0.45 && t < ROOM + 0.2 ? 'new version' : 'old version');
+    pusher.position.set(X.staged + ROW.w / 2 + 3.2 - aside * (X.staged - X.aside), Y.gauge, 0);
+    lift.position.x = X.mast + over * STROKE;
+    longScrew.rotation.x = screwTurn(lift.position.x, LEAD);
+    const down = sunk - (raised - ramp(SINK[0], SINK[1], t)) * GOOD - ramp(READY - 0.1, CYCLE, t) * GOOD;
+    platform.position.y = LANDING - down * ROW.pitch;
+    // the rows push the catches aside as they go up, and the last one lets them spring back under it
+    const open = 3.5 * (ramp(UP[0] + 0.15, UP[0] + 0.6, t) - ramp(UP[1] - 0.1, UP[1] + 0.4, t));
+    for (const d of [-1, 1]) catches.at((d + 1) / 2, X.table + d * (guideX - 3.5 + open), LANDING - ROW.h / 2 - 1.3, 0);
+
+    // (readers see the new rows once all of them are in, and not before)
+    version.show(0, t > UP[1] - 0.2 ? 'new version' : t < 0.3 ? '' : 'old version');
     version.step(dt, all);
+    const faulty = starts[BATCH.indexOf(false)]!;
+    k.say(
+      t < faulty + 0.6
+        ? 'New rows are staged, then checked against the schema one by one.'
+        : t < faulty + 2 * BEAT + 0.4
+          ? 'This row breaks the schema, so it is set aside.'
+          : t < OVER[0]
+            ? 'The others wait. Readers still see the old version.'
+            : t < UP[1]
+              ? 'The whole batch goes in with one move.'
+              : 'Readers see the new version, and never half of it.',
+    );
+    batch.x = X.staged + over * STROKE;
+    batch.y = platform.position.y + under;
   }
+
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: X.staged, y: TEETH - 17, z: rowTop + 16, w: 2 * half + 12, h: 30, name: 'Schema gauge', plain: 'Lets a row through only if every cell has the right shape.', exact: 'Schema contracts: added fields must be nullable or have a default' });
+  k.tell({ x: X.aside, y: rackY[1] - 10, z: rowTop, w: 108, h: 78, name: 'Set aside', plain: 'Rows that broke the schema are kept here, not lost.', exact: 'Quarantine: such a row still consumes its offset' });
+  k.tell({ x: X.table, y: 37, z: rowTop, w: 104, h: 4 * ROW.pitch, name: 'Published table', plain: 'What everybody reads. It changes only when a whole batch goes in.', exact: 'Readers keep the previous committed snapshot' });
+  k.tell({ x: X.table + 1, y: 95, z: 32, w: 118, h: 47, name: 'Version', plain: 'Changes once, when all new rows are in.', exact: 'Offsets, rows, views, and checkpoint move in one transaction' });
+  k.tell({ x: 14, y: LOW, z: drive.z + 4, w: 300, h: 17, name: 'Long screw', plain: 'Takes the checked rows over to the table.', exact: 'publish(batch_id): the whole batch, or none of it' });
+  k.tell({ x: X.staged, y: 109, z: 32, w: 112, h: 20, name: 'Staged rows', plain: 'New rows are stored here first, where readers cannot see them.', exact: 'stage(batch_id, changes): durable, not yet visible' });
+  const batch = k.tell({ x: X.staged, y: 0, z: rowTop, w: 124, h: 14, name: 'Lift', plain: 'Holds the checked rows until the batch is complete.', exact: 'A failed publish leaves the staged input for a retry' });
 
   let fresh = true;
   return {

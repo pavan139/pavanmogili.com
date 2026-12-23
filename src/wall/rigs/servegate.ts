@@ -1,341 +1,302 @@
 /**
- * servegate: four queues, one star wheel, eight requests to a call.
+ * servegate: eight requests to a call, and one turn of a shaft to eight requests.
  *
- * Requests roll down four lanes, one lane to a tenant, and wait at the wheel. At every step one
- * finger opens, lane after lane, so a long queue gets no more than its turn. The pockets carry the
- * requests round to a tray with eight places, which runs in step with the wheel like a rack under
- * a pinion. A full tray goes to one of two workers and lets all eight down at once, and one bar
- * closes over them: one call. The red request comes in on the lane with the shortest queue.
+ * Requests wait in four pairs of tubes, a pair to a tenant. The feed shaft has a pocket under every
+ * tube, each a step behind the one before it, so the tenants take turns. The pockets carry the
+ * requests over the front and set them down in a tray of eight. Then one gate opens under all of
+ * them: one call. A row of eight pins comes up on the board for it, and the run is done at 16 rows.
  *
- * Batches of eight, two workers and the counts (128 requests, 16 backend calls) are those of the
- * saved run in the project's README. The two bars have the same scale. They say how many calls
- * there were and nothing about the time they took. The page opens on the last two calls of the
- * run; after that it starts over. How long each queue is, is only an example.
+ * What drives what: the motor turns the feed shaft. A rib round the barrel cam on that shaft pushes
+ * the gate aside once in a turn. At its far end two miter gears in a box turn the screw, and one
+ * turn of the screw moves the nut on by one row. So a turn is eight requests, one call and one row.
+ *
+ * One request in four calls is red and can be followed; a tap on a tube picks another one.
+ *
+ * Batches of eight, 128 requests and 16 calls are those of the saved run in the project's README.
+ * Nothing here says how long a call takes: the batched run was not the faster one.
  */
-import type { V2 } from '../build';
-import { sector, soften, spokeHoles } from '../build';
-import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips, Round } from '../shared';
+import { rrect } from '../build';
+import { LYING, motor, pillow } from '../machine';
+import { screwTurn, TAU, type V2 } from '../mechanics';
+import { blend, clamp, type Eye, glide, type Kit, mix, pointAt, ramp, type Rig, type RigModule, SIZE } from '../rig';
+import { Flips, plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
 const BATCH = 8;
-const RUN = 128;
-/** requests taken in one round: a tray for each worker */
-const ROUND = BATCH * 2;
-/** requests waiting in each lane; the red one uses the last */
-const QUEUE = [7, 4, 8, 2] as const;
-const LANES = QUEUE.length;
-const SHORT = LANES - 1;
-/** as many of one lane can be on the wheel, in the tray and with the workers at the same time */
-const UNDERWAY = 7;
+const CALLS = 16;
+const TENANTS = BATCH / 2;
 
-/** One step, in seconds: a request rolls into a pocket, and while it settles there the wheel turns by one pocket. */
-const STEP = 0.5;
-const PICK = 0.36;
-const TURNS = 0.12;
-/** Its finger is open by then: it sets off this much earlier. */
-const OPEN = 0.35;
-/** The queue moves on by a place, one request after the other. */
-const MOVE = 0.55;
-const LATE = 0.05;
-/** A new one comes up inside the inlet before it rolls out of it. */
-const RISE = 0.4;
-/** Seconds from the start of a round, for the first and the second worker: its tray fills, stands over it, and its call is answered. */
-const FILL = [0.5, 7.2] as const;
-const THERE = [5.1, 12.25] as const;
-const GONE = [9.1, 16.75] as const;
-const END = 18.4;
-/** Seconds after the tray has come: its floor opens, the eight are let down, the bar shuts, the floor closes, and the tray goes back. */
-const FLAP = [0, 0.55] as const;
-const DOWN = [0.3, 1.1] as const;
-const SHUT = [0.8, 1.35] as const;
-const LEVEL = [0.95, 1.6] as const;
-const BACK = 1.25;
-/** The state for a still picture: the last eight are with their worker. */
-const TELLING = 15.5;
+/** seconds for a turn of the shaft; what follows is in turns: from one request to the next, and the call */
+const TURN = 8;
+const STEP = 1 / 11;
+const LAND = 0.055;
+const OPEN = [0.73, 0.79] as const;
+const FALL = [0.78, 0.9] as const;
+const SHUT = [0.91, 0.975] as const;
+const COUNT = 0.86;
+const RUN = CALLS * TURN;
+/** after the last call: how long everything rests, and how long the nut takes to go back */
+const REST = 3;
+const BACK = 2.6;
+/** the page opens on the last calls of a run, just before the gate opens */
+const FIRST = (CALLS - 2) * TURN - 2.9;
 
-const POCKETS = 20;
-const TURN = (Math.PI * 2) / POCKETS;
-const R = 54;
-const PITCH = R * TURN;
-const HUB: V2 = [-4, 8];
-/** pockets from the first lane round to the place where the tray takes over */
-const EXIT = 16;
-const FIRST = (198 * Math.PI) / 180;
-/** a request: a peg with a round head, seen end on */
-const PEG = { r: 6.6, z: 10, h: 24 };
-const PLACE = PEG.r * 2 + 0.5;
-const SLOPE = (9 * Math.PI) / 180;
-const INLET = -173.5;
-/** z at which a request is out of sight behind the wall */
-const AWAY = -34;
+const BASE = 5;
+const BALL = 7;
+const PITCH = 19;
+const X0 = -127;
+const tubeX = (t: number) => X0 + t * PITCH;
+/** the shaft, and how far from its axis a pocket carries a request */
+const SHAFT = { y: 21, z: 27, r: 4 };
+const DRUM = 16;
+const POCKET = 14;
+const QUEUE = SHAFT.y + DRUM + BALL;
+const TRAY = -15;
+const GONE = -70;
+/** how many wait in a tube in sight; one more is behind the header */
+const WAIT = 4;
+const LIVE = WAIT + 3;
+/** the barrel cam: its middle, its size, and where round the shaft the follower stands (from the top, toward the viewer) */
+const CAM = { x: 36, r: 15, way: PITCH / 2, at: (2.3 * Math.PI) / 3 };
+const SCREW = { x: 78, top: 8, foot: -112, lead: 6 };
+const BOARD = { x: 134, y: -7, dx: 9, w: 82 };
 
-const TRAY_Y = HUB[1] - R - 9;
-const WELL_Y = -97;
-const WORKERS = [-90, 90] as const;
-/** the bar of a worker: open above the wells, and shut across them */
-const BAR = { open: -81.5, shut: -88.5 };
+/** The place of tube `t` in the turn: first one tube of each tenant, then the other. */
+const order = (t: number) => (t >> 1) + (t & 1) * TENANTS;
+/** One request is followed, in every fourth call: that of this tube, until another one is tapped. */
+const EVERY = 4;
+/** the gate: 0 shut, 1 open, for a part of a turn */
+const gateAt = (part: number) => ramp(...OPEN, part) * ramp(SHUT[1], SHUT[0], part);
 
 function build(k: Kit): Rig {
   const s = k.still;
-  const [hx, hy] = HUB;
+  plate(s, 0, 0, 356, 236, { t: BASE, screws: false });
+  for (const x of [-169, 58]) for (const y of [-109, 109]) s.screw(x, y, BASE, 3, M.steel);
 
-  // ------------------------------------------------------------------ the lanes
-  /** where the first request of each lane waits, just clear of the wheel */
-  const heads: readonly V2[] = ([[-67.5, -12], [-65.5, 22], [-42.5, 55], [-7, 76]] as const).map(([x, y]) => [hx + x, hy + y]);
-  /** a point in lane `i`: `w` places back from the wheel, `off` px below the middle of the pegs */
-  const lane = (i: number, w: number, off = 0): V2 => {
-    const [x, y] = heads[i]!;
-    return [x - Math.cos(SLOPE) * w * PLACE - Math.sin(SLOPE) * off, y + Math.sin(SLOPE) * w * PLACE - Math.cos(SLOPE) * off];
-  };
-  /** places from the wheel back to the inlet */
-  const reach = heads.map(([x]) => (x - INLET) / Math.cos(SLOPE) / PLACE);
-  s.prism(soften([[-174, -11], [-60, -29], [16, 60], [16, 101], [-174, 120]], 9), 4, M.graphite, { bevel: 1 });
-  reach.forEach((back, i) => {
-    for (const [off, from] of [[PEG.r + 1.8, -0.35], [-PEG.r - 2.6, 0.1]] as const) {
-      const a = lane(i, from, off);
-      const b = lane(i, back, off);
-      s.rod([a[0], a[1], 21], [b[0], b[1], 21], 1.7, M.rod, { segs: 10 });
-    }
-    for (const w of [1.5, back - 1.2]) {
-      const [x, y] = lane(i, w);
-      s.box(4, 21, 17, M.ink, { at: [x, y, 12.5], rot: [0, 0, -SLOPE], bevel: 0.8 });
-    }
+  // ------------------------------------------------------------------ the tubes
+  const left = X0 - PITCH / 2;
+  const wide = BATCH * PITCH;
+  const mid = left + wide / 2;
+  s.slab(wide + 4, 66, 9, M.ink, { at: [mid, 74, BASE], r: 2 });
+  for (let t = 0; t <= BATCH; t++) {
+    const own = t % 2 === 0;
+    s.box(own ? 3.4 : 1.6, 64, own ? 24 : 16, own ? M.steelY : M.black, { at: [left + t * PITCH, 73, 14 + (own ? 12 : 8)], bevel: 0.7 });
+  }
+  s.slab(wide + 14, 19, 9, M.black, { at: [mid, 103, 33], r: 2 });
+  for (const d of [-1, 1]) {
+    s.box(6, 19, 30, M.black, { at: [mid + d * (wide / 2 + 4), 103, 20], bevel: 0.8 });
+    s.screw(mid + d * (wide / 2 + 1), 103, 42, 2.4, M.steel);
+  }
+  s.label('requests of four tenants', 11.5, { at: [mid, 99, 42], ink: 'light', align: 'center' });
+
+  // ------------------------------------------------------------------ the shaft
+  s.in({ at: [-146, SHAFT.y, SHAFT.z - 13] }, (b) => {
+    b.box(21, 32, 9, M.black, { at: [-10.5, 0, -4.5], bevel: 0.8 });
+    motor(b, 26, 20, { shaft: 6 });
   });
-  s.box(15, 134, 42, M.ink, { at: [INLET, 53, 21], bevel: 1.6 });
-  s.label('tenants', 10.5, { at: [INLET + 3.7, 53, 42], rot: [0, 0, Math.PI / 2], ink: 'light', align: 'center' });
-  for (const y of [112, -6]) s.screw(INLET, y, 42, 3, M.steel);
-
-  // the fingers that hold the queues back
-  const fingers = k.copies(LANES, (b) => {
-    b.box(3, 15, 5, M.steelY, { at: [0, -6, 0], bevel: 0.8 });
-    b.cyl(3.6, 7, M.rod, { at: [0, 0, -3], segs: 14 });
-  });
-  const nudges = heads.map(() => new Spring(0));
-
-  // ------------------------------------------------------------------ the wheel
-  s.cyl(70, 7, M.ink, { at: [hx, hy, 0], segs: 60, bevel: 1.2 });
-  for (const [a, b] of [[-86, 81], [98.5, 117.5], [134.5, 153.5], [170.5, 189.5]] as const)
-    s.prism(sector(61.8, 66, (a * Math.PI) / 180, (b * Math.PI) / 180), 17, M.steel, { at: [hx, hy, 9], bevel: 0.9 });
-  const wheel = k.part(
+  for (const x of [tubeX(8) - 6, 61]) pillow(s, x, SHAFT.y, BASE, SHAFT.r, SHAFT.z - BASE, { deep: 6 });
+  const shaft = k.part(
     (b) => {
-      const outline: V2[] = [];
-      for (let i = 0; i < POCKETS; i++)
-        for (let q = 0; q <= 6; q++) {
-          // half a round for the pocket; the next one leaves a tooth between them
-          const a = i * TURN;
-          const t = a - Math.PI / 2 - (q / 6) * Math.PI;
-          outline.push([R * Math.cos(a) + 7 * Math.cos(t), R * Math.sin(a) + 7 * Math.sin(t)]);
+      b.cyl(SHAFT.r, SCREW.x + 140, M.rod, { at: [-140, 0, 0], rot: LYING, segs: 14 });
+      for (let t = 0; t < BATCH; t++) {
+        // a disk with a pocket in its rim, which is under the tube half a turn before it lets go
+        const a = Math.PI - TAU * order(t) * STEP;
+        const rim = Math.asin((BALL + 0.6) / DRUM);
+        const disk: V2[] = [];
+        for (let i = 0; i <= 18; i++) {
+          const q = a + rim + ((TAU - 2 * rim) * i) / 18;
+          disk.push([DRUM * Math.cos(q), DRUM * Math.sin(q)]);
         }
-      b.prism(outline, 13, M.chrome, { holes: spokeHoles(5, 17, 36, 4, 5), bevel: 1, back: true });
-      b.lathe([[42, 13], [42, 14.6], [39, 14.6], [39, 13]], M.turned, { bevel: 0.6, segs: 48 });
-      b.lathe([[14, 13], [14, 17], [11, 20], [5.4, 20], [5.4, 24], [0, 24]], M.turned, { bevel: 0.8, segs: 32 });
+        for (let i = 1; i < 6; i++) {
+          const q = a - Math.PI / 2 - (Math.PI * i) / 6;
+          disk.push([(DRUM - 2) * Math.cos(a) + (BALL + 0.6) * Math.cos(q), (DRUM - 2) * Math.sin(a) + (BALL + 0.6) * Math.sin(q)]);
+        }
+        b.prism(disk, PITCH - 5, t % 4 < 2 ? M.steel : M.gray, { at: [tubeX(t) - PITCH / 2 + 2.5, 0, 0], rot: LYING, bevel: 0.7, back: true });
+      }
+      // the barrel cam, with a rib that steps aside once in a turn
+      b.cyl(CAM.r, 32, M.black, { at: [CAM.x - 11, 0, 0], rot: LYING, segs: 24, back: true, bevel: 1 });
+      const rib = Array.from({ length: 48 }, (_, i): [number, number, number] => {
+        const a = (i / 48) * TAU;
+        const part = (((CAM.at - a) / TAU) % 1 + 1) % 1;
+        return [CAM.x + CAM.way * gateAt(part), (CAM.r + 0.6) * Math.cos(a), (CAM.r + 0.6) * Math.sin(a)];
+      });
+      b.tube(rib, 1.7, M.chrome, { closed: true, radial: 5 });
+      b.teeth = BATCH;
     },
-    { at: [hx, hy, 11] },
+    { at: [0, SHAFT.y, SHAFT.z] },
   );
 
-  // ------------------------------------------------------------------ the tray
-  const cells = PITCH * BATCH;
-  const middle = (cells - PITCH) / 2;
-  for (const z of [5, 40]) s.rod([-178, TRAY_Y - 15, z], [178, TRAY_Y - 15, z], 2, M.rod, { segs: 10 });
-  for (const x of [-177, 177]) s.box(6, 16, 46, M.ink, { at: [x, TRAY_Y - 15, 23], bevel: 1 });
-  const tray = k.part((b) => {
-    for (let i = 0; i <= BATCH; i++) b.box(2.6, 13, 26, M.steelY, { at: [(i - 0.5) * PITCH, TRAY_Y - 1.5, 23], bevel: 0.7 });
-    b.box(cells + 22, 15, 3, M.ink, { at: [middle, TRAY_Y - 3, 8.5], bevel: 0.8 });
-    for (const d of [-1, 1]) b.box(9, 24, 38, M.ink, { at: [middle + d * (cells / 2 + 6.5), TRAY_Y - 7.5, 26], bevel: 1.2 });
+  // ------------------------------------------------------------------ the tray and its gate
+  s.slab(wide + 4, 84, 9, M.ink, { at: [mid, -46, BASE], r: 2 });
+  for (let t = 0; t <= BATCH; t++) s.box(3.6, 58, 22, M.steelY, { at: [left + t * PITCH, -33, 25], bevel: 0.8 });
+  const GATE = TRAY - BALL - 2.4;
+  const gate = k.part((b) => {
+    // the pegs the requests lie on, on one bar behind them, and the arm up to the cam
+    for (let t = 0; t < BATCH; t++) b.box(3.2, 4, 34, M.brass, { at: [tubeX(t), 0, 27], bevel: 0.7 });
+    b.box(CAM.x - left + 16, 6, 5, M.steel, { at: [(CAM.x + left) / 2 + 6, 0, 46], bevel: 1 });
+    const y = SHAFT.y + (CAM.r + 5) * Math.cos(CAM.at) - GATE;
+    const z = SHAFT.z + (CAM.r + 5) * Math.sin(CAM.at);
+    b.prism([[-6, -3], [6, -3], [6, 9], [3.4, 13], [3.4, y + 1], [-3.4, y + 1], [-3.4, 13], [-6, 9]], 4, M.steel, { at: [CAM.x, 0, 46], bevel: 0.8, back: true });
+    for (const d of [-1, 1]) b.cyl(2.5, 48 - z + 5, M.turned, { at: [CAM.x + d * 4.4, y - 1, z - 3], segs: 12, back: true });
+    b.box(14, 6, 4, M.steel, { at: [CAM.x, y - 1, 48], bevel: 0.8 });
   });
-  // its floor is a flap on a hinge at the back
-  const floor = k.part((b) => void b.box(cells + 1, 2.6, 26, M.steel, { at: [middle, 0, 13], bevel: 0.7 }), { at: [0, TRAY_Y - PEG.r - 1.5, 10] }, tray);
-
-  // ------------------------------------------------------------------ the workers
-  const wells: V2[] = [[-cells / 2 - 9, -21], [cells / 2 + 9, -21], [cells / 2 + 9, 19]];
-  for (let q = BATCH - 1; q >= 0; q--) {
-    const x = q * PITCH - middle;
-    wells.push([x + 7.2, 19]);
-    for (let j = 0; j <= 6; j++) wells.push([x + 7.2 * Math.cos((-Math.PI * j) / 6), 0.6 + 7.2 * Math.sin((-Math.PI * j) / 6)]);
-    wells.push([x - 7.2, 19]);
+  for (const x of [left - 7, CAM.x + 21]) {
+    s.box(7, 15, 44, M.black, { at: [x, GATE, 27], bevel: 0.9 });
   }
-  wells.push([-cells / 2 - 9, 19]);
-  WORKERS.forEach((x, i) => {
-    s.box(cells + 18, 40, 7, M.ink, { at: [x, WELL_Y - 1, 3.5], bevel: 1 });
-    s.prism(wells, 25, M.graphite, { at: [x, WELL_Y, 7], bevel: 1 });
-    s.label(`worker ${i + 1}`, 10.5, { at: [x, WELL_Y - 18, 32], ink: 'light', align: 'center' });
-    for (const d of [-1, 1]) s.rod([x + d * (cells / 2 + 4.5), WELL_Y - 9, 35], [x + d * (cells / 2 + 4.5), WELL_Y + 19, 35], 1.7, M.rod, { segs: 10 });
+  s.slab(wide + 14, 45, 8, M.black, { at: [mid, -86, 38], r: 2 });
+  for (const d of [-1, 1]) for (const e of [-1, 1]) s.cyl(2.2, 1, M.steel, { at: [mid + d * (wide / 2), -86 + e * 15, 46], segs: 10, bevel: 0.4 });
+  s.label('model', 13, { at: [mid, -84.5, 46], ink: 'light', align: 'center' });
+  s.label('one call for eight requests', 11, { at: [mid, -100.5, 46], ink: 'light', align: 'center', weight: 500 });
+  for (const d of [-1, 1]) s.box(8, 38, 33, M.black, { at: [mid + d * (wide / 2 + 1), -86, 21.5], bevel: 0.8 });
+
+  // ------------------------------------------------------------------ the requests
+  const clock = new Round(RUN + REST + BACK);
+  const red = { tube: 4, call: 3 };
+  const followed = (call: number): boolean => call % EVERY === red.call;
+  /** how red each ball is, and each pin */
+  const glow = new Float32Array(BATCH * LIVE);
+  const mark = new Float32Array(BATCH * CALLS);
+  // (only the half toward the viewer is there)
+  const dome = [-8, 20, 48, 76].map((deg): V2 => [BALL * Math.cos((deg * Math.PI) / 180), BALL * Math.sin((deg * Math.PI) / 180)]);
+  const balls = k.copies(BATCH * LIVE, (b) => void b.lathe([...dome, [0, BALL]], M.white, { segs: 14, bevel: 0 }));
+  /** Request of tube `t` that goes out with call `n`, when the shaft has made `at` turns. */
+  function request(t: number, n: number, at: number, fade: number): void {
+    const i = t * LIVE + ((n + clock.n * CALLS + LIVE) % LIVE);
+    const since = at - n - order(t) * STEP;
+    const early = -0.5 - since;
+    let y = 0;
+    let z = SHAFT.z;
+    if (early > 0) {
+      // in its tube: it moves down by a place when the one below it has gone
+      const place = Math.floor(early);
+      const waits = place + 1 - ramp(0, 0.13, place + 1 - early);
+      y = QUEUE + Math.min(waits, WAIT) * BALL * 2 - (QUEUE - SHAFT.y - POCKET) * ramp(0.075, 0, early);
+      if (place > WAIT) z = -900;
+    } else if (since < 0) {
+      const a = (since + 0.5) * TAU;
+      y = SHAFT.y + POCKET * Math.cos(a);
+      z += POCKET * Math.sin(a);
+    } else {
+      const down = ramp(...FALL, at - n);
+      y = mix(mix(SHAFT.y - POCKET, TRAY, ramp(0, LAND, since)), GONE, down);
+      if (down >= 1) z = -900;
+    }
+    balls.at(i, tubeX(t), y, z);
+    const is = t === red.tube && followed(n) ? 1 : 0;
+    glow[i] = z < 0 ? is : mix(glow[i]!, is, fade);
+    balls.tint(i, HUE.red, glow[i]!);
+  }
+
+  // ------------------------------------------------------------------ the screw and the board
+  s.box(26, 28, 44, M.black, { at: [SCREW.x, SHAFT.y, BASE + 22], bevel: 1.6 });
+  for (const d of [-1, 1]) s.cyl(1.9, 1, M.steel, { at: [SCREW.x + d * 9, SHAFT.y + d * 10, BASE + 44], segs: 10, bevel: 0.4 });
+  const DEEP = 20;
+  pillow(s, SCREW.x, SCREW.foot + 4, BASE, 3.4, DEEP - BASE, { along: 'y', deep: 6 });
+  const screw = k.part((b) => void b.thread(4, SCREW.lead, SCREW.top - SCREW.foot, M.steel, { rot: [Math.PI / 2, 0, 0], segs: 7 }), { at: [SCREW.x, SCREW.top, DEEP] });
+  const rowY = (r: number) => BOARD.y - 5 - r * SCREW.lead;
+  s.slab(BOARD.w, CALLS * SCREW.lead + 6, 9, M.ink, { at: [BOARD.x, rowY((CALLS - 1) / 2), BASE], r: 2 });
+  const nut = k.part((b) => {
+    b.box(15, 8, 15, M.brass, { at: [0, 0, DEEP], bevel: 1.2 });
+    b.prism([[6, -2.6], [13, -0.7], [13, 0.7], [6, 2.6]], 3, M.steel, { at: [0, 0, 22], bevel: 0.5 });
+  }, { at: [SCREW.x, 0, 0] });
+  const pins = k.copies(CALLS * BATCH, (b) => void b.prism(rrect(6, 4.2), 10, M.white, { at: [0, 0, -5], bevel: 0 }));
+
+  const signs = new Flips(k, 2, { w: 37, h: 23, px: 18 });
+  s.slab(BOARD.w, 104, 8, M.black, { at: [BOARD.x, 62, BASE], r: 2 });
+  (['requests', 'calls'] as const).forEach((word, i) => {
+    const y = 93 - i * 49;
+    s.slab(48, 29, 6, M.ink, { at: [BOARD.x, y, BASE + 8], r: 2 });
+    // (as high as they stand, they are seen a little farther out than their frame)
+    signs.at(i, BOARD.x - 1.4, y, BASE + 20);
+    s.label(word, 11, { at: [BOARD.x, y - 26, BASE + 8], ink: 'light', align: 'center' });
   });
-  const bars = k.copies(WORKERS.length, (b) => {
-    b.box(cells + 16, 4.4, 5, M.steel, { at: [0, 0, 39.5], bevel: 0.9 });
-    for (const d of [-1, 1]) b.box(8, 9, 8, M.steel, { at: [d * (cells / 2 + 4.5), 0, 37.5], bevel: 1.1 });
-  });
 
-  // ------------------------------------------------------------------ the two counts
-  const TALL = 100;
-  const FOOT = -5;
-  const COUNTS = [
-    { x: 110, name: 'requests', per: 1 },
-    { x: 155.5, name: 'calls', per: BATCH },
-  ] as const;
-  s.slab(97, 157, 5, M.graphite, { at: [131.5, 41.5, 0], r: 5, bevel: 1.2 });
-  for (const c of COUNTS) {
-    s.box(20, TALL + 5, 2, M.ink, { at: [c.x, FOOT + TALL / 2, 5.6], bevel: 0.6 });
-    s.label(c.name, 10.5, { at: [c.x, FOOT + TALL + 9, 5], ink: 'light', align: 'center' });
-  }
-  for (let i = 0; i <= RUN / BATCH; i++) s.box(i % 4 ? 5 : 9, 1.2, 1.2, M.gray, { at: [(COUNTS[0].x + COUNTS[1].x) / 2, FOOT + (i * TALL * BATCH) / RUN, 5.8], bevel: 0 });
-  const columns = k.copies(COUNTS.length, (b) => void b.box(14, 4, 14, M.white, { bevel: 1 }));
-  const drums = new Flips(k, COUNTS.length, { w: 36, h: 16, px: 11.5 });
-  COUNTS.forEach((c, i) => drums.at(i, c.x, FOOT - 17, 13));
+  // ------------------------------------------------------------------ every part, when the shaft has made `at` turns
+  let turns = 0;
+  /** what a tap has said stands for so many more seconds */
+  let hush = 0;
+  let eye: Eye = { x: 0, y: 0, z: 1200 };
+  function pose(at: number, back: number, dt = 1): void {
+    const fade = 1 - Math.exp(-7 * dt);
+    shaft.rotation.x = at * TAU;
+    const call = Math.floor(at);
+    gate.position.set(CAM.way * gateAt(at - call), GATE, 0);
+    for (let t = 0; t < BATCH; t++) for (let n = call - 1; n < call + LIVE - 1; n++) request(t, n, at, fade);
 
-  // ------------------------------------------------------------------ where every request is
-  // Requests are numbered as they are taken, so number j comes from lane j % 4. Everything about a
-  // request follows from its number: these give its times, in seconds of the round on show.
-  const clock = new Round(END);
-  clock.n = RUN / ROUND - 1;
-  const from = (r: number) => (r - clock.n) * END;
-  const taken = (j: number) => {
-    const r = Math.floor(j / ROUND);
-    const n = j - r * ROUND;
-    return from(r) + FILL[n < BATCH ? 0 : 1] + (n % BATCH) * STEP;
-  };
-  const isRed = (j: number) => j % ROUND === SHORT;
-  /** how long it rolls from the inlet to the end of its queue */
-  const rolls = reach.map((back, i) => Math.max(0.7, ((back - QUEUE[i]! + 1) * PLACE) / 125));
-  /** When it rolls in: as a place in its queue comes free. The first two of the short lane, red and
-   * white, come at the end of the round before, so that they wait there when the next one opens. */
-  const arrives = (j: number) => {
-    const n = j % ROUND;
-    if (j % LANES === SHORT && n < BATCH) return from(Math.floor(j / ROUND) - 1) + END - rolls[SHORT]! - 0.4 + (n - SHORT) * 0.1;
-    return taken(j - LANES * QUEUE[j % LANES]!) + PICK;
-  };
-  /** the step at which it reaches the tray, and the call it goes out with */
-  const step = (j: number) => j + EXIT - (j % LANES) * 2;
-  const callOf = (j: number) => Math.floor((step(j) - 1) / BATCH);
-  const during = (call: number, times: readonly [number, number]) => from(Math.floor(call / 2)) + times[call % 2 ? 1 : 0];
-  /** the last request from lane `i` up to number `n` */
-  const lastFrom = (i: number, n: number) => n - ((n - i) % LANES);
-
-  // a request keeps its peg for as long as it is in sight; each lane goes round its own set of them
-  const sets = QUEUE.map((n) => n + UNDERWAY);
-  const total = sets.reduce((a, n) => a + n, 0);
-  const profile: V2[] = [[PEG.r, 0]];
-  for (const deg of [0, 20, 40, 60, 78]) {
-    const a = (deg * Math.PI) / 180;
-    profile.push([PEG.r * Math.cos(a), PEG.h - PEG.r * (1 - Math.sin(a))]);
-  }
-  profile.push([0, profile[profile.length - 1]![1]]);
-  const pegs = k.copies(total, (b) => void b.lathe(profile, M.white, { segs: 16 }));
-  const clear = () => {
-    for (let q = 0; q < total; q++) pegs.at(q, INLET, 0, AWAY);
-  };
-  const put = (j: number, x: number, y: number, z = PEG.z) => {
-    let q = Math.floor(j / LANES) % sets[j % LANES]!;
-    for (let i = 0; i < j % LANES; i++) q += sets[i]!;
-    pegs.at(q, x, y, z);
-    pegs.tint(q, HUE.red, isRed(j) ? 1 : 0);
-  };
-
-  /** Request j at second c. The wheel has made `steps` steps, and the tray stands at `tx`. */
-  function place(j: number, c: number, steps: number, tx: number): void {
-    const i = j % LANES;
-    const [x, y] = heads[i]!;
-    const since = c - taken(j);
-    if (since < 0) {
-      // in its lane, or on the way in
-      const came = c - arrives(j);
-      if (came < -RISE) return;
-      const ahead = lastFrom(i, Math.floor(steps));
-      const n = (j - ahead) / LANES;
-      const waits = n - ramp(0, MOVE, c - taken(ahead) - 0.1 - (n - 1) * LATE);
-      const back = mix(reach[i]!, waits, ramp(0, rolls[i]!, came)) * PLACE;
-      return put(j, x - Math.cos(SLOPE) * back, y + Math.sin(SLOPE) * back, mix(AWAY, PEG.z, ramp(-RISE, 0, came)));
+    const way = Math.min(CALLS, at) * SCREW.lead;
+    screw.rotation.y = -screwTurn(way, SCREW.lead);
+    // (at the end of a run the nut opens, and goes back up past the rows)
+    const stands = way * (1 - back);
+    nut.position.y = BOARD.y + 1 - stands;
+    let done = 0;
+    for (let r = 0; r < CALLS; r++) {
+      if (at > r + COUNT) done++;
+      for (let c = 0; c < BATCH; c++) {
+        const up = ramp(r + COUNT + c * 0.008, r + COUNT + 0.08 + c * 0.008, at) * (back ? ramp(r, r + 3, (stands / SCREW.lead) * (1 + 2 / CALLS)) : 1);
+        pins.at(r * BATCH + c, BOARD.x + (c - (BATCH - 1) / 2) * BOARD.dx, rowY(r), BASE + 5 + up * 6);
+        const q = r * BATCH + c;
+        mark[q] = up < 0.02 ? 0 : mix(mark[q]!, c === red.tube && followed(r) && at < r + 1 + COUNT ? 1 : 0, fade);
+        pins.tint(q, blend(blend(HUE.graphite, HUE.white, up), HUE.red, mark[q]!));
+      }
     }
-    if (steps < step(j)) {
-      const a = FIRST - (i * 2 + steps - j) * TURN;
-      const q = ramp(0, PICK, since);
-      return put(j, mix(x, hx + R * Math.cos(a), q), mix(y, hy + R * Math.sin(a), q));
-    }
-    // out of its pocket into the tray, and down to the worker
-    const call = callOf(j);
-    const cell = (step(j) - 1) % BATCH;
-    const low = mix(hy - R, TRAY_Y, ramp(-0.1, 0.4, c - taken(step(j) - 1) - STEP));
-    const there = c - during(call, THERE);
-    if (there < DOWN[0]) return put(j, tx + cell * PITCH, low);
-    put(j, WORKERS[call % 2]! + cell * PITCH - middle, mix(low, WELL_Y, ramp(...DOWN, there)), mix(PEG.z, AWAY, ramp(0, 0.8, c - during(call, GONE))));
+    if (back) done = 0;
+    signs.show(0, String(done * BATCH)).show(1, String(done));
+    const part = at - call;
+    turns = at;
+    if (hush > 0) return;
+    k.say(
+      at >= CALLS || (at < 0.02 && done === 0)
+        ? `${CALLS * BATCH} requests reached the model in ${CALLS} calls.`
+        : part > OPEN[0] - 0.03 || part < 0.02
+          ? 'Eight requests go to the model together, as one call.'
+          : part < 0.36
+            ? 'The four tenants take turns, one request at a time.'
+            : 'The requests wait in the tray until there are eight.',
+    );
   }
 
-  // ------------------------------------------------------------------ every part at second c
-  const longest = Math.max(...QUEUE);
-  /** the columns follow the number of calls */
-  const grown = new Spring(clock.n * 2);
-  function pose(c: number): void {
-    const base = clock.n * ROUND;
-    const half = c < FILL[1] ? 0 : 1;
-    const next = base + half * BATCH + clamp(Math.floor((c - FILL[half]) / STEP), -1, BATCH - 1);
-    const steps = next + ramp(TURNS, STEP, c - taken(next));
-    wheel.rotation.z = -steps * TURN;
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: mid, y: 78, z: 30, w: wide, h: 72, name: 'Waiting requests', plain: 'Two tubes for each tenant, such as a customer. A tap picks the request to follow.', exact: 'one queue per tenant, earliest deadline first' });
+  k.tell({ x: mid, y: SHAFT.y, z: 40, w: wide, h: 34, name: 'Feed shaft', plain: 'Its pockets take one request from each tenant in turn, so nobody is served twice in a row.', exact: 'round-robin admission; fair by request count' });
+  k.tell({ x: CAM.x + 4, y: SHAFT.y - 6, z: 42, w: 36, h: 46, name: 'Barrel cam', plain: 'The rib round it pushes the gate open once in each turn.', exact: '1 turn = 8 requests = 1 backend call' });
+  k.tell({ x: mid, y: -20, z: 36, w: wide, h: 34, name: 'Tray of eight', plain: 'Requests gather here. The gate lets all of them through at once.', exact: 'batch size 8, collection window 2 ms' });
+  k.tell({ x: mid, y: -86, z: 46, w: wide + 14, h: 45, name: 'Model', plain: 'The model answers all eight in one go.', exact: 'flush on size, window, deadline or drain' });
+  k.tell({ x: BOARD.x, y: rowY(7.5), z: 16, w: BOARD.w, h: 110, name: 'Calls made', plain: 'Every row is one call to the model and the eight requests in it.', exact: `${CALLS} calls x ${BATCH} = ${CALLS * BATCH} requests (saved run)` });
+  k.tell({ x: BOARD.x, y: 62, z: 24, w: BOARD.w, h: 104, name: 'Counters', plain: 'Requests that were sent, and calls it took.', exact: '128 calls at batch size 1, 16 at batch size 8; not a speedup' });
 
-    // the tray runs with the wheel, then to its worker, lets its load down and comes back
-    const start = hx + PITCH;
-    const over = WORKERS[half]! - middle;
-    const back = half ? GONE[1] + 0.1 : THERE[0] + BACK;
-    const full = FILL[half]! + STEP * BATCH;
-    const there = c - THERE[half]!;
-    let x = start - (steps - base - half * BATCH) * PITCH;
-    if (c > full) x = mix(x, over, ramp(full + 0.1, THERE[half]! + 0.05, c));
-    if (c > back) x = mix(over, start, ramp(back, half ? back + 0.6 : FILL[1], c));
-    tray.position.x = x;
-    floor.rotation.x = (Math.PI / 2) * ramp(...FLAP, there) * ramp(LEVEL[1], LEVEL[0], there);
-
-    for (let j = base - ROUND; j <= next + LANES * (longest + 1); j++) place(j, c, steps, x);
-
-    for (let i = 0; i < LANES; i++) {
-      const last = lastFrom(i, next);
-      const open = Math.max(ramp(OPEN, 0, taken(last + LANES) - c), ramp(0.7, 0.3, c - taken(last)));
-      fingers.pose(i, heads[i]![0] + 9.4, heads[i]![1] + 9, 24, 0, 0, open * 1.1 + nudges[i]!.x);
-    }
-
-    // a call counts once its bar has closed; after the last one of the run the count starts over
-    let calls = (clock.n % (RUN / ROUND)) * 2;
-    WORKERS.forEach((wx, i) => {
-      const there = c - THERE[i]!;
-      if (there > SHUT[1]) calls++;
-      bars.at(i, wx, mix(BAR.open, BAR.shut, ramp(...SHUT, there) * ramp(GONE[i]! + 1.15, GONE[i]! + 0.6, c)), 0);
-    });
-    grown.to = calls;
-    COUNTS.forEach((q, i) => drums.show(i, String((calls * BATCH) / q.per)));
-  }
-
-  clear();
-  pose(0);
-  drums.step(0, true);
-
+  clock.at = FIRST;
+  pose(FIRST / TURN, 0);
+  signs.step(0, true);
   let settled = false;
   return {
     update(f) {
+      eye = f.eye;
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock.n = RUN / ROUND - 1;
-        clock.at = TELLING;
-        clear();
-      } else {
-        settled = false;
-        clock.step(f.dt);
+        hush = 0;
+        clock.at = RUN - 0.36 * TURN;
+        pose(CALLS - 0.36, 0);
+        signs.step(0, true);
+        return false;
       }
-      heads.forEach(([x, y], i) => {
-        const p = f.pointer;
-        nudges[i]!.to = p.over && p.x < x + 10 && Math.abs(p.y - y - Math.tan(SLOPE) * (x - p.x)) < 13 ? 0.35 : 0;
-        nudges[i]!.step(f.dt);
-      });
-      pose(clock.at);
-      const calls = f.calm ? grown.set(grown.to).x : grown.step(f.dt);
-      COUNTS.forEach((q, i) => {
-        const h = Math.max(0.1, ((calls * BATCH) / q.per / RUN) * TALL);
-        columns.at(i, q.x, FOOT + h / 2, 13).stretch(i, 0, h - 4);
-      });
-      drums.step(f.dt, f.calm);
-      return !f.calm;
+      settled = false;
+      hush -= f.dt;
+      const dt = clock.step(f.dt);
+      pose(clamp(glide(clock.at, RUN, 1.6)) * CALLS, ramp(RUN + REST, RUN + REST + BACK, clock.at), dt);
+      signs.step(dt);
+      return true;
     },
-    press() {
-      clock.press(FILL[0] - OPEN);
+    /** A tap on a tube: the lowest request in it is the red one. Anywhere else, the run goes by sooner. */
+    press(x, y) {
+      const at = pointAt(x, y, SHAFT.z + BALL, eye);
+      const t = Math.floor((at.x - left) / PITCH);
+      if (t < 0 || t >= BATCH || at.y < SHAFT.y + DRUM) return clock.press(0);
+      red.tube = t;
+      red.call = Math.ceil(turns - order(t) * STEP + 0.6) % EVERY;
+      hush = 2.6;
+      settled = false;
+      k.say('The red request is the one to follow from here on.');
     },
   };
 }

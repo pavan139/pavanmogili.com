@@ -80,6 +80,11 @@ export class Copies extends Mesh<Paint> {
     return this;
   }
 
+  /** Sends all of them over, after x, y and z were written into directly. */
+  moved(): void {
+    this.places.version++;
+  }
+
   /** Move one in or out of the page and nothing else (the cheapest move there is). */
   lift(i: number, z: number): void {
     this.z[i * 4 + 3] = z;

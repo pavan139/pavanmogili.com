@@ -34,11 +34,11 @@ const TABLE: Record<string, Row> = {
   offer: { bed: 'leather', main: ['slab', -17], ball: ['ball', -99], red: ['latch', -99], 'light block': ['key', -8], 'light turn': ['slab', -17], 'dark turn': ['slab', -99], asks: ['latch', 2, 4, 5, 6, 7, 8, 9, 10, 'ball', 'cup'] },
   // type set into a composing stick, over the patter of a few hundred pins
   model: { bed: 'stick', main: ['type', 0], crowd: ['pin', -3], rod: ['notch', -14], steel: ['gauge', -8] },
-  // thick plates let down on leather, thin sheets that rise out of them, a drum for each letter
+  // editions that a cam lifts, the page that is drawn out of one, and the letters it is held against
   plandesk: { bed: 'leather', main: ['slab', 0], sheet: ['shim', -2], 'red sheet': ['shim', -2], tile: ['shim', -6], red: ['latch', -5], block: ['notch', -8], 'light turn': ['notch', -8] },
-  // a thousand steel balls poured into a tray, and the caliper that closes on them
+  // steel balls that a comb rolls over the others, and the caliper that closes on them
   lineages: { bed: 'felt', main: ['gauge', -2], ball: ['ball', 0], 'red ball': ['ball', 0], gear: ['tooth', -21] },
-  // the blades of thirty-two shutters, a plug, and the switch
+  // the plugs that a row of cams lifts one after the other, and the four gates
   turtledove: { bed: 'case', main: ['blade', 0], turn: ['blade', 0], plate: ['plug', -1], 'dark turn': ['plug', -3], sheet: ['iron', -4], rod: ['latch', -9] },
   // the carriage comes to rest at a stop like a weight put down on leather
   path: { bed: 'leather', main: ['weight', -1], red: ['weight', 0], crowd: ['pin', -8] },
@@ -46,7 +46,7 @@ const TABLE: Record<string, Row> = {
   request: { bed: 'case', main: ['plug', -6], tile: ['shim', -1], red: ['plug', -4], dark: ['latch', -8], steel: ['latch', -9], crowd: ['pin', -10], turn: ['latch', -10] },
   // hundreds of thin rods, and the red one
   retrieval: { bed: 'chest', main: ['rod', -5], crowd: ['rod', -4], red: ['rod', 0] },
-  // a ring laid on a plate, and two dials
+  // records laid over each other, and the stylus that rides up on them
   'temporal-rag': { bed: 'plate', main: ['notch', -8], red: ['ring', 0], sheet: ['ring', -2], plate: ['ring', -2], turn: ['notch', -6] },
   // eight lids that open and close
   'hard-negative-retrieval': { bed: 'chest', main: ['lid', -4], 'dark turn': ['lid', 0], dark: ['lid', 0], rod: ['latch', -8], red: ['notch', -7] },
@@ -66,35 +66,37 @@ const TABLE: Record<string, Row> = {
   agents: { bed: 'plate', main: ['brass', -1], rod: ['brass', 0], red: ['bolt', -2], plate: ['bolt', -2], tile: ['brass', -6], gear: ['tooth', -12], turn: ['latch', -9] },
   // the knife of a big switch between its springs, and a plug
   product: { bed: 'rubber', main: ['plug', 0], red: ['plug', 0], crowd: ['pin', -7], tile: ['notch', -7], sheet: ['shim', -7], ball: ['puck', -5], turn: ['plug', -7] },
-  // the bolt of a safe
-  'capability-guard': { bed: 'plate', main: ['bolt', 0], gear: ['tooth', -8], rod: ['latch', -7], tile: ['latch', -8], sheet: ['shim', -8], turn: ['bolt', -5] },
-  // coins laid down on leather, and the pins that hold them
+  // a bar that a spring pushes home, and the pawls that take two ratchet wheels along
+  'capability-guard': { bed: 'plate', main: ['bolt', 0], gear: ['tooth', -8], rod: ['latch', -7], tile: ['latch', -8], sheet: ['shim', -8], turn: ['bolt', -5], asks: ['latch'] },
+  // what a chain sets down in front of a slide, and the balance that the slide turns
   'resilient-agent-runtime': { bed: 'leather', main: ['coin', 0], rod: ['latch', -7], steel: ['latch', -7], turn: ['latch', -10] },
-  // weighted pieces with a felt foot
+  // weighted pieces with a felt foot, and the walls that two arms set down at once
   'agent-arena': { bed: 'plate', main: ['pawn', 0], crowd: ['pin', -9], rod: ['pawn', -7], tile: ['pin', -9] },
   // a wheel that goes on by a sixth of a turn and stands still again, like the film in a camera
   'tool-calling-lab': { bed: 'chest', main: ['latch', -4], plate: ['latch', 0], sheet: ['shim', -4], red: ['weight', -3], light: ['notch', -8], turn: ['latch', -9] },
   // flat plates laid on felt, and the gate
   evaluation: { bed: 'felt', main: ['iron', -2], plate: ['plate', 0], tile: ['plate', 0], crowd: ['pin', -9], rod: ['lath', -8], steel: ['pin', -9], turn: ['notch', -13] },
-  // rows of keys that a roller presses in
-  'agent-regression': { bed: 'stick', main: ['latch', -4], crowd: ['key', -4], rod: ['key', 0], 'light block': ['key', -4], tile: ['latch', 0], turn: ['latch', -9] },
-  // steel on rubber feet
+  // the pins of a turning disk that a roller presses in, a note for every field that is done as in a
+  // music box, and the gate
+  'agent-regression': { bed: 'stick', main: ['latch', -4], crowd: ['key', -4], rod: ['key', 0], 'light block': ['key', -4], tile: ['latch', 0], gear: ['tooth', -20], turn: ['latch', -9], asks: [2, 3, 4, 5, 6, 7, 8, 9] },
+  // a ratchet wheel that a cylinder moves on by a tooth, on rubber feet
   'drift-sentinel': { bed: 'rubber', main: ['puck', -1], rod: ['puck', -3], turn: ['puck', -7] },
   // ground blocks that glide onto each other
   'model-ledger': { bed: 'plate', main: ['gauge', 0], crowd: ['shim', -11], steel: ['weight', -8], dark: ['weight', -6], rod: ['gauge', -4], tile: ['shim', -11], gear: ['tooth', -18] },
-  // a folding gate
+  // a cover of nested plates, and the trays that it lets out
   chronofeature: { bed: 'case', main: ['latch', -4], crowd: ['lath', -14], rod: ['lath', 0], plate: ['lath', -2], red: ['latch', -2], turn: ['lath', -13] },
-  // bars that are pushed home together
+  // a platform that climbs its rack row by row, and the batch that goes up as one
   'incremental-lakehouse': { bed: 'leather', main: ['bolt', -2], rod: ['bolt', 0], red: ['bolt', 0], plate: ['slab', -4], block: ['latch', -5] },
-  // brass weights on a scale
+  // toothed bars that turn a wheel by their weight in teeth, and a shutter
   eventflow: { bed: 'pan', main: ['weight', 0], block: ['latch', -9], rod: ['notch', -11] },
   // pegs let into holes they just fit
   'query-forge': { bed: 'tube', main: ['peg', -1.5], crowd: ['pin', -8], rod: ['latch', -10] },
-  // slides that go up and down in their guides, and the messages between them on a chain
+  // slides that cranks move in their guides, and the weights that hang on them
   'quorum-lab': { bed: 'case', main: ['chain', -2], rod: ['gauge', -1], plate: ['gauge', 0], red: ['chain', 0], gear: ['tooth', -16], turn: ['latch', -9] },
   // hundreds of small caps, and the head that runs over them
   passages: { bed: 'chest', main: ['plug', -4], crowd: ['lid', -6] },
-  portrait: { bed: 'felt', main: ['iron', -8] },
+  // the ring of a diver's watch, which clicks from flute to flute
+  portrait: { bed: 'case', main: ['notch', -8], gear: ['tooth', -4], turn: ['notch', -10] },
   // the type once more, running up against a buffer
   end: { bed: 'stick', main: ['type', 0], steel: ['puck', 0], dark: ['puck', -4] },
   // the carriage in the margin: its wheels run out as the page comes to rest, like the crown of a watch

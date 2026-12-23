@@ -1,250 +1,302 @@
 /**
- * eventflow: a scale that weighs a stretch of time.
+ * eventflow: a window of time that adds up its events, and stays right when one comes late.
  *
- * The graduated bar is time. Its left part, from 0 up to 10, is the pan of a scale: the window.
- * Events are weights as high as their value, and a crane sets each one down at the time it
- * happened, whenever it arrives. When the cursor (how far the stream has come) reaches 12, the
- * total of the window is posted: 7. Then the red event arrives. It happened at 4, so it goes back
- * to 4, the needle moves on to 12, the posted 7 is struck out and 12 is posted.
+ * An event is a bar with as many teeth as its value. On its way it turns the sum by that many: 3 and
+ * 4 make 7. The left hand shows how far the stream is complete. At 10 the window posts its total. The
+ * red event happened at 4 and comes after that, and the posted 7 becomes 12. The same event once
+ * more is stopped by a bolt that fell when it was counted. At 15 the window closes, and what comes
+ * for it then is turned away.
  *
- * Values, sums and times are the steps in the project's README: 3 and 4 make 7 once the stream
- * is at 12, and a 5 with event time 4 makes 12. The README does not say when the 3 and the 4
- * happened, only that it was inside the window, so those two do not stand on a mark.
+ * What drives what: the belt carries the bars. A tumbler pinion swings down onto a bar and passes
+ * its teeth on to the sum wheel, tooth by tooth. On the shaft of the time hand sits a cam, and its
+ * step pushes the shutter into the way of the bars once the hand has passed 15.
+ *
+ * Values, sums and times are those of the project's README: 7 at 10, the 5 of time 4 that makes 12,
+ * the duplicate, and the 99 that comes after 15. That time stands at 8 in the beginning is made up.
  */
-import type { V2 } from '../build';
-import { circle, rrect } from '../build';
-import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Dial, Flips, Round } from '../shared';
+import { rrect, sector } from '../build';
+import { bearing, standoff, strokesRound } from '../machine';
+import { Cam, Loop, meshed, pitchRadius, rackOutline, TAU, type V2 } from '../mechanics';
+import { type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { Flips, plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
-const UNIT = 14;
-/** where a time stands on the bar */
-const when = (t: number) => -150 + t * UNIT;
-const WINDOW = 10;
-/** How far the stream has come: at first (between two marks, as nothing is known about it), and when
- * the window is posted. */
-const STREAM = { from: 8.9, to: 12 };
-const LATE = 2;
 const EVENTS = [
-  { value: 3, x: -128 },
-  { value: 4, x: -48 },
-  { value: 5, x: when(4) },
+  { value: 4, teeth: 4 },
+  { value: 5, teeth: 5 },
+  { value: 99, teeth: 0 },
 ] as const;
-const SUM = EVENTS[0].value + EVENTS[1].value;
-const TOTAL = SUM + EVENTS[LATE].value;
+const RED = 1;
+const FIRST = 3;
+const POSTED = [FIRST + EVENTS[0].value, FIRST + EVENTS[0].value + EVENTS[1].value] as const;
+/** the hand of time: where it begins, when the window ends, and when it closes for good */
+const TIME = [8, 10, 15] as const;
+/** both dials have this many units in a turn */
+const UNITS = 20;
 
-/** Seconds from the start of a round. The first event is there already; two more come by crane. */
-const TRIP = [0.3, 6.2] as const;
-/** seconds from when an event arrives until the crane has set it down in its place */
-const DOWN = 3.8;
-const MOVE = { from: 4.5, to: 5.7 };
-const STRIKE = 10.5;
-const POST = 11.2;
-const CLEAR = 14.3;
-const END = 16.4;
-/** The state for a still picture: the late event is in its place and the total is corrected. */
-const TELLING = 13;
+/** Seconds a bar takes to the pinion, over it, and away; and seconds the pinion takes to swing down or up. */
+const COME = 2.5;
+const COUNT = 1.8;
+const LEAVE = 1.7;
+const SWING = 0.55;
+const [GO4, GO5, AGAIN, GO99] = [0.4, 7.4, 14.2, 21.4];
+const POST = 6.4;
+const CLOSE = 18.9;
+const STOPS = [{ t: AGAIN, d: 1.7 }, { t: GO99, d: 1.2 }] as const;
+const LEAN = 1.7;
+const RESET = 27.6;
+const END = 30.4;
+/** The state for a still picture: the late event has been counted and the total is corrected. */
+const TELLING = GO5 + COME + COUNT + 0.5;
 
-/** A weight is a stack of rings, one for each unit of its value, with a flat for the digit. */
-const RING = { r: 13.5, h: 8, flat: 11.4 };
-const KNOB = 9;
-const tall = (value: number) => value * RING.h + KNOB;
-
-/** top of the bar, and of the ledge where events arrive */
-const TOP = -8;
-const FACE = 44;
-const DOOR = 138;
-const DEEP = 24;
-/** z at which an event is out of sight behind the wall */
-const AWAY = -34;
-const RAIL = 111;
-/** how high the crane carries: where the knob is */
-const HIGH = 90;
+const BASE = 5;
+const MODULE = 3;
+const PITCH = Math.PI * MODULE;
+const SUM: V2 = [72, 38];
+const CLOCK: V2 = [-72, 38];
+const RING = 49;
+const SUM_R = pitchRadius(UNITS, MODULE);
+const TUMBLER = { teeth: 12, r: pitchRadius(12, MODULE), down: (-70 * Math.PI) / 180, up: (-50 * Math.PI) / 180 };
+const FAR = SUM_R + TUMBLER.r;
+const PIN_X = SUM[0] + FAR * Math.cos(TUMBLER.down);
+/** the pitch line of the bars' teeth, and the belt they lie on */
+const RACK = SUM[1] + FAR * Math.sin(TUMBLER.down) - TUMBLER.r;
+const BELT = { x: 111, r: 9, thick: 2.4, y: RACK - 31 };
+const LYING = BELT.y + BELT.r + BELT.thick;
+const BAR = 50;
+const BODY = RACK - 1.25 * MODULE - LYING;
+const HOME = 150;
+/** the bolts that remember which events were counted, and how deep they and the shutter come down */
+const BOLTS = 0;
+const DOWN = 10;
 
 function build(k: Kit): Rig {
   const s = k.still;
-  const ink = { c: M.inks.dark, r: 0.7, m: 0 };
+  plate(s, 0, 0, 356, 236, { t: BASE });
 
-  // ------------------------------------------------------------------ the scale
-  s.prism([[-154, -119], [-6, -119], [-24, -40], [-136, -40]], 16, M.graphite, { bevel: 1.4 });
-  for (const x of [-141, -19]) s.screw(x, -110, 16, 3, M.steel);
-  const dial = new Dial(k, {
-    at: [-80, -76, 16],
-    r: 42,
-    ticks: 15,
-    long: 5,
-    marks: [[0, '0'], [1 / 3, '5'], [2 / 3, '10'], [1, '15']],
-    text: 'sum',
-    px: 11,
-  });
-  for (const x of [-136, -24]) s.cyl(7, 14, M.ink, { at: [x, -44, 26], rot: [Math.PI / 2, 0, 0], segs: 20 });
-
-  // the bar: time from 0, two units to a numeral. The pan carries it up to 10
-  const bar = (b: typeof s, from: number, to: number, first: number, last: number) => {
-    b.box(to - from, 21, 38, M.white, { at: [(from + to) / 2, TOP - 10.5, FACE - 19], bevel: 1.2 });
-    for (let t = first; t <= last; t++) {
-      const long = t % 2 === 0;
-      b.box(long ? 1.3 : 0.9, long ? 7 : 4.5, 0.4, ink, { at: [when(t), TOP - (long ? 5 : 3.75), FACE], bevel: 0 });
-      if (long) b.label(String(t), 10.5, { at: [when(t), TOP - 18.4, FACE], align: 'center' });
-    }
+  // ------------------------------------------------------------------ the two dials
+  const FACE = 28;
+  const hand = (b: typeof s, z: number, long: number) => {
+    b.prism([[-2.4, -10], [2.4, -10], [1.1, long - 5], [0, long], [-1.1, long - 5]], 2.4, M.steelY, { at: [0, 0, z], bevel: 0.6 });
+    b.cyl(5.4, z + 4, M.turned, { segs: 16, bevel: 0.8 });
   };
-  bar(s, 0, 62, WINDOW + 1, 14);
-  const pan = k.part((b) => {
-    bar(b, -159, -1, 0, WINDOW);
-    for (const x of [-136, -24]) b.rod([x, TOP - 40, 26], [x, TOP - 20, 26], 3.6, M.rod, { segs: 14 });
-    // the frame of the window: open at the top and at the back, for the events to come and go
-    const wide = WINDOW * UNIT;
-    b.prism(rrect(wide + 2.8, 45, 2.5, when(WINDOW / 2), TOP + 21.5), 3, M.steel, { at: [0, 0, 39.5], bevel: 0.8, holes: [rrect(wide - 2.8, 39.4, 1.2, when(WINDOW / 2), TOP + 21.5)] });
-    for (const x of [when(0), when(WINDOW)]) b.box(2.8, 43, 32, M.steelY, { at: [x, TOP + 21.5, DEEP], bevel: 0.7 });
-  });
-  s.box(46, 13, 30, M.ink, { at: [38, TOP - 27, 15], bevel: 1 });
+  for (const [[x, y], word] of [[CLOCK, 'time'], [SUM, 'sum']] as const) {
+    s.lathe([[RING, FACE - 4], [RING, FACE], [RING - 19, FACE], [RING - 19, FACE - 4]], M.black, { at: [x, y, 0], segs: 48, bevel: 1 });
+    s.lathe([[RING - 18.4, FACE - 1], [RING - 18.4, FACE + 1], [RING - 20, FACE + 1], [RING - 20, FACE - 1]], M.turned, { at: [x, y, 0], segs: 44, bevel: 0.5 });
+    strokesRound(s, RING - 2, UNITS, 6, { at: [x, y, FACE], ink: M.inks.light, long: 5 });
+    [0, 5, 10, 15].forEach((n) => {
+      const a = TAU / 4 - (n / UNITS) * TAU;
+      s.label(String(n), 10.5, { at: [x + (RING - 13.6) * Math.cos(a), y + (RING - 13.6) * Math.sin(a) - 3.6, FACE], ink: 'light', align: 'center' });
+    });
+    for (const a of [0.125, 0.375, 0.625, 0.875]) standoff(s, x + (RING - 5) * Math.cos(a * TAU), y + (RING - 5) * Math.sin(a * TAU), BASE, FACE - 4, 3);
+    s.label(word, 11, { at: [x, 101, BASE], ink: 'light', align: 'center' });
+  }
+  // the part of time that belongs to the window, as a bright ring on the left dial
+  s.prism(sector(RING - 0.5, RING + 3, -TAU / 4, TAU / 4), FACE - BASE, M.steel, { at: [CLOCK[0], CLOCK[1], BASE], bevel: 0.7 });
 
-  // ------------------------------------------------------------------ the cursor: how far the stream is
-  const SLIDE = TOP - 31;
-  s.rod([-42, SLIDE, FACE + 5], [64, SLIDE, FACE + 5], 1.8, M.rod, { segs: 10 });
-  for (const x of [-42, 64]) s.box(5, 7, 49, M.ink, { at: [x, SLIDE, 27], bevel: 0.8 });
-  const cursor = k.part((b) => {
-    // a frame round the numeral it has reached, and a flag
-    b.prism(rrect(19.6, 34, 2.4, 0, TOP - 16), 3, M.steel, { at: [0, 0, FACE + 4], bevel: 0.7, holes: [rrect(15.4, 28, 1.2, 0, TOP - 14)] });
-    b.box(17, 7, 8, M.steel, { at: [0, SLIDE, FACE + 5], bevel: 1.2 });
-    b.box(2.2, 46, 2.2, M.rod, { at: [0, TOP + 23, FACE + 5.5], bevel: 0.5 });
-    b.box(32, 15, 6, M.white, { at: [0, TOP + 53, FACE + 5.5], bevel: 1.1 });
-    b.label('now', 10.5, { at: [0, TOP + 49.6, FACE + 8.5], align: 'center' });
+  /** the cam turns with the hand: it pushes the shutter down from 15 on, until the next window begins */
+  const cam = new Cam((part) => {
+    const v = ((part + 0.25) % 1) * UNITS;
+    return 14 * ramp(12.8, 14.8, v) * ramp(20, 17, v);
+  }, 9, 4.6);
+  const clock = k.part(
+    (b) => {
+      b.prism(cam.outline(80), 7, M.brass, { at: [0, 0, 12], bevel: 0.8, crease: 30 });
+      // (it stops short of the numbers, so that the 10 it rests at can be read)
+      hand(b, FACE + 2, RING - 20.5);
+    },
+    { at: [...CLOCK, 0] },
+  );
+  const sum = k.part(
+    (b) => {
+      b.gear({ teeth: UNITS, r: SUM_R, t: 7, spokes: 5, hub: 8 }, M.steel, { at: [0, 0, 11], rot: [0, 0, TAU / 4] });
+      hand(b, FACE + 2, RING - 9);
+      b.teeth = UNITS;
+    },
+    { at: [...SUM, 0] },
+  );
+  // the tumbler pinion: its pin rides in a slot round the shaft of the sum
+  s.prism(sector(FAR - 8, FAR + 8, TUMBLER.down - 0.3, TUMBLER.up + 0.3), 4, M.black, { at: [...SUM, BASE], bevel: 0.8 });
+  s.prism(sector(FAR - 3.4, FAR + 3.4, TUMBLER.down - 0.07, TUMBLER.up + 0.07), 0.4, M.ink, { at: [...SUM, BASE + 4], bevel: 0 });
+  const tumbler = k.part((b) => {
+    b.gear({ teeth: TUMBLER.teeth, r: TUMBLER.r, t: 7, hub: 6 }, M.brass, { hubSurf: M.turned });
+    b.cyl(3, 14, M.rod, { at: [0, 0, -4], segs: 12, bevel: 0.6 });
   });
 
-  // ------------------------------------------------------------------ where events arrive
-  const arch: V2[] = [[-20, 0], [20, 0]];
-  for (let i = 0; i <= 12; i++) arch.push([20 * Math.cos((Math.PI * i) / 12), 36 + 20 * Math.sin((Math.PI * i) / 12)]);
-  s.prism(rrect(76, 90, 5, DOOR, TOP + 33), 12, M.graphite, { bevel: 1.2, holes: [arch.map(([x, y]): V2 => [x + DOOR, y + TOP])] });
-  s.box(42, 60, 1, M.ink, { at: [DOOR, TOP + 28, 0.5], bevel: 0 });
-  s.label('events', 11, { at: [DOOR, TOP + 63, 12], ink: 'light', align: 'center' });
-  s.box(76, 5, 42, M.steel, { at: [DOOR, TOP - 2.5, 21], bevel: 1.1 });
+  // ------------------------------------------------------------------ the belt
+  for (const d of [-1, 1]) {
+    s.cyl(BELT.r, 24, M.steel, { at: [d * BELT.x, BELT.y, 8], segs: 24, bevel: 0.8 });
+    bearing(s, 6.4, 2.8, 3, { at: [d * BELT.x, BELT.y, 32], balls: 0 });
+    s.cyl(2.8, 28, M.rod, { at: [d * BELT.x, BELT.y, 8], segs: 12, bevel: 0.6 });
+  }
+  s.slab(BELT.x * 2 - 28, 13, 12, M.black, { at: [0, BELT.y, BASE], r: 2 });
+  const loop = new Loop([-1, 1].map((d) => ({ x: d * BELT.x, y: BELT.y, r: BELT.r + BELT.thick / 2 })));
+  const line = (r: number) => rrect(BELT.x * 2 + r * 2, r * 2, r, 0, BELT.y, 9);
+  s.prism(line(BELT.r + BELT.thick), 20, M.rubber, { at: [0, 0, 10], bevel: 0.5, crease: 40, holes: [line(BELT.r)] });
+  const CLEATS = 36;
+  const cleats = k.copies(CLEATS, (b) => void b.box(2.4, BELT.thick + 0.8, 20.8, M.gray, { bevel: 0.5 }));
 
-  // ------------------------------------------------------------------ the crane
-  for (const z of [DEEP - 9, DEEP + 9]) s.rod([-176, RAIL, z], [176, RAIL, z], 2.2, M.rod, { segs: 10 });
-  for (const x of [-175, 175]) s.box(9, 18, 42, M.ink, { at: [x, RAIL - 1, 21], bevel: 1.2 });
-  const trolley = k.part((b) => {
-    b.box(34, 9, 26, M.ink, { at: [0, RAIL - 8, DEEP], bevel: 1.2 });
-    for (const x of [-10, 10]) b.lathe([[5, 0], [5, 4], [2.4, 4], [2.4, 6], [0, 6]], M.turned, { at: [x, RAIL - 1, DEEP + 10], segs: 20, bevel: 0.6 });
-  });
-  // a tube and a rod that slides out of it
-  const mast = k.copies(2, (b) => void b.cyl(1, 1, M.rod, { bevel: 0, segs: 16 }));
-  const fingers = k.copies(2, (b) => void b.prism([[0, 9], [0, 5], [6, 1], [6, -6], [3.4, -9], [8.6, -9], [9.4, -3], [9.4, 3], [4, 9]], 8, M.steelY, { at: [0, 0, -4], bevel: 0.8, back: true }));
-
-  // ------------------------------------------------------------------ the events
-  const edge = Math.acos(RING.flat / RING.r);
-  const round = Array.from({ length: 27 }, (_, i): V2 => {
-    const a = -Math.PI / 2 + mix(edge, Math.PI * 2 - edge, i / 26);
-    return [RING.r * Math.cos(a), RING.r * Math.sin(a)];
-  });
-  const rings = k.copies(TOTAL, (b) => void b.prism(round, RING.h - 0.3, M.white, { rot: [-Math.PI / 2, 0, 0], bevel: 1.2, crease: 20 }));
-  const knobs = k.copies(EVENTS.length, (b) => void b.lathe([[3, -0.4], [3, 3], [5, 4], [5, 7.4], [3.6, KNOB], [0, KNOB]], M.rod, { rot: [-Math.PI / 2, 0, 0], segs: 18, bevel: 0.5 }));
-  const dark = k.prints(LATE, 'dark');
+  // ------------------------------------------------------------------ the bars
+  const bodies = k.copies(EVENTS.length, (b) => void b.box(BAR, BODY, 20, M.white, { at: [0, LYING + BODY / 2, 20], bevel: 1.2 }));
+  // (one more tooth on each bar lies in front of the others and is what its bolt catches)
+  const starts = EVENTS.map((_, i) => EVENTS.slice(0, i).reduce((n, e) => n + e.teeth, 0));
+  const TEETH = EVENTS.reduce((n, e) => n + e.teeth, 0);
+  const teeth = k.copies(TEETH + EVENTS.length, (b) => void b.prism(rackOutline(-PITCH / 2, PITCH / 2, MODULE, 1.25 * MODULE + 0.4), 7, M.steel, { bevel: 0.5, crease: 20 }));
+  bodies.tint(RED, HUE.red);
+  for (let q = 0; q < EVENTS[RED].teeth; q++) teeth.tint(starts[RED]! + q, HUE.red);
+  teeth.tint(TEETH + RED, HUE.red);
+  const dark = k.prints(2, 'dark');
   const light = k.prints(1, 'light');
-  const digits = EVENTS.map((e) => k.print(String(e.value), 17));
-  const starts = EVENTS.map((_, i) => EVENTS.slice(0, i).reduce((n, e) => n + e.value, 0));
-  for (let q = 0; q < EVENTS[LATE].value; q++) rings.tint(starts[LATE]! + q, HUE.red);
-  const stand = (i: number, x: number, y: number, to: number) => {
-    const { value } = EVENTS[i]!;
-    // (what is all the way behind the wall waits much farther back, or it would be heard to jump to the door)
-    const z = to > AWAY ? to : -900;
-    for (let q = 0; q < value; q++) rings.at(starts[i]! + q, x, y + q * RING.h, z);
-    knobs.at(i, x, y + value * RING.h, z);
-    (i === LATE ? light : dark).print(i === LATE ? 0 : i, digits[i]!, 17, x, y + (value * RING.h) / 2, z + RING.flat + 0.3);
-  };
+  const words = EVENTS.map((e) => k.print(`+${e.value}`, 12.5));
+  const boltZ = (i: number) => 20 + i * 3.6;
 
-  // ------------------------------------------------------------------ what is posted
-  const BOX = { x: 98, y: -79.5, w: 160, h: 79 };
-  s.prism(rrect(BOX.w, BOX.h, 5, BOX.x, BOX.y), 12, M.graphite, { bevel: 1.3 });
-  s.label('posted', 11, { at: [BOX.x, BOX.y + 25, 12], ink: 'light', align: 'center', weight: 500 });
-  const TILE = { w: 62, h: 40, y: BOX.y - 10 };
-  const tiles = new Flips(k, 2, { w: TILE.w, h: TILE.h, px: 29 });
-  [-37, 37].forEach((d, i) => {
-    tiles.at(i, BOX.x + d, TILE.y, 11);
-    s.prism(rrect(TILE.w + 8, TILE.h + 8, 4, BOX.x + d, TILE.y), 19, M.steel, { holes: [rrect(TILE.w + 2, TILE.h + 2, 2.4, BOX.x + d, TILE.y)], bevel: 1 });
+  // where they come from, and where the counted ones are kept
+  for (const [d, word] of [[-1, 'events'], [1, 'window']] as const) {
+    s.box(48, 56, 4, M.black, { at: [d * HOME, RACK - 21, 35], bevel: 1.2 });
+    for (const y of [RACK + 5, RACK - 47]) s.box(48, 4, 28, M.black, { at: [d * HOME, y, 19], bevel: 0.7 });
+    s.label(word, 10.5, { at: [d * HOME, RACK - 24.5, 37], ink: 'light', align: 'center' });
+  }
+
+  // ------------------------------------------------------------------ the shutter and the bolts
+  const bars = k.copies(EVENTS.length + 1, (b) => {
+    b.box(6, 44, 4, M.steelY, { at: [0, 22, 0], bevel: 0.8 });
+    b.cyl(cam.roller, 7, M.turned, { at: [0, 45, -3.5], segs: 14, bevel: 0.6 });
   });
-  const PIN: V2 = [BOX.x - 37 - TILE.w / 2 - 1, TILE.y - TILE.h / 2 - 1];
-  const SLANT = Math.atan2(TILE.h + 2, TILE.w + 2);
-  s.cyl(4.4, 36, M.rod, { at: [PIN[0], PIN[1], 0], segs: 18 });
-  const bolt = k.part((b) => void b.prism(rrect(72, 5.4, 2.6, 34, 0), 3.4, M.ink, { bevel: 0.8, holes: [circle(2, 0, 0, 12)] }), { at: [PIN[0], PIN[1], 33.2] });
+  s.box(24, 12, 20, M.black, { at: [CLOCK[0], RACK + 19, BASE + 10], bevel: 1 });
+  s.box(30, 24, 30, M.black, { at: [BOLTS, RACK + 24, BASE + 15], bevel: 1.2 });
+  for (const d of [-1, 1]) s.screw(BOLTS + d * 10, RACK + 31, BASE + 30, 2, M.steel);
+  s.label('seen', 10.5, { at: [BOLTS, RACK + 17, BASE + 30], ink: 'light', align: 'center' });
+  const tipUp = RACK + MODULE + 4;
+
+  // ------------------------------------------------------------------ the signs
+  s.slab(272, 29, 8, M.black, { at: [0, -101, BASE], r: 2 });
+  const signs = new Flips(k, 2, { w: 66, h: 20, px: 13.5, pad: 4.5 });
+  signs.at(0, -23.5, -101, 21).at(1, 91.5, -101, 21);
+  s.label('posted total', 11, { at: [-64, -104.6, BASE + 8], ink: 'light', align: 'right' });
+  s.label('event', 11, { at: [53, -104.6, BASE + 8], ink: 'light', align: 'right' });
 
   // ------------------------------------------------------------------ every part at second c
-  const nod = new Spring(0);
+  /** The turn of the tumbler when the sum stands at `n` and it points this way from there. */
+  const rollsAt = (n: number, toward: number) => meshed(TAU / 4 - (n / UNITS) * TAU, UNITS, TUMBLER.teeth, toward);
+  // a gap of the tumbler stands this far from its lowest point when it is down, and a tooth of the bar has to be there
+  const step = TAU / TUMBLER.teeth;
+  const gap = (((-TAU / 4 - rollsAt(FIRST, TUMBLER.down) - step / 2) % step) + step) % step;
+  const phase = -gap * TUMBLER.r;
+  /** where the middle of a bar is when its first tooth meets the tumbler */
+  const meets = (i: number) => PIN_X + phase - ((EVENTS[i]!.teeth - 1) / 2) * PITCH;
+  const lean = new Spring(0);
+
+  const place = (i: number, x: number, shown: boolean) => {
+    const z = shown ? 0 : -900;
+    const e = EVENTS[i]!;
+    bodies.at(i, x, 0, z);
+    for (let q = 0; q < e.teeth; q++) teeth.at(starts[i]! + q, x + ((e.teeth - 1) / 2 - q) * PITCH, RACK, z + 11);
+    teeth.at(TEETH + i, x + BAR / 2 - 5, RACK - 1, z + boltZ(i) - 1.3, 0.4);
+    (i === RED ? light : dark).print(i === RED ? 0 : i >> 1, words[i]!, 12.5, x, LYING + BODY / 2, z + 30.3);
+  };
+
+  const round = new Round(END);
+  const spot = { x: 0, y: 0, a: 0 };
   function pose(c: number): void {
-    const trip = c < TRIP[1] ? 0 : 1;
-    const i = trip + 1;
-    const { value, x: goal } = EVENTS[i]!;
-    const t = c - TRIP[trip];
-    const h = tall(value);
+    // the time, the cam, and the shutter that it pushes down
+    const v = mix(TIME[0], TIME[1], ramp(4.9, POST, c)) + (TIME[2] - TIME[1]) * ramp(CLOSE, CLOSE + 2.2, c) + (UNITS + TIME[0] - TIME[2]) * ramp(RESET, END - 0.2, c);
+    const turned = -(v / UNITS) * TAU;
+    clock.rotation.z = turned;
+    const shut = cam.out(turned, -TAU / 4) - cam.base - cam.roller;
+    bars.at(0, CLOCK[0], CLOCK[1] - cam.base - cam.roller - 45 - shut, 15.5);
 
-    // the scale: what stands in the window
-    let sum = 0;
-    if (c < CLEAR + 0.4) sum = EVENTS[0].value + (c > TRIP[0] + DOWN ? EVENTS[1].value : 0) + (c > TRIP[1] + DOWN ? EVENTS[LATE].value : 0);
-    else if (c > END - 0.3) sum = EVENTS[0].value;
-    dial.show(sum / 15);
-    const sink = -Math.max(0, dial.value.x) * 5;
-    pan.position.y = sink;
+    // the bars: two are counted, and one of them comes again
+    let n = FIRST;
+    let near = 0;
+    let way = round.n * 4 * HOME;
+    [GO4, GO5].forEach((t0, i) => {
+      const t = c - t0;
+      const over = EVENTS[i]!.teeth * ramp(COME, COME + COUNT, t);
+      const from = COME + COUNT + 0.25;
+      const x = mix(-HOME, meets(i), ramp(0, COME, t)) + over * PITCH + (HOME - meets(i) - EVENTS[i]!.teeth * PITCH) * ramp(from, from + LEAVE, t);
+      n += over;
+      near += ramp(COME - SWING + 0.1, COME, t) * ramp(from + SWING, COME + COUNT, t);
+      way += x + HOME;
+      if (i !== RED || c < AGAIN - 0.2) place(i, x, t > 0 && t < from + LEAVE);
+    });
+    STOPS.forEach(({ t, d }, j) => {
+      const i = j ? 2 : RED;
+      const stop = (j ? CLOCK[0] : BOLTS - 6) - 4 - BAR / 2;
+      const x = mix(-HOME, stop, ramp(0, d, c - t) * ramp(d + LEAN + d, d + LEAN, c - t));
+      way += x + HOME;
+      if (j || c >= AGAIN - 0.2) place(i, x, c > t && c < t + 2 * d + LEAN);
+    });
+    n -= (POSTED[1] - FIRST) * ramp(RESET, END - 0.3, c);
 
-    // the crane goes to the door, takes the event and sets it down where it belongs
-    const x = mix(mix(DOOR, goal, ramp(1.85, 3.25, t)), DOOR, ramp(4.5, 5.9, t));
-    const take = ramp(0.55, 1.25, t) * ramp(2.2, 1.45, t);
-    const put = ramp(3.05, DOWN, t) * ramp(4.75, 4.05, t);
-    const hook = HIGH - (HIGH - TOP - h) * take - (HIGH - TOP - h - sink) * put - nod.x * (1 - Math.max(take, put));
-    const grip = ramp(1.2, 1.5, t) * ramp(DOWN + 0.3, DOWN, t);
-    trolley.position.x = x;
-    const top = RAIL - 14;
-    // (the tube and the rod come out together, each by half of the way)
-    const joint = mix(top, hook + 5, 0.5);
-    mast.aim(0, x, top, DEEP, x, joint, DEEP, 4.2);
-    mast.aim(1, x, joint + 1, DEEP, x, hook + 5, DEEP, 2.7);
-    fingers.pose(0, x + 1.6 * (1 - grip), hook, DEEP, 0, 0, 0);
-    fingers.pose(1, x - 1.6 * (1 - grip), hook, DEEP, 0, Math.PI, 0);
-
-    for (let q = 0; q < EVENTS.length; q++) {
-      const e = EVENTS[q]!;
-      const own = q ? c - TRIP[q - 1]! : 99;
-      // they leave one after the other, from left to right, and the first one comes back
-      const leaves = CLEAR + (e.x - EVENTS[0].x) * 0.0025;
-      const away = ramp(leaves, leaves + 1, c) * (q ? 1 : ramp(END, END - 0.9, c));
-      if (own < 1.35) stand(q, DOOR, TOP, mix(AWAY, DEEP, ramp(0, 1, own)));
-      else if (own < DOWN) stand(q, x, hook - h, DEEP);
-      else stand(q, e.x, TOP + sink, mix(DEEP, AWAY, away));
+    sum.rotation.z = -(n / UNITS) * TAU;
+    const toward = mix(TUMBLER.up, TUMBLER.down, near) + lean.x * (1 - near);
+    tumbler.position.set(SUM[0] + FAR * Math.cos(toward), SUM[1] + FAR * Math.sin(toward), 11);
+    tumbler.rotation.z = rollsAt(n, toward);
+    for (let i = 0; i < CLEATS; i++) {
+      // (it runs clockwise: the upper side goes to the right)
+      const p = loop.at((i / CLEATS) * loop.long - way, spot);
+      cleats.pose(i, p.x, p.y, 20, 0, 0, p.a);
+    }
+    // a bolt falls once its event has been counted
+    for (let i = 0; i <= 2; i++) {
+      const counted = i === 0 ? 1 : ramp(0, 0.6, c - [GO4, GO5][i - 1]! - COME - COUNT - LEAVE) * ramp(RESET + 0.8, RESET, c);
+      bars.at(i + 1, BOLTS - 6 + i * 6, tipUp - DOWN * counted, boltZ(i === 0 ? 2 : i - 1) + 0.2);
     }
 
-    cursor.position.x = when(mix(STREAM.from, STREAM.to, ramp(MOVE.from, MOVE.to, c) * ramp(CLEAR + 1, CLEAR, c)));
-    // (the bar is out of the way before the tile under it turns)
-    bolt.rotation.z = SLANT * ramp(STRIKE, STRIKE + 0.8, c) * ramp(CLEAR + 0.8, CLEAR, c);
-    tiles.show(0, c > MOVE.to - 0.1 && c < CLEAR + 0.7 ? String(SUM) : '');
-    tiles.show(1, c > POST && c < CLEAR + 0.8 ? String(TOTAL) : '');
+    const reset = c > RESET;
+    const second = GO5 + COME + COUNT;
+    signs.show(0, reset || c < POST ? '' : String(c < second + 0.3 ? POSTED[0] : POSTED[1]));
+    const [met, late] = [AGAIN + STOPS[0].d, GO99 + STOPS[1].d];
+    signs.show(1, reset ? '' : c > late ? 'too late' : c > GO99 ? '' : c > met ? 'seen before' : c > AGAIN ? '' : c > second || (c > GO4 + COME + COUNT && c < GO5) ? 'counted' : '');
+    k.say(
+      reset
+        ? 'Then the next round begins, with a 3 in the window.'
+        : c < GO4 + COME + COUNT
+          ? 'The window adds up what happened from 0 to 10. A 4 arrives.'
+          : c < GO5
+            ? `Time has reached 10, so the total is posted: ${POSTED[0]}.`
+            : c < second
+              ? 'A 5 comes late. It happened at 4, so it still belongs here.'
+              : c < AGAIN
+                ? `The ${POSTED[0]} is taken back, and ${POSTED[1]} is posted.`
+                : c < CLOSE
+                  ? 'The same event comes a second time. It is not added again.'
+                  : c < GO99
+                    ? 'Time reaches 15, and the window closes for good.'
+                    : 'An event for this window comes too late. It is turned away.',
+    );
   }
-  pose(0);
-  dial.step(0, true);
 
-  const clock = new Round(END);
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: CLOCK[0], y: CLOCK[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Time', plain: 'How far the stream is complete. The bright rim is the window, from 0 to 10.', exact: 'watermark = slowest partition - 2; window [0, 10)' });
+  k.tell({ x: SUM[0], y: SUM[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Sum', plain: 'A bar with five teeth moves this hand on by five.', exact: '1 tooth = 1 unit; 3 + 4 = 7, + 5 = 12' });
+  k.tell({ x: CLOCK[0], y: RACK + 12, z: 24, w: 28, h: 30, name: 'Shutter', plain: 'It comes down at 15. After that, nothing more gets into this window.', exact: 'closes at end + allowed lateness = 10 + 5' });
+  k.tell({ x: BOLTS, y: RACK + 22, z: 34, w: 32, h: 34, name: 'Seen', plain: 'A bolt falls for every event that was counted, so the same one cannot count twice.', exact: 'dedup by (partition, offset) and a payload fingerprint' });
+  k.tell({ x: 0, y: BELT.y + 14, z: 30, w: 236, h: 34, name: 'Events', plain: 'Each bar is one event. The number on it is what it adds.', exact: 'order of arrival, not of event time' });
+  k.tell({ x: 0, y: -101, z: 30, w: 272, h: 29, name: 'Posted total', plain: 'The result the window gives out. A late event corrects it.', exact: 'retract 7, then upsert 12' });
+
   let settled = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock.at = TELLING;
-        pose(clock.at);
-        dial.step(0, true);
-        tiles.step(0, true);
-        pose(clock.at);
+        round.at = TELLING;
+        pose(round.at);
+        signs.step(0, true);
         return false;
       }
       settled = false;
-      const dt = clock.step(f.dt);
-      nod.to = f.pointer.over && clamp(f.pointer.y, 40, 130) === f.pointer.y ? 5 : 0;
-      nod.step(f.dt);
-      pose(clock.at);
-      dial.step(f.dt);
-      tiles.step(dt);
+      const dt = round.step(f.dt);
+      // the tumbler comes toward the pointer a little while it is free
+      lean.to = f.pointer.over && Math.hypot(f.pointer.x - PIN_X, f.pointer.y - RACK - 20) < 40 ? -0.1 : 0;
+      lean.step(f.dt);
+      pose(round.at);
+      signs.step(dt);
       return true;
     },
     press() {
-      clock.press(TRIP[0]);
+      round.press(GO4);
     },
   };
 }

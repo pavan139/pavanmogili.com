@@ -95,7 +95,7 @@ const measure = (page) =>
     }
 
     const low = [];
-    for (const el of document.querySelectorAll('button, input, summary, .actions a, .profiles a, .bar a, .sections a, .email a')) {
+    for (const el of document.querySelectorAll('button, input, summary, .actions a, .profiles a, .bar a, .sections a, .ways a')) {
       if (!skip(el) && shown(el) && el.getBoundingClientRect().height < 43.5) low.push(`${name(el)} (${Math.round(el.getBoundingClientRect().height)}px)`);
     }
 

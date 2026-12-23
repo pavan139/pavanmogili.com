@@ -758,7 +758,7 @@ export class Builder {
       for (const { ch, x } of line)
         for (const g of letter(ch)) {
           const f = (p: V2): V2 => [(p[0] + x + dx) * size, p[1] * size];
-          b.prism(g.outer.map(f), depth, s, { holes: g.holes.map((h) => h.map(f)), bevel: o.bevel ?? Math.min(1.2, size * 0.02), crease: 28 });
+          b.prism(g.outer.map(f), depth, s, { holes: g.holes.map((h) => h.map(f)), bevel: o.bevel ?? Math.min(1.2, size * 0.02), crease: 28, side: o.side ?? s });
         }
     });
   }

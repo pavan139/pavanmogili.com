@@ -329,6 +329,24 @@ input {
     font-size: 1.0625rem;
   }
 }
+/* a key with a sign on it, and one with nothing else */
+.mark {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 14px;
+  fill: currentColor;
+}
+.key-sign {
+  width: 48px;
+  min-height: 48px;
+  padding: 0;
+}
+.key-sign .mark {
+  width: 26px;
+  height: 26px;
+  margin: 0;
+}
 .key:focus-visible {
   outline-offset: 5px;
   border-radius: 7px;
@@ -537,14 +555,7 @@ input {
   margin-top: 20px;
 }
 .profiles {
-  gap: 4px 24px;
-  margin-top: 10px;
-}
-.profiles a {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  font-weight: 600;
+  margin-top: 17px;
 }
 .open {
   max-width: 30rem;
@@ -851,7 +862,22 @@ input {
   position: absolute;
   right: 0;
   left: 0;
+  opacity: 0;
   transition: opacity 0.15s;
+}
+.tells.is-on {
+  opacity: 1;
+}
+/* (on a phone an instrument fills the window: there the words stand at the lower edge of it) */
+.tells.is-low {
+  position: fixed;
+  bottom: 0;
+  z-index: 40;
+  max-width: none;
+  padding: 14px var(--m) calc(16px + env(safe-area-inset-bottom));
+  background: var(--wall);
+  box-shadow: 0 -1px 0 var(--rule);
+  pointer-events: none;
 }
 .machine {
   position: relative;
@@ -1173,7 +1199,7 @@ figure figcaption {
 }
 .org {
   display: block;
-  margin-top: 2px;
+  margin-bottom: 2px;
   font-size: 1.375rem;
   font-weight: 700;
   line-height: 1.25;
@@ -1184,6 +1210,19 @@ figure figcaption {
   margin-top: 6px;
   color: var(--ink-2);
 }
+/* the nameplate of each step, which is steel (rigs/path.ts) */
+.js:not(.is-flat) .path:not(.is-failed) .org {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 54px;
+  margin-bottom: 14px;
+  padding: 8px 18px;
+  text-align: center;
+}
+.path.is-built .org {
+  color: transparent;
+}
 .path-note {
   margin-top: 30px;
   font-size: 0.9375rem;
@@ -1193,9 +1232,15 @@ figure figcaption {
 @media (min-width: 62.5em) {
   .path ol {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-template-rows: auto auto 1fr;
+    row-gap: 0;
   }
+  /* (the plates are as high as each other, also where a name takes two lines) */
   .path li {
-    padding: 120px 0 0;
+    display: grid;
+    grid-row: span 3;
+    grid-template-rows: subgrid;
+    padding: 122px 0 0;
   }
 }
 /* (that is where its instrument stands, and there is no picture of it) */
@@ -1357,14 +1402,23 @@ html:not(.js) .path li,
   line-height: 1.45;
   color: var(--ink-3);
 }
+/* (side by side, the names start at the same height, and so do the problems and the descriptions) */
 @media (min-width: 720px) {
   .labs-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+    margin-bottom: -56px;
+  }
+  .lab {
+    grid-row: span 4;
+    grid-template-rows: subgrid;
+    padding-bottom: 56px;
   }
 }
 @media (min-width: 720px) and (max-width: 1179px) {
   /* one that is alone in its row has its text beside it */
   .lab:last-child:nth-child(odd) {
+    grid-row: auto;
     grid-column: 1 / -1;
     grid-template: 1fr repeat(3, auto) 1fr / subgrid;
     row-gap: 0;
@@ -1399,13 +1453,20 @@ html:not(.js) .path li,
   .topic-short {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 56px 40px;
+    gap: 0 40px;
+  }
+  .topic-short > .station-copy {
+    grid-row: span 4;
+    padding-bottom: 56px;
   }
   .topic-short > .labs-list {
     display: contents;
   }
   .topic-short > .labs-list > .lab:nth-child(n) {
     grid-column: auto;
+  }
+  .topic-short > .labs-list > .lab:nth-child(n + 3) {
+    padding-bottom: 0;
   }
 }
 
@@ -1482,35 +1543,68 @@ html:not(.js) .path li,
 /* contact */
 .contact {
   display: grid;
-  /* the frame around the photo stands out over its box */
   gap: 60px var(--gap);
 }
 .contact > div {
   min-width: 0;
 }
 /* (an address that is wider than a small window breaks) */
-.email .key {
+.ways .key {
   line-height: 1.2;
   overflow-wrap: anywhere;
   white-space: normal;
 }
-.contact p {
+.contact > div > p {
   max-width: 34rem;
   margin-top: 24px;
   font-size: 1.1875rem;
 }
-.contact .links {
+.contact > div > .links {
+  margin-top: 14px;
   font-size: 1.0625rem;
 }
+/* the address on one key, and two of half its width under it */
+.ways {
+  display: inline-grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+  margin-top: 28px;
+}
+.ways li:first-child {
+  grid-column: 1 / -1;
+}
+.ways .key {
+  width: 100%;
+}
+/* (the address fits beside its sign on the smallest phone) */
+@media (max-width: 479px) {
+  .ways {
+    display: grid;
+  }
+  .ways .key {
+    padding: 0 14px;
+    font-size: clamp(0.9375rem, 4.75vw, 1.1875rem);
+  }
+  .ways .mark {
+    width: 26px;
+    height: 26px;
+    margin-right: 10px;
+  }
+}
+/* (at these widths the pins it is made of in 3D are 3 px and 4 px apart: rigs/portrait.ts) */
 .portrait {
-  width: min(100%, 320px);
+  width: min(100%, 352px);
   aspect-ratio: 1;
 }
 .portrait img {
   display: block;
   width: 100%;
-  height: auto;
-  border-radius: 4px;
+  height: 100%;
+  border-radius: 50%;
+}
+.portrait.is-built img {
+  opacity: 0;
+  pointer-events: none;
 }
 /* the last rail of the page */
 .closing {
@@ -1532,12 +1626,17 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
 }
 @media (min-width: 860px) {
   .contact {
-    grid-template-columns: 320px minmax(0, 1fr);
+    grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
   }
   .closing {
     grid-column: 1 / -1;
     text-align: right;
+  }
+}
+@media (min-width: 1180px) {
+  .portrait {
+    width: 468px;
   }
 }
 .footer {
@@ -1592,6 +1691,9 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
   }
   .is-solid [data-raise]:not(.is-plain) {
     color: var(--letters);
+  }
+  .path.is-built .org {
+    color: var(--ink);
   }
   .key,
   .is-solid .key {

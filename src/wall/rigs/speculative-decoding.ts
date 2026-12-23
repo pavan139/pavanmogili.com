@@ -11,10 +11,17 @@
  *
  * Each finished draw is laid into the groove of its column. The grooves fill evenly, although the
  * drafts come from q: what comes out follows p. The numbers for p and q are an example, and the
- * draws are the algorithm itself, run with a fixed seed.
+ * draws are the algorithm itself, run with a fixed seed. A tap inside a frame makes the next draft
+ * at that very height.
+ *
+ * What drives what: a motor on top of each side screw turns it, and the two nuts take the beam up
+ * and down between them. The screw along the beam takes the carriage from side to side, and a small
+ * servo on that tips the cup with the ball.
  */
 import { rrect, type V2, type V3 } from '../build';
-import { clamp, dice, ease, mix, ramp, SIZE, Spring, type Kit, type Rig, type RigModule } from '../rig';
+import { LYING } from '../machine';
+import { screwTurn } from '../mechanics';
+import { clamp, dice, ease, mix, pointAt, ramp, SIZE, type Eye, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -35,10 +42,10 @@ const SCALE = BALL * FULL;
 /** draws made before the page opens */
 const BEFORE = 26;
 /**
- * With this seed the last of those is a draft that was rejected, and in the next 53 draws the beam
- * is never in front of a word on the two signs while a ball leans against a column.
+ * With this seed the last of those is a draft that was rejected, and in the next 60 draws the beam
+ * is never in front of the two signs while a ball leans against a column.
  */
-const SEED = 2955543;
+const SEED = 6385327;
 
 // ---------------------------------------------------------------------------------------
 // The algorithm
@@ -68,9 +75,9 @@ function pick(weights: readonly number[], u: number): number {
   return weights.length - 1;
 }
 
-function draw(roll: () => number): Draw {
-  const draft = pick(drafts, roll());
-  const height = roll() * TOKENS[draft]!.q;
+function draw(roll: () => number, wish?: Pick<Draw, 'draft' | 'height'> | null): Draw {
+  const draft = wish?.draft ?? pick(drafts, roll());
+  const height = wish?.height ?? roll() * TOKENS[draft]!.q;
   if (height < TOKENS[draft]!.p) return { draft, height, accepted: true, token: draft, second: height };
   const token = pick(left, roll());
   return { draft, height, accepted: false, token, second: TOKENS[token]!.q + roll() * left[token]! };
@@ -111,7 +118,11 @@ const railY = (x: number): number => HOME.y + 17.5 + (HOME.x - x) * 0.04;
 
 /** the strip under the grooves has notches: how far it slides to let the balls out */
 const SHIFT = 15;
-const NAME_Y = FOOT - 17;
+const NAME_Y = FOOT - 16;
+const NAME_Z = 46;
+/** the two signs */
+const SIGN_Y = 13;
+const SIGN = { w: 68, h: 21, x: [57, 128] } as const;
 
 /** frames, strip: ground steel, darker than the white columns under any light */
 const GROUND: Surf = { ...M.steelY, c: HUE.gray, r: 0.34 };
@@ -120,12 +131,17 @@ const DARK: Surf = { ...M.black, p: 0 };
 /** turned so that an outline is seen from above, with its y pointing into the page */
 const UPRIGHT: V3 = [-Math.PI / 2, 0, 0];
 
+/** The screws: made in pieces that fit onto each other, each a whole number of turns long. Two threads run round each. */
+const SCREW = { r: 3.1, lead: 112 / 3, long: 112 };
+/** the screw along the beam lies this far below its rod */
+const BELOW = 8.4;
+
 /** Seconds: the first look, and the rest at the end. */
 const OPEN = 0.8;
 const REST = 2.4;
 /** Every move takes this long, or longer if it goes far: then it has this speed on average, in px per second. */
 const MOVE = 0.55;
-const SPEED = 195;
+const SPEED = 165;
 /** The balls on the rail roll on one after the other: from one to the next, and until the last one is there. */
 const NEXT = 0.03;
 const ROLL = MOVE + (STOCK - 1) * NEXT;
@@ -135,6 +151,8 @@ const LAG = 0.06;
 /** behind the names they turn to the back, round a bend of this radius, and go on until they are behind the wall */
 const BEND = 8;
 const BEHIND = -30;
+/** a line under the instrument stands for this many seconds at the least */
+const STAND = 2.3;
 
 function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what never moves
@@ -170,10 +188,12 @@ function build(k: Kit): Rig {
   s.box(330, 26, DEEP - 6, M.black, { at: [-6, FOOT - 13, (DEEP + 6) / 2], bevel: 0.8 });
   for (const d of [-1, 1]) s.box(9, 11, FACE - 4, M.black, { at: [d * 157 - 6, FOOT - 4, 6 + (FACE - 4) / 2], bevel: 1 });
 
-  // two posts for the beam, and the rail with the balls
+  // a motor on top of each side screw, a bearing at its foot, and the rail with the balls
   for (const d of [-1, 1]) {
-    s.rod([d * 169, -112, BEAM], [d * 169, 113, BEAM], 2.6, M.rod);
-    for (const y of [-111, 111]) s.box(13, 9, BEAM, M.black, { at: [d * 169, y, 6 + BEAM / 2], bevel: 1 });
+    for (let i = 0; i < 4; i++) s.box(i % 2 ? 11.4 : 13, 2.6, i % 2 ? 13 : 15, i ? M.black : M.gray, { at: [d * 169, 105.4 + i * 3.2, BEAM], bevel: 0.6 });
+    s.box(10, 12, BEAM - 12, M.black, { at: [d * 169, 110.4, 6 + (BEAM - 12) / 2], bevel: 0.8 });
+    s.box(13, 5, BEAM + 1, M.black, { at: [d * 169, -115.5, 6 + (BEAM + 1) / 2], bevel: 1 });
+    s.cyl(4.6, 1.6, M.brass, { at: [d * 169, -113, BEAM], rot: UPRIGHT, segs: 14, bevel: 0.4 });
   }
   const railL = -148;
   for (const d of [-1, 1]) s.rod([railL, railY(railL) - 5, BEAM + d * 3.6], [HOME.x - 6, railY(HOME.x - 6) - 5, BEAM + d * 3.6], 1.1, M.rod, { segs: 8 });
@@ -184,47 +204,58 @@ function build(k: Kit): Rig {
 
   // what the columns and the frames stand for
   const infoX = 98;
-  s.box(9, 9, 6, M.white, { at: [infoX - 65, 62, 9], bevel: 0.8 });
-  s.label('p, target', 12, { at: [infoX - 56, 58, 6], ink: 'light' });
-  s.prism([[-5, -5], [-5, 5], [5, 5], [5, -5], [3, -5], [3, 3], [-3, 3], [-3, -5]], 6, GROUND, { at: [infoX + 13, 62, 6], bevel: 0.5 });
-  s.label('q, draft', 12, { at: [infoX + 23, 58, 6], ink: 'light' });
+  s.box(9, 9, 6, M.white, { at: [infoX - 65, 54, 9], bevel: 0.8 });
+  s.label('large model (p)', 12.5, { at: [infoX - 54, 50, 6], ink: 'light' });
+  s.prism([[-5, -5], [-5, 5], [5, 5], [5, -5], [3, -5], [3, 3], [-3, 3], [-3, -5]], 6, GROUND, { at: [infoX - 65, 37, 6], bevel: 0.5 });
+  s.label('small model (q)', 12.5, { at: [infoX - 54, 33, 6], ink: 'light' });
+  TOKENS.forEach(({ name }, i) => {
+    s.box(57, 17, 5, M.white, { at: [columnX(i), NAME_Y, NAME_Z - 2.5], bevel: 1.4 });
+    s.label(name, 13, { at: [columnX(i), NAME_Y - 4.4, NAME_Z], align: 'center', weight: 650 });
+  });
 
   // ------------------------------------------------------------------ what moves
-  const bars = new Flips(k, 2, { w: 144, h: 21, px: 14.5 });
-  bars.at(0, infoX, 40, 18).at(1, infoX, 15, 18);
-  const ratio = TOKENS.map(({ p, q }) => `p/q = ${(p / q).toFixed(2)}`);
-
-  /** the names. That of the token in play comes forward */
-  const tiles = k.copies(TOKENS.length, (b) => void b.box(57, 19, 5, M.white, { bevel: 1.4 }));
-  const names = k.prints(TOKENS.length, 'dark');
-  const forward = TOKENS.map(() => new Spring(0));
-  TOKENS.forEach(({ name }, i) => names.print(i, k.print(name, 13, 650), 13, columnX(i), NAME_Y, 0));
-  let active = 0;
+  const bars = new Flips(k, 2, { w: SIGN.w, h: SIGN.h, px: 13 });
+  SIGN.x.forEach((x, i) => bars.at(i, x, SIGN_Y, 18));
+  const chance = TOKENS.map(({ p, q }) => Math.min(1, p / q));
+  const odds = chance.map((c) => `keep ${Math.round(c * 100)}%`);
 
   /** the parts of the columns that stand above their frames, on two pins each. 1: lifted off, and red */
-  const blocks = TOKENS.flatMap(({ p, q }, i) =>
-    p > q
-      ? k.part(
-          (b) => {
-            const h = (p - q) * SCALE - 0.4;
-            b.prism(column, h, M.white, { rot: UPRIGHT, bevel: 1.2, back: true });
-            b.box(GROOVE.half * 2, h - 0.6, 1, DARK, { at: [GROOVE.x, h / 2, DEEP], bevel: 0 });
-            for (const x of [-11, 0]) b.cyl(1.6, LIFT + 6, { ...M.rod, p: 0 }, { at: [x, 1, FACE - 9], rot: [Math.PI / 2, 0, 0], bevel: 0, segs: 10 });
-          },
-          { at: [columnX(i), tall(q) + 0.4, 0] },
-        )
-      : [],
+  const blocks = k.part((b) =>
+    TOKENS.forEach(({ p, q }, i) => {
+      if (p <= q) return;
+      b.in({ at: [columnX(i), tall(q) + 0.4, 0] }, (b) => {
+        const h = (p - q) * SCALE - 0.4;
+        b.prism(column, h, M.white, { rot: UPRIGHT, bevel: 1.2, back: true });
+        b.box(GROOVE.half * 2, h - 0.6, 1, DARK, { at: [GROOVE.x, h / 2, DEEP], bevel: 0 });
+        for (const x of [-11, 0]) b.cyl(1.6, LIFT + 6, { ...M.rod, p: 0 }, { at: [x, 1, FACE - 9], rot: [Math.PI / 2, 0, 0], bevel: 0, segs: 10 });
+      });
+    }),
   );
-  const seat = blocks.map((b) => b.position.y);
   let lifted = 0;
 
-  const beam = k.part((b) => {
-    b.rod([-169, 0, 0], [169, 0, 0], 1.2, M.rod, { segs: 10 });
-    for (const d of [-1, 1]) b.box(12, 15, 13, M.black, { at: [d * 169, 0, 0], bevel: 1.2 });
+  // two screws at the sides, of two pieces each, and one of three along the beam
+  const screws = k.copies(7, (b) => {
+    b.cyl(SCREW.r - 1, SCREW.long, M.steel, { segs: 8, bevel: 0 });
+    for (const phase of [0, Math.PI]) b.helix(SCREW.r - 0.9, 1, SCREW.long, SCREW.long / SCREW.lead, M.rod, { step: 9, radial: 4, phase });
   });
-  const saddle = k.part((b) => {
-    b.cyl(3.7, 17, M.black, { at: [-8.5, 0, 0], rot: [0, Math.PI / 2, 0], bevel: 0.6 });
-    for (const d of [-1, 1]) b.box(2.4, 10, 8.5, M.black, { at: [d * 7, 5.2, 0], bevel: 0.6 });
+  /** the beam: a rod between two blocks, each with a nut on its screw. The one on the right has the motor of the third screw */
+  const beam = k.part((b) => {
+    b.rod([-163, 0, 0], [163, 0, 0], 1.3, M.rod, { segs: 10 });
+    for (const d of [-1, 1]) {
+      b.box(11, 19, 8, M.black, { at: [d * 169, -4, -1.5], bevel: 1.1 });
+      b.cyl(5, 21, M.brass, { at: [d * 169, -14.5, 0], rot: UPRIGHT, segs: 14, bevel: 0.7 });
+    }
+  });
+  /** the carriage: a nut on the screw, two cheeks that reach up to the rod, and the servo */
+  const carriage = k.part((b) => {
+    b.cyl(5, 21, M.brass, { at: [-10.5, -BELOW, 0], rot: LYING, segs: 14, bevel: 0.7 });
+    for (const d of [-1, 1]) b.box(2.6, 15, 9, M.black, { at: [d * 10.4, -3.4, 0], bevel: 0.7 });
+    b.cyl(4.4, 4.6, M.gray, { at: [11.7, 0, 0], rot: LYING, segs: 14, bevel: 0.7 });
+  });
+  /** the cup, which turns on the rod */
+  const cup = k.part((b) => {
+    b.cyl(3.5, 17, M.steel, { at: [-8.5, 0, 0], rot: LYING, bevel: 0.6, segs: 14 });
+    for (const d of [-1, 1]) b.box(2.4, 9, 8.5, M.steel, { at: [d * 7, 5.4, 0], bevel: 0.6 });
   });
   /** where the ball sits when the saddle is level, and how far that is tipped */
   const hand = { x: HOME.x, y: HOME.y, tip: 0 };
@@ -239,7 +270,7 @@ function build(k: Kit): Rig {
     b.prism([...edge, [-168, -FACE]], 4.4, GROUND, { at: [0, FOOT - 4.8, 0], rot: UPRIGHT, bevel: 0.6 });
   });
 
-  const balls = k.copies(STOCK + FULL + 1, (b) => void b.ball(BALL / 2, M.chrome, { segs: 16 }));
+  const balls = k.copies(STOCK + FULL + 1, (b) => void b.ball(BALL / 2, M.chrome, { segs: 12 }));
   /** which balls are on the rail, from its end back, in the grooves, the newest last, and put away */
   const rail: number[] = [];
   const kept: number[] = [];
@@ -326,7 +357,6 @@ function build(k: Kit): Rig {
   }
   /** Take the ball to a token, then to a height there. */
   function reach(at: number, token: number, up: number): number {
-    once(at, () => (active = token));
     const there = go(at, 'x', columnX(token) + LANE);
     return Math.max(there, go(mix(at, there, 0.6), 'y', FOOT + up));
   }
@@ -405,6 +435,18 @@ function build(k: Kit): Rig {
 
   const roll = dice(SEED);
   let second = false;
+  /** a draft that was tapped in, and the eye that saw it */
+  let wish: Pick<Draw, 'draft' | 'height'> | null = null;
+  let eye: Eye = { x: 0, y: 0, z: 1200 };
+  /** what is still to be said, and for how long the last line has stood */
+  const words: string[] = [];
+  let told = STAND;
+  /** (a line that has not been said when the next but one comes is left out) */
+  const speak = (text: string): void => {
+    if (words.length > 1) words.shift();
+    words.push(text);
+  };
+  const tellAt = (at: number, text: string): void => once(at, () => speak(text));
   /** Plan the next draw. When a draft is accepted at once, another draw follows before the rest. */
   function next(): void {
     let at = over;
@@ -415,23 +457,30 @@ function build(k: Kit): Rig {
       red = Math.min(red, ramp(1, 0, t));
     });
     if (tally.some((n, i) => n >= room[i]!)) at = clear(at);
-    const d = draw(roll);
-    const { p, q } = TOKENS[d.draft]!;
+    const d = draw(roll, wish);
+    wish = null;
+    const { q, name } = TOKENS[d.draft]!;
+    tellAt(at + 0.3, `The small model drafts “${name}”.`);
     // it sets off while the ball still settles
     at = load(at, false) - 0.15;
-    once(at, () => void bars.show(0, ratio[d.draft]!));
+    once(at, () => void bars.show(0, odds[d.draft]!));
     // (clear of the names below, and of the bar above)
     at = reach(at, d.draft, clamp(d.height * SCALE, 6, q * SCALE - BAR - BALL / 2 - 1)) - 0.1;
-    if (d.accepted) at = go(at, 'tip', TOUCH);
-    else {
+    if (d.accepted) {
+      tellAt(at, `The ball meets the block, so “${name}” is kept.`);
+      at = go(at, 'tip', TOUCH);
+    } else {
+      tellAt(at, `The block does not reach that high: “${name}” is rejected.`);
       at = lose(at, d.draft);
       once(at, () => void bars.show(1, 'rejected'));
       move(at + 0.8, 0.8, (t) => (lifted = ramp(0, 1, t)));
+      tellAt(at + 1.6, `The red parts are left. From them comes “${TOKENS[d.token]!.name}”.`);
       at = load(back(at) - 0.15, true) - 0.15;
       at = go(reach(at, d.token, LIFT + d.second * SCALE) - 0.1, 'tip', TOUCH);
     }
-    once(at - 0.1, () => void bars.show(1, d.accepted ? 'accepted' : 'drawn again'));
+    once(at - 0.1, () => void bars.show(1, d.accepted ? 'accepted' : 'redrawn'));
     done = back(lay(at + 0.4, d.token, !d.accepted));
+    if (!d.accepted || second) tellAt(done, 'The rows of balls grow like the blocks, not like the frames.');
     second = d.accepted && !second;
     over = second ? done - 0.15 : done + REST;
   }
@@ -446,9 +495,9 @@ function build(k: Kit): Rig {
     }
   }
   function step(dt: number): void {
-    // (a click takes it to the next rest at up to one and a half times the speed)
+    // (a click takes it to the next rest a little faster)
     if (clock >= done) hurry = false;
-    pace = ease(pace, hurry ? 1.5 : 1, 2.5, dt);
+    pace = ease(pace, hurry ? 1.25 : 1, 2.5, dt);
     clock += dt * pace;
     if (clock >= over) next();
     play(clock);
@@ -456,13 +505,19 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ drawing it
   function show(): void {
-    for (let i = 0; i < blocks.length; i++) {
-      blocks[i]!.position.y = seat[i]! + lifted * LIFT;
-      blocks[i]!.paint(HUE.red, ramp(0, 0.6, lifted));
-    }
-    beam.position.set(0, hand.y - SEAT, BEAM);
-    saddle.position.set(hand.x, hand.y - SEAT, BEAM);
-    saddle.rotation.x = -hand.tip;
+    blocks.position.y = lifted * LIFT;
+    blocks.paint(HUE.red, ramp(0, 0.6, lifted));
+    const y0 = hand.y - SEAT;
+    beam.position.set(0, y0, BEAM);
+    carriage.position.set(hand.x, y0, BEAM);
+    cup.position.set(hand.x, y0, BEAM);
+    cup.rotation.x = -hand.tip;
+    draft.x = hand.x;
+    draft.y = hand.y - 6;
+    const up = screwTurn(y0, SCREW.lead);
+    const along = screwTurn(hand.x, SCREW.lead);
+    for (let i = 0; i < 4; i++) screws.pose(i, i < 2 ? -169 : 169, -112 + (i % 2) * SCREW.long, BEAM, UPRIGHT[0], up, 0);
+    for (let i = 0; i < 3; i++) screws.pose(4 + i, (i - 1.5) * SCREW.long, y0 - BELOW, BEAM, Math.PI / 2, -along, Math.PI / 2);
     for (let j = 0; j < STOCK; j++) {
       const x = HOME.x - (j + 1 - ramp(j * NEXT, j * NEXT + MOVE, rolled)) * BALL;
       // (the last one comes up inside the box first)
@@ -474,12 +529,25 @@ function build(k: Kit): Rig {
       const z = BEAM - SEAT * Math.sin(hand.tip);
       balls.at(ball.i, mix(hand.x, ball.x, ball.off), mix(y, ball.y, ball.off), mix(z, ball.z, ball.off)).tint(ball.i, HUE.red, ball.red);
     }
-    for (let t = 0; t < TOKENS.length; t++) {
-      const z = 45 + forward[t]!.x;
-      tiles.at(t, columnX(t), NAME_Y, z);
-      names.lift(t, z + 2.8);
-    }
   }
+
+  // ------------------------------------------------------------------ what its parts say
+  k.tell({ x: -5, y: railY(-5), z: BEAM, w: 290, h: 15, name: 'Supply', plain: 'Every ball is one token drawn at random.', exact: 'Repeatable random numbers, one seed' });
+  TOKENS.forEach(({ name, p, q }, i) =>
+    k.tell({
+      x: columnX(i),
+      y: (NAME_Y - 9 + tall(Math.max(p, q)) + LIFT) / 2,
+      z: FACE,
+      w: outer * 2,
+      h: tall(Math.max(p, q)) + LIFT - NAME_Y + 9,
+      name: `“${name}”`,
+      plain: 'Block: how likely the large model writes it. Frame: the small one. Balls: results so far.',
+      exact: () => `p ${p.toFixed(2)}, q ${q.toFixed(2)}, kept with min(1, p/q) = ${chance[i]!.toFixed(2)}. Results: ${tally[i]}`,
+    }),
+  );
+  k.tell({ x: SIGN.x[0], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Chance to keep', plain: 'How often a draft of this token is kept: block height over frame height.', exact: 'min(1, p/q)' });
+  k.tell({ x: SIGN.x[1], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Verdict', plain: 'Kept if there is block behind the ball. If not, a new token is drawn.', exact: 'After a rejection: normalized max(p - q, 0)' });
+  const draft = k.tell({ x: HOME.x, y: HOME.y, z: BEAM + 6, w: 28, h: 30, name: 'The draft', plain: 'One guess of the small model, held at a random height inside its frame.', exact: 'Token from q, height u times q with u uniform in 0 to 1' });
 
   balls.shown = STOCK;
   let last!: Draw;
@@ -487,36 +555,45 @@ function build(k: Kit): Rig {
     last = draw(roll);
     keep(takeOut(), last.token, stack(last.token), !last.accepted);
   }
-  active = last.token;
   lifted = last.accepted ? 0 : 1;
-  forward[active]!.set(4);
-  bars.show(0, ratio[last.draft]!).show(1, last.accepted ? 'accepted' : 'drawn again').step(0, true);
+  bars.show(0, odds[last.draft]!).show(1, last.accepted ? 'accepted' : 'redrawn').step(0, true);
+  speak('The small model drafts, and the large model decides what to keep.');
   show();
 
   let settled = false;
+  let asked = false;
   return {
     update(f) {
       if (f.calm && settled) return false;
       settled = f.calm;
-      // calm: what is planned is done at once
+      // calm: what is planned is done at once, and a tap makes one more draw
       if (f.calm) {
+        if (asked) next();
         play(Infinity);
         clock = done;
       } else step(f.dt);
       bars.step(f.dt, f.calm);
-      const near = f.pointer.over && f.pointer.y < tall(0.34) ? f.pointer.x : NaN;
-      for (let i = 0; i < TOKENS.length; i++) {
-        const to = i === active || Math.abs(near - columnX(i)) < 30 ? 4 : 0;
-        if (f.calm) forward[i]!.set(to);
-        else {
-          forward[i]!.to = to;
-          forward[i]!.step(f.dt);
-        }
+      eye = f.eye;
+      told += f.dt;
+      if (words.length && (f.calm || told >= STAND)) {
+        told = 0;
+        k.say(f.calm ? words.splice(0).pop()! : words.shift()!);
       }
       show();
+      asked = false;
       return !f.calm;
     },
-    press() {
+    press(x, y) {
+      asked = true;
+      settled = false;
+      // inside a frame: the next draft is made there
+      const at = pointAt(x, y, FACE, eye);
+      const i = TOKENS.findIndex(({ q }, i) => Math.abs(at.x - columnX(i)) < outer + 3 && at.y > FOOT && at.y < tall(q) + 4);
+      if (i >= 0) {
+        wish = { draft: i, height: clamp((at.y - FOOT) / SCALE, 0, TOKENS[i]!.q * 0.999) };
+        words.length = told = 0;
+        k.say(`The next draft will be “${TOKENS[i]!.name}”, at the height of the tap.`);
+      }
       if (clock < done) hurry = true;
       else clock = over;
     },

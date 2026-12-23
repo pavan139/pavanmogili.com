@@ -42,11 +42,28 @@ for (const name of list) {
     if (bench.error) return { error: bench.error };
     const { kit } = bench;
     const parts = [];
-    kit.root.traverse((o) => o.geometry?.attributes?.iX && parts.push(o));
+    const walk = (o) => {
+      if (o.geometry?.attributes?.iX) parts.push(o);
+      o.children.forEach(walk);
+    };
+    walk(kit.root);
+    const boxes = new Map();
+    /** the smallest box around one copy of a part */
+    const boxOf = (m) => {
+      if (boxes.has(m)) return boxes.get(m);
+      const { array } = m.geometry.attributes.position;
+      const [min, max] = [[Infinity, Infinity, Infinity], [-Infinity, -Infinity, -Infinity]];
+      array.forEach((v, i) => {
+        min[i % 3] = Math.min(min[i % 3], v);
+        max[i % 3] = Math.max(max[i % 3], v);
+      });
+      const b = { min: { x: min[0], y: min[1], z: min[2] }, max: { x: max[0], y: max[1], z: max[2] } };
+      boxes.set(m, b);
+      return b;
+    };
     const solid = (m) => m.material !== bench.stage.ink && m.material !== bench.stage.glass;
     const label = (m) => {
-      m.geometry.computeBoundingBox();
-      const b = m.geometry.boundingBox;
+      const b = boxOf(m);
       return `${m.max > 1 ? `${m.max} copies` : 'part'} ${Math.round(b.max.x - b.min.x)}x${Math.round(b.max.y - b.min.y)}x${Math.round(b.max.z - b.min.z)}`;
     };
     /** a square bar that has rolled a quarter turn looks as it did (Flips) */
@@ -54,8 +71,7 @@ for (const name of list) {
     /** from the middle of a part to its end */
     const half = new Map();
     for (const m of parts) {
-      m.geometry.computeBoundingBox();
-      const b = m.geometry.boundingBox;
+      const b = boxOf(m);
       square.set(m, Math.abs(b.max.y - b.min.y - (b.max.z - b.min.z)) < 1);
       half.set(m, Math.max(-b.min.x, b.max.x));
     }

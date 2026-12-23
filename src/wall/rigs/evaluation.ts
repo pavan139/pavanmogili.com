@@ -1,588 +1,453 @@
 /**
- * Evaluation: test cases, their known answers, and the gate in front of the release.
+ * Evaluation: test cases with known answers, and the gate in front of the release.
  *
- * Cases come down the magazine in pairs. The gray tile holds the known answer and the white tile
- * holds the case, both as a field of pins that stand up or lie low. In the comparator two sets of
- * feelers rest on the two fields at once, so both patterns show again on its face, and the dial
- * shows how far they differ. A pair that agrees runs on to the release. One case in four carries
- * a planted fault, a red pin at the wrong height: the needle swings out, the gate comes down in
- * front of the release, and the case is taken out to the tray before the gate goes up again.
+ * Every case on the chain asks for a sum. Its gray bar stands as high as the known answer, and its
+ * white bar as high as the answer the model gave. A balance is set down on the two bars: level
+ * means the same, and any tilt is a fault. Each case that passes moves the release up to the gate,
+ * and four in a row let it through. One fault shuts the gate, the release goes back, and the next
+ * version is tested from the first case on. A tap on a waiting case plants a fault in it.
  *
- * A click on a pin of a waiting case plants a fault there. A click anywhere else brings on the
- * next case. The patterns come from repeatable dice; the reading of the dial and the two counts
- * are worked out from them as the machine runs.
+ * What drives what. The motor turns the main shaft, once for each case. The pin on that shaft moves
+ * the Geneva wheel on by a sixth of a turn; two gears (3 : 2) make a quarter turn of the chain wheel
+ * of it, which is the way from one case to the next. A cam on the same shaft raises the lever that
+ * lifts the balance off while the chain moves. The needle slides on a contact as soon as the
+ * balance tilts, and that lets the air out of the cylinder that holds the gate up.
  */
-import { circle, rrect, type V2 } from '../build';
-import { SIZE, Spring, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
-import { Dial, Flips, lamps } from '../shared';
+import { circle, rrect, sector, type V2 } from '../build';
+import { carriage, Chain, cylinder, LYING, link, motor, pillow, pivot, rail, standoff, strokesRound } from '../machine';
+import { Cam, Geneva, meshed, screwTurn, TAU } from '../mechanics';
+import { clamp, dice, ease, type Frame, type Kit, ramp, type Region, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { Flips, lamps, plate } from '../shared';
+import { Group } from '../solid';
 import { HUE, M } from '../surf';
 
-/** pins on a tile, along a side and altogether */
-const SIDE = 4;
-const PINS = SIDE * SIDE;
-/** cases in a round, and which of them carries the fault */
-const ROUND = 4;
-const FAULTY = 1;
-/** the dial goes this many pins to either side of zero */
-const RANGE = 2;
-/** pairs in view: leaving, in the comparator, waiting, and next */
-const PAIRS = 4;
-/** places in the tray for cases that were taken out; the last one is out of sight in the box */
-const TRAY = 3;
+/** cases in a run, and where the first fault comes: two pass, one fails, and then four pass */
+const RUN = 4;
+const faulty = (n: number): boolean => n % (RUN + 3) === 2;
+/** seconds for a turn of the main shaft */
+const TURN = 5.4;
+/** seconds that a run takes to end. For the last BACK of them the release goes back, and the next version is put on it. */
+const OVER = { fault: 5.6, out: 6.2 } as const;
+const BACK = 2.3;
 
-/**
- * When each thing begins, in seconds from the moment the belts set off with a case. Before that,
- * below zero, the head lifts off the case ahead of it, and if that one was wrong it is taken out
- * and the gate opens again. The step of a case ends when the head is about to lift off it.
- */
-const GOOD = { lift: -0.45, end: 2.5 };
-const BAD = { lift: -2.1, eject: -1.7, open: -0.8, swing: 1.95, drop: 2.55, end: 6.1 };
-const PRESS = 1.3;
-/** When the lowest tile of the stack comes down, and by how much each one follows the one below it. */
-const SINK = 0.35;
-const WAVE = 0.12;
-/** Seconds that each thing takes: the two belts, a tile of the stack, the head, the gate, the tray. */
-const TAKES = { feed: 1.25, leave: 2.15, sink: 1.15, head: 0.75, gate: 1.25, tray: 0.9 };
+// ------------------------------------------------------------------ the chain and what rides on it
+const PITCH = 16;
+const TEETH = 24;
+/** a quarter turn of the chain wheel: the way from one case to the next */
+const STEP = (TEETH / 4) * PITCH;
+const CASES = 12;
+const LANE = -146;
+const WHEEL = PITCH / (2 * Math.sin(Math.PI / TEETH));
+/** how far the wheels are from the middle, so that the chain is as long as twelve steps */
+const HALF = (CASES * STEP - TAU * WHEEL) / 4;
+const TOP = LANE + WHEEL;
+const TILE = { w: 58, body: 26, bar: 25, high: 44, at: 14.5 };
+/** how high above the chain a bar ends that stands for this number */
+const barTop = (v: number): number => 12 + 2.6 * v;
 
-interface Layout {
-  /** thickness of plates and bars, 1 in the wide slot */
-  unit: number;
-  /** a tile, the way from an answer to the case below it, and the pins: pitch, radius, height */
-  tile: number;
-  row: number;
-  pitch: number;
-  pin: number;
-  high: number;
-  /** the belt: its middle and half its width, and along it the magazine, the comparator, the end */
-  lane: number;
-  half: number;
-  feed: number;
-  head: number;
-  end: number;
-  /** the frame of the comparator, and its bars at the sides and at the top; the dial above it */
-  frame: readonly [w: number, h: number, side: number, bar: number];
-  dial: number;
-  /** how wide the magazine is, and from where to where the gate and the tower go */
-  magazine: number;
-  bay: readonly [from: number, to: number];
-  tower: readonly [from: number, to: number];
-  bars: number;
-  bar: number;
-  guide: number;
-  wheel: number;
-  weight: readonly [r: number, h: number];
-  /** the tray: its middle, and the way from one tile to the next */
-  tray: number;
-  shift: number;
-  /** the lamp, the flip bars, and the sizes of print */
-  lamp: number;
-  flip: readonly [w: number, h: number, px: number];
-  print: number;
-  numerals: number;
-  letters: number;
-}
+// ------------------------------------------------------------------ the drive
+/** module 3: 60 teeth on the Geneva wheel's shaft, 40 on that of the chain wheel */
+const SLOW = { r: 90, teeth: 60 };
+const FAST = { r: 60, teeth: 40 };
+const STAR = { x: -205, y: LANE + Math.sqrt((SLOW.r + FAST.r) ** 2 - (HALF - 205) ** 2) };
+const geneva = new Geneva(6, 104, 5);
+/** the direction from the main shaft to the Geneva wheel */
+const DOWN = (-130 * Math.PI) / 180;
+const MAIN = { x: STAR.x - geneva.apart * Math.cos(DOWN), y: STAR.y - geneva.apart * Math.sin(DOWN) };
+/** the gear on the main shaft (module 2), and the pinion of the motor over it */
+const BIG = { r: 60, teeth: 60 };
+const PINION = { r: 15, teeth: 15, toward: (112 * Math.PI) / 180 };
+/** The cam holds the balance up while the chain moves: `part` 0 is the middle of a move. */
+const HOLD = { down: 0.21, on: 0.42, off: 0.63, up: 0.82 };
+const cam = new Cam((q) => 11.8 * (1 - ramp(HOLD.down, HOLD.on, q) + ramp(HOLD.off, HOLD.up, q)), 22, 7);
+/** the lever turns about this point, lies on the cam's roller, and lifts the balance with its far end */
+const LEVER = { x: -238, y: MAIN.y + 33, long: 238 };
 
-const WIDE: Layout = {
-  unit: 1, tile: 60, row: 67, pitch: 13.4, pin: 4.7, high: 14,
-  lane: -70, half: 71, feed: -271, head: -118, end: 252,
-  frame: [112, 184, 13, 25], dial: 104, magazine: 78, bay: [0, 198], tower: [203, 310],
-  bars: 6, bar: 11, guide: 12, wheel: 12, weight: [25, 40],
-  tray: -198, shift: 78, lamp: 12, flip: [62, 28, 17], print: 14, numerals: 20, letters: 23,
-};
-const NARROW: Layout = {
-  unit: 0.62, tile: 37, row: 42, pitch: 8.2, pin: 2.9, high: 9,
-  lane: -42, half: 45, feed: -156, head: -62, end: 149,
-  frame: [74, 120, 9, 18], dial: 66, magazine: 48, bay: [10, 114], tower: [118, 180],
-  bars: 5, bar: 8, guide: 8, wheel: 8, weight: [16, 26],
-  tray: -132, shift: 47, lamp: 7, flip: [38, 18, 12], print: 11, numerals: 14, letters: 14,
-};
+// ------------------------------------------------------------------ the balance
+/** from its axis down to its feet, and up to the slot that the lever lifts it by */
+const LEG = 22;
+const LUG = 150;
+const FAN = { r0: 24, r1: 112, half: (41 * Math.PI) / 180 };
+/** the turn of the balance for a difference of 1, and from which turn on the needle is on a contact */
+const ONE = 2.6 / (TILE.at * 2);
+const CONTACT = ONE * 1.6;
+
+// ------------------------------------------------------------------ the release and its gate
+const SLED = { from: 130, step: 7, out: 246 };
+const GATE = { x: 196, shut: 62, lift: 66 };
+const ROW = 188;
 
 interface Case {
-  /** which pins stand up in the known answer, and which in the case */
-  answer: boolean[];
-  got: boolean[];
-  /** the pin with the planted fault, or -1 */
-  wrong: number;
-  /** it has been taken out */
-  out: boolean;
+  a: number;
+  b: number;
+  /** what the model answered */
+  got: number;
 }
-
-/** Plants a fault: this one pin has the wrong height, and all others are right. */
-function plant(c: Case, pin: number): void {
-  c.wrong = pin;
-  for (let i = 0; i < PINS; i++) c.got[i] = c.answer[i] !== (i === pin);
-}
-
+const known = (c: Case): number => c.a + c.b;
+/** a wrong answer that is 3 or 4 away from the known one */
+const wrong = (c: Case): number => (known(c) > 5 ? known(c) - 3 - (known(c) % 2) : known(c) + 3 + (known(c) % 2));
 function caseOf(n: number): Case {
-  const roll = dice(977 + n * 7919);
-  const answer = Array.from({ length: PINS }, () => roll() < 0.42);
-  const c: Case = { answer, got: [...answer], wrong: -1, out: false };
-  if (n % ROUND === FAULTY) {
-    // by turns a pin stands up that should not, and one is missing
-    const missing = Math.floor(n / ROUND) % 2 === 0;
-    const able = answer.flatMap((up, i) => (up === missing ? [i] : []));
-    plant(c, able[Math.floor(roll() * able.length)]!);
-  }
+  const roll = dice(811 + n * 7919);
+  const c: Case = { a: 1 + Math.floor(roll() * 5), b: 1 + Math.floor(roll() * 4), got: 0 };
+  c.got = faulty(n) ? wrong(c) : known(c);
   return c;
 }
-
-/** Brings a length back into 0 to n, as a belt brings back its ribs. */
-const wrap = (x: number, n: number): number => x - Math.floor(x / n) * n;
-
-/** Pins that stand up in the case and not in the answer, less those that are missing. */
-const difference = (c: Case): number => c.got.reduce((sum, up, i) => sum + Number(up) - Number(c.answer[i]), 0);
+/** the larger of two lengths, passing over from one to the other within `w` px */
+const settle = (a: number, b: number, w: number): number => (a > b + w ? a : a < b - w ? b : b + (a - b + w) ** 2 / (4 * w));
 
 function build(k: Kit): Rig {
-  const L = k.small ? NARROW : WIDE;
-  const { unit: u, tile, row, pitch, high, lane, half, feed, head: comp } = L;
-  const [bay0, bay1] = L.bay;
-  const [tower0, tower1] = L.tower;
-  const [weightR, weightH] = L.weight;
-  const [flipW, flipH, flipPx] = L.flip;
-  const s = k.still;
-  const edge = -k.w / 2;
-  const top = k.h / 2;
-  const laneTop = lane + half;
-  const laneBottom = lane - half;
+  /** the small version is the same machine at three fifths of its size, with larger print */
+  const u = k.small ? 0.58 : 1;
+  const [px, big] = k.small ? [19, 21] : [13, 16];
+  const all = new Group();
+  all.scale.setScalar(u);
+  k.root.add(all);
 
-  // ------------------------------------------------------------------ heights out of the page
-  const floor = 8 * u;
-  const belt = floor + 5 * u;
-  const thick = 8 * u;
-  const face = belt + thick;
-  /** a pin that lies low, and what spans the belt: high enough to let the other pins pass */
-  const low = 0.7;
-  const clear = face + high + 3 * u;
-  const cover = clear + 5 * u;
-  const front = cover + 6 * u;
+  k.still.in({ scale: u }, (s) => {
+    const print = (text: string, x: number, y: number, z: number, size = px, max?: number) => s.label(text, size, { at: [x, y - size * 0.36, z], ink: 'light', align: 'center', max });
+    plate(s, 0, 0, 612, k.h / u - 8, { t: 6 });
 
-  // ------------------------------------------------------------------ the bed
-  s.prism(rrect(bay1 - edge, laneTop + 7 + top, 5), floor, M.graphite, { at: [(bay1 + edge) / 2, (laneTop + 7 - top) / 2, 0], bevel: 1.2 });
-  const belt0 = edge + 6;
-  s.box(L.end - belt0, half * 2 - 8, belt - floor, { c: HUE.ink, r: 0.72, m: 0 }, { at: [(L.end + belt0) / 2, lane, (floor + belt) / 2], bevel: 0.8 });
-  s.rod([belt0, laneBottom + 3, belt - 4 * u], [belt0, laneTop - 3, belt - 4 * u], 6 * u, M.rod);
-  // the rails leave room for the cases to come down from the magazine, and out to the tray
-  const rail = (from: number, to: number, y: number) => s.box(to - from, 5 * u, 13 * u, M.steel, { at: [(from + to) / 2, y, floor + 6.5 * u], bevel: 0.8 });
-  rail(feed + tile / 2 + 9 * u, tower0, laneTop);
-  rail(belt0, comp - tile / 2 - 5 * u, laneBottom);
-  rail(comp + tile / 2 + 5 * u, tower0, laneBottom);
-  rail(feed + L.magazine / 2, bay0 - 4 * u, L.tray - tile / 2 - 4 * u);
-
-  // ------------------------------------------------------------------ covers and their print
-  const windowAt = (x: number, y: number): V2[] => rrect(flipW + 6 * u, flipH + 5 * u, 2).map(([a, b]) => [a + x, b + y]);
-  /** A cover plate on four posts. */
-  const lid = (x: number, y: number, w: number, h: number, holes: V2[][] = []) => {
-    s.prism(rrect(w, h, 4), front - cover, M.graphite, { at: [x, y, cover], bevel: 1.4 * u, holes });
-    for (const i of [-1, 1])
-      for (const j of [-1, 1]) {
-        const px = x + i * (w / 2 - 7 * u);
-        const py = y + j * (h / 2 - 7 * u);
-        s.cyl(2.6 * u, cover - floor, M.rod, { at: [px, py, floor], segs: 8 });
-        s.screw(px, py, front, 2.8 * u, M.steel);
-      }
-  };
-  const print = (text: string, x: number, y: number, px = L.print, z = front) => s.label(text, px, { at: [x, y - px * 0.36, z], ink: 'light', align: 'center' });
-
-  // the magazine: one case waits in the open, and the cover hides the next
-  const stack = row * 2;
-  const magazine0 = laneTop + 10;
-  const lid0 = lane + stack + row / 2 + tile / 2 + 4 * u;
-  s.prism(rrect(L.magazine, top - magazine0, 5), floor, M.graphite, { at: [feed, (top + magazine0) / 2, 0], bevel: 1.2 });
-  for (const d of [-1, 1]) s.box(4 * u, top - magazine0 - 4, 22 * u, M.steel, { at: [feed + d * (tile / 2 + 4 * u), (top + magazine0) / 2, floor + 11 * u], bevel: 0.8 });
-  lid(feed, (top + lid0) / 2, L.magazine, top - lid0);
-  print('Test', feed, (top + lid0) / 2 + L.print * 0.62);
-  print('cases', feed, (top + lid0) / 2 - L.print * 0.62);
-
-  // along the bottom: how many faults were found, the state of the gate, how many cases passed
-  const box1 = laneBottom - 6 * u;
-  const flipY = (box1 - top) / 2 - L.print * 0.55;
-  const captionY = flipY + flipH / 2 + L.print * 0.95;
-  const boxY = (box1 - top) / 2;
-  lid(feed, boxY, L.magazine, box1 + top, [windowAt(0, flipY - boxY)]);
-  print('Faults', feed, captionY);
-
-  // ------------------------------------------------------------------ the gate
-  const mid = (bay0 + bay1) / 2;
-  const bayW = bay1 - bay0;
-  const sill1 = laneBottom - 3 * u;
-  const wheelY = top - 6 * u - L.wheel;
-  s.prism(rrect(tower1 - bay0, top - laneTop - 10, 5), floor, M.graphite, { at: [(tower1 + bay0) / 2, (top + laneTop + 10) / 2, 0], bevel: 1.2 });
-  // the guides stand above the belt and bridge it, and a lip in front holds the gate in
-  const guide1 = wheelY - 8 * u;
-  const lipZ = clear + 3 * u;
-  const lip = 54 * u - lipZ;
-  for (const d of [-1, 1]) {
-    const x = mid + d * (bayW / 2 - L.guide / 2 - 1);
-    s.box(L.guide, guide1 - laneTop - 4, lipZ, M.black, { at: [x, (guide1 + laneTop + 4) / 2, lipZ / 2], bevel: 1 });
-    s.box(L.guide + 5 * u, guide1 - sill1, lip, M.black, { at: [x - d * 2 * u, (guide1 + sill1) / 2, lipZ + lip / 2], bevel: 1.6 * u });
-    s.box(1.8 * u, guide1 - sill1 - 8 * u, 1, M.steelY, { at: [x - d * 2 * u, (guide1 + sill1) / 2, lipZ + lip], bevel: 0.3 });
-  }
-  // the sill has a seat for the point of every bar
-  const barX = (i: number) => (i - (L.bars - 1) / 2) * ((bayW - 2 * L.guide - L.bar - 8) / (L.bars - 1));
-  const seat = 12 * u;
-  const sill: V2[] = [[-bayW / 2, -top], [bayW / 2, -top], [bayW / 2, sill1]];
-  for (let i = L.bars - 1; i >= 0; i--) sill.push([barX(i) + L.bar / 2 + 1.5, sill1], [barX(i), sill1 - seat], [barX(i) - L.bar / 2 - 1.5, sill1]);
-  sill.push([-bayW / 2, sill1]);
-  const stateX = bayW * 0.14;
-  s.prism(sill, front, M.black, { at: [mid, 0, 0], bevel: 1.6 * u, holes: [windowAt(stateX, flipY)] });
-  print('Gate', mid + stateX, captionY);
-  const lamp = lamps(k, 1, L.lamp);
-  lamp.at(0, mid - bayW * 0.23, flipY, front);
-
-  const gateH = half * 2 + 17 * u;
-  const shut = sill1 - seat + 1;
-  const travel = laneTop - 5 * u - shut;
-  const cableZ = 34 * u;
-  const gate = k.part((b) => {
-    const h = L.bar / 2;
-    const z = belt + 1 + 24 * u;
-    for (let i = 0; i < L.bars; i++) b.prism([[-h, seat], [0, 0], [h, seat], [h, gateH], [-h, gateH]], 24 * u, M.steelY, { at: [barX(i), 0, belt + 1], bevel: 1.3 * u });
-    [0.19, 0.44, 0.69, 0.945].forEach((share, q) => {
-      const y = gateH * share;
-      b.box(bayW - 2 * L.guide - 4 * u, (q === 3 ? 17 : 10) * u, 7 * u, M.steel, { at: [0, y, z + 3 * u], bevel: 1.1 * u });
-      for (let i = 0; i < L.bars; i++) b.cyl(3 * u, 2.4 * u, M.turned, { at: [barX(i), y, z + 6.5 * u], segs: 10 });
-    });
-    b.cyl(4.5 * u, 6 * u, M.turned, { at: [0, gateH - 2, cableZ], rot: [-Math.PI / 2, 0, 0], segs: 14 });
-  });
-  gate.position.x = mid;
-
-  // ------------------------------------------------------------------ the tower with the counterweight
-  const towerW = tower1 - tower0;
-  const towerX = (tower0 + tower1) / 2;
-  const shaft0 = laneTop + 7;
-  const shaft1 = top - 9 * u;
-  const shaft = rrect(weightR * 2 + 18 * u, shaft1 - shaft0, 6 * u).map(([x, y]): V2 => [x, y + (shaft0 + shaft1) / 2]);
-  s.prism(rrect(towerW, k.h, 5), front - cover, M.graphite, { at: [towerX, 0, cover], bevel: 1.4 * u, holes: [shaft, windowAt(0, flipY)] });
-  s.prism(rrect(towerW, shaft0 + top, 5), 2, M.black, { at: [towerX, (shaft0 - top) / 2, 0], bevel: 0.6 });
-  // the wall toward the belt has an opening for the cases
-  const wall = (x: number, from: number, to: number) => s.box(4 * u, to - from, cover, M.black, { at: [x, (from + to) / 2, cover / 2], bevel: 0.6 });
-  wall(tower1 - 3 * u, -top + 4, top - 4);
-  wall(tower0 + 3 * u, laneTop + 4, top - 4);
-  wall(tower0 + 3 * u, -top + 4, laneBottom - 4);
-  s.letters('Release', L.letters, 3 * u, M.white, { at: [towerX, lane - L.letters * 0.36, front], align: 'center', bevel: 0.5 });
-  print('Passed', towerX, captionY);
-
-  const weight = k.part((b) => {
-    const h = weightH / 3;
-    b.in({ rot: [-Math.PI / 2, 0, 0] }, (q) => {
-      for (let i = 0; i < 3; i++) q.lathe([[0, i * h], [weightR, i * h], [weightR, (i + 1) * h - 1.6], [weightR / 2, (i + 1) * h - 1.6]], M.turned, { bevel: 1.2 * u, segs: 36 });
-      q.lathe([[weightR * 0.3, weightH - 3], [weightR * 0.3, weightH + 5 * u], [0, weightH + 5 * u]], M.rod, { segs: 14 });
-    });
-  });
-  const wheelX = [mid + L.wheel, towerX - L.wheel] as const;
-  const wheels = k.copies(2, (b) => {
-    const r = L.wheel;
-    const holes = [0, 1, 2, 3, 4].map((i) => circle(r * 0.18, r * 0.58 * Math.cos(i * 1.2566), r * 0.58 * Math.sin(i * 1.2566), 10));
-    b.prism(circle(r, 0, 0, 32), 3 * u, M.steel, { at: [0, 0, 3 * u], bevel: 0.7 * u, holes });
-    b.lathe([[r, -3 * u], [r, 0], [r - 2 * u, 1.5 * u], [r - 2 * u, 3 * u]], M.turned, { segs: 32 });
-    b.cyl(r * 0.26, 9 * u, M.turned, { segs: 12 });
-  });
-  for (const x of wheelX) s.cyl(3.4 * u, cableZ - 3 * u, M.rod, { at: [x, wheelY, 0], segs: 10 });
-  const cable = k.copies(3, (b) => void b.cyl(1.7 * u, 1, M.rod, { bevel: 0, segs: 8 }));
-  cable.aim(1, wheelX[0], wheelY + L.wheel, cableZ, wheelX[1], wheelY + L.wheel, cableZ);
-
-  /** the flip bars: faults found, the state of the gate, cases passed */
-  const flips = new Flips(k, 3, { w: flipW, h: flipH, px: flipPx });
-  [feed, mid + stateX, towerX].forEach((x, i) => flips.at(i, x, flipY, front - flipH / 2 + 7 * u));
-
-  // ------------------------------------------------------------------ the comparator
-  const [frameW, frameH, side, bar] = L.frame;
-  const frameZ = clear + 15 * u;
-  s.prism(rrect(frameW, frameH, 8 * u), frameZ - clear, M.black, { at: [comp, lane, clear], bevel: 2 * u, holes: [rrect(frameW - side * 2, frameH - bar * 2, 4 * u)] });
-  for (const i of [-1, 1])
-    for (const j of [-1, 1]) {
-      const x = comp + i * (frameW / 2 - side / 2 - 1);
-      const y = lane + j * (frameH / 2 - side / 2 - 1);
-      s.cyl(5 * u, clear, M.rod, { at: [x, y, 0], segs: 14 });
-      s.screw(x, y, frameZ, 3.4 * u, M.steel);
+    // the shafts of the train, each in its bearing
+    for (const [x, y, z] of [[-HALF, LANE, 30], [HALF, LANE, 30], [STAR.x, STAR.y, 29], [MAIN.x, MAIN.y, 38]] as const) {
+      s.cyl(13, 7, M.black, { at: [x, y, 0], segs: 20 });
+      s.cyl(5, z, M.rod, { at: [x, y, 0], segs: 12 });
     }
-  const barMid = frameH / 2 - bar / 2 - 0.5;
-  print(k.small ? 'Answer' : 'Known answer', comp, lane + barMid, k.small ? 11 : 12, frameZ);
-  print(k.small ? 'Case' : 'Test case', comp, lane - barMid, k.small ? 11 : 12, frameZ);
+    // the motor stands on its back, its shaft toward the viewer
+    s.in({ at: [MAIN.x + (BIG.r + PINION.r) * Math.cos(PINION.toward), MAIN.y + (BIG.r + PINION.r) * Math.sin(PINION.toward), 6] }, (q) => {
+      q.slab(46, 46, 6, M.gray, { r: 4, bevel: 1.2 });
+      for (const i of [-1, 1]) for (const j of [-1, 1]) q.screw(i * 17.5, j * 17.5, 6, 3, M.black);
+      q.cyl(3, 16, M.rod, { segs: 12 });
+    });
+    standoff(s, LEVER.x, LEVER.y, 6, 37, 6, M.black);
 
-  const dialY = top - 2 - L.dial;
-  // each number stands a little above its stroke, where the needle does not cover it
-  const marks = [-2, -1, 1, 2].map((v) => [0.5 + v / (RANGE * 2) - Math.sign(v) * 0.042, String(Math.abs(v))] as const);
-  const dial = new Dial(k, { at: [comp, dialY, floor], r: L.dial, ticks: RANGE * 20, long: 5, marks, text: 'difference', px: L.numerals });
-  dial.value.set(0.5);
-  s.cyl(16 * u, floor, M.black, { at: [comp, dialY, 0] });
-  const neck = lane + frameH / 2;
-  s.cyl(6.5 * u, dialY - L.dial - neck + 8, M.rod, { at: [comp, neck - 4, clear + 5 * u], rot: [-Math.PI / 2, 0, 0], segs: 16 });
+    // three covers in a row at the top: what the balance says, how many passed, the gate
+    for (const [x, w, name] of [[0, 150, k.small ? 'Answers' : 'The two answers are'], [134, 86, 'Passed'], [255, 86, 'Gate']] as const) {
+      s.prism(rrect(w, 78, 4), 6, M.black, { at: [x, ROW, 34], bevel: 1.2, holes: [rrect(80, 31, 2, 0, -14)] });
+      // (the lower screws have to fit in below the windows)
+      for (const i of [-1, 1]) for (const j of [-1, 1]) {
+        const at = [x + i * (w / 2 - 5), ROW + j * 34.4] as const;
+        s.cyl(3, 28, M.rod, { bevel: 0, at: [...at, 6], segs: 8 });
+        s.cyl(2.3, 2, M.steel, { at: [...at, 40], segs: 10 });
+      }
+      // (beside the name of the gate is its lamp)
+      print(name, x === 255 ? x - 8 : x, ROW + 19, 40, px, w - 26);
+    }
 
-  /** where a pin stands in its field */
-  const pinX = (i: number) => ((i % SIDE) - (SIDE - 1) / 2) * pitch;
-  const pinY = (i: number) => ((SIDE - 1) / 2 - Math.floor(i / SIDE)) * pitch;
-  /** A feeler lies almost level with the face of the head until a pin holds it up. */
-  const headT = 16 * u;
-  const level = headT + 0.8;
-  const reach = headT + 11 * u;
-  const pressed = face + low + reach - headT;
-  const stroke = high + 13 * u;
-  const headW = frameW - side * 2 - 3;
-  const headH = frameH - bar * 2 - 3;
-  const head = k.part((b) => {
-    b.prism(rrect(headW, headH, 3 * u), headT, M.white, { bevel: 1.4 * u });
-    // a dark ring marks the hole of every feeler
-    for (const y of [row / 2, -row / 2]) for (let i = 0; i < PINS; i++) b.cyl(L.pin + 0.9 * u, 0.3, M.ink, { at: [pinX(i), y + pinY(i), headT], segs: 18, bevel: 0 });
-    for (const i of [-1, 1]) for (const j of [-1, 1]) b.cyl(3 * u, 38 * u, M.rod, { at: [i * (headW / 2 - 5 * u), j * (headH / 2 - 5 * u), -38 * u], segs: 10 });
+    // the balance rides on this rail
+    rail(s, 0, -40, 0, 146, { z: 6, w: 13, h: 9, step: 90 });
+
+    // the release: a screw between two rails, and its motor, which lies low enough for the sled to pass over it
+    for (const y of [-17, 17]) rail(s, 98, y, 286, y, { z: 6, w: 8, h: 6, step: 94 });
+    motor(s, 17, 28, { at: [114, 0, 6], shaft: 8 });
+    pillow(s, 290, 0, 6, 4, 8.5, { deep: 7 });
+    s.box(34, 7, 24, M.gray, { at: [GATE.x, -38, 18], bevel: 1 });
+
+    // the gate: a rail, and over it the cylinder that holds it up
+    rail(s, GATE.x, 44, GATE.x, 146, { z: 6, w: 11, h: 7, step: 50 });
+    s.slab(30, 86, 11, M.graphite, { at: [GATE.x, ROW, 6], r: 2 });
+    cylinder(s, 12, 86, { at: [GATE.x, ROW + 43, 17], rot: [0, 0, -Math.PI / 2] });
+    // the wire from the contacts to the valve
+    s.tube([[70, 222, 12], [84, 222, 12], [150, 222, 12], [176, 222, 20], [184, 222, 30]], 1.6, M.rubber, { radial: 6 });
+
+    // the cover over the way back, where the next cases are loaded
+    s.prism(rrect(296, 78, 4), 6, M.black, { at: [0, -197, 64], bevel: 1.2 });
+    for (const i of [-1, 1]) for (const j of [-1, 1]) {
+      s.cyl(3.4, 58, M.rod, { at: [i * 141, -197 + j * 32, 6], segs: 8 });
+      s.screw(i * 141, -197 + j * 32, 70, 2.8, M.steel);
+    }
+    print('Test cases', 0, -180, 70, big + 2);
+    for (const [x, name, surf] of [[-136, 'known answer', M.gray], [6, 'model’s answer', M.white]] as const) {
+      s.slab(9, 17, 3, surf, { at: [x + 5, -214, 70], bevel: 0.8 });
+      s.label(name, px, { at: [x + 15, -214 - px * 0.36, 70], ink: 'light', max: 112 });
+    }
   });
-  const feelers = k.copies(PINS * 2, (b) => void b.cyl(L.pin, reach, M.turned, { at: [0, 0, -reach], segs: 16, bevel: 1.3 * u }));
-  /** where a feeler is held by a pin that stands up, and the px over which it comes to rest there */
-  const held = face + reach + high;
-  const soft = 5 * u;
-  const feelerZ = (headZ: number, up: boolean): number => {
-    const z = headZ + level;
-    return !up || z > held + soft ? z : held + Math.max(0, z - held + soft) ** 2 / (4 * soft);
-  };
+
+  // ------------------------------------------------------------------ the drive
+  const pinion = k.part((b) => void b.gear({ teeth: PINION.teeth, r: PINION.r, t: 5, hub: 6, bore: 3 }, M.brass, { hubSurf: M.turned }), { at: [MAIN.x + (BIG.r + PINION.r) * Math.cos(PINION.toward), MAIN.y + (BIG.r + PINION.r) * Math.sin(PINION.toward), 14.5] }, all);
+  const main = k.part((b) => {
+    b.gear({ teeth: BIG.teeth, r: BIG.r, t: 4, spokes: 3, hub: 11, bore: 4.6 }, M.gray, { at: [0, 0, 15], hubSurf: M.turned });
+    // the arm with the pin, and the disk that holds the Geneva wheel between two moves
+    b.prism(sector(0.5, geneva.lock, 1.2, TAU - 1.2), 5, M.black, { at: [0, 0, 22], bevel: 0.8 });
+    link(b, geneva.pinAt, 15, 4, M.black, { at: [0, 0, 17.8], solid: true, bore: 1 });
+    b.cyl(geneva.pin, 8, M.brass, { at: [geneva.pinAt, 0, 21], segs: 16 });
+    b.prism(cam.outline(), 6, M.steel, { at: [0, 0, 30], rot: [0, 0, Math.PI / 2 - DOWN], bevel: 0.9, holes: [circle(4.6)] });
+    b.lathe([[9, 27], [9, 38], [5, 38], [0, 38]], M.turned, { bevel: 0.7, segs: 20 });
+  }, { at: [MAIN.x, MAIN.y, 0] }, all);
+  const star = k.part((b) => {
+    b.gear({ teeth: SLOW.teeth, r: SLOW.r, t: 4.5, spokes: 4, hub: 14, bore: 4.6, rim: 14 }, M.brass, { at: [0, 0, 8] });
+    b.prism(geneva.outline(), 5, M.alu, { at: [0, 0, 22], bevel: 0.8, crease: 40, holes: [circle(4.6)] });
+    b.lathe([[12, 14], [12, 30], [0, 30]], M.turned, { bevel: 0.8 });
+    for (let i = 0; i < 6; i++) b.cyl(2.6, 2, M.black, { at: [20 * Math.cos((i / 6) * TAU), 20 * Math.sin((i / 6) * TAU), 27], segs: 10 });
+  }, { at: [STAR.x, STAR.y, 0] }, all);
+  const fast = k.part((b) => void b.gear({ teeth: FAST.teeth, r: FAST.r, t: 4.5, hub: 11, bore: 4.6 }, M.gray, { bevel: 0 }), { at: [-HALF, LANE, 8] }, all);
+  const chain = new Chain(k, [{ x: -HALF, y: LANE, teeth: TEETH }, { x: HALF, y: LANE, teeth: TEETH }], PITCH, 37, { parent: all, wheel: M.gray });
+  // (the far plate of a link is never seen, and each pin is there twice: it belongs to two links)
+  const { position } = chain.links.geometry.attributes;
+  chain.links.geometry.keep((...corners) => {
+    const at = (c: number, axis: number) => position!.array[c * 3 + axis]!;
+    return corners.some((c) => at(c, 2) > 0.5) && !corners.every((c) => at(c, 2) > PITCH * 0.44 && at(c, 0) > 0);
+  });
+  const lever = k.part((b) => {
+    link(b, LEVER.long, 12, 4, M.steel, { at: [0, 0, 38], bore: 4 });
+    pivot(b, 0, 0, 37, 4, 9);
+    // the roller that lies on the cam, and the pin in the slot of the balance
+    b.cyl(cam.roller, 6.4, M.brass, { at: [MAIN.x - LEVER.x, 0, 30], segs: 20 });
+    pivot(b, MAIN.x - LEVER.x, 0, 36, 3, 9);
+    pivot(b, LEVER.long, 0, 27, 4, 19);
+  }, { at: [LEVER.x, LEVER.y, 0] }, all);
+
+  // ------------------------------------------------------------------ the balance
+  const slide = k.part((b) => {
+    for (const y of [4, 118]) carriage(b, 44, 34, 19, { at: [0, y, 6], rot: [0, 0, Math.PI / 2], w: 13, screws: false });
+    b.prism(rrect(34, LUG + 40, 5, 0, LUG / 2 + 2), 6, M.graphite, { at: [0, 0, 25], bevel: 1, holes: [rrect(8.6, 34, 4.2, 0, LUG - 12.6)] });
+    const fan = (grow: number): V2[] => sector(FAN.r0 - grow, FAN.r1 + grow, Math.PI / 2 - FAN.half - grow / 90, Math.PI / 2 + FAN.half + grow / 90);
+    b.prism(fan(5), 5, M.black, { at: [0, 0, 31], bevel: 1.2 });
+    b.prism(fan(0), 2, M.white, { at: [0, 0, 36], bevel: 0.6 });
+    // a stroke for every whole number of difference, and beyond the middle the two contacts
+    strokesRound(b, FAN.r1 - 5, 14, 12, { at: [0, 0, 38], from: Math.PI / 2 - 7 * ONE, to: Math.PI / 2 + 7 * ONE, long: 7 });
+    for (const d of [-1, 1]) b.prism(sector(FAN.r1 - 25, FAN.r1 - 20, Math.PI / 2 + Math.min(d * CONTACT, d * 7 * ONE), Math.PI / 2 + Math.max(d * CONTACT, d * 7 * ONE)), 0.8, M.brass, { at: [0, 0, 38], bevel: 0.2 });
+    for (const v of [-6, -3, 3, 6]) {
+      const a = Math.PI / 2 - v * ONE;
+      b.label(String(Math.abs(v)), px, { at: [(FAN.r1 - 37) * Math.cos(a), (FAN.r1 - 37) * Math.sin(a) - px * 0.36, 38], align: 'center' });
+    }
+  }, undefined, all);
+  const balance = k.part((b) => {
+    b.prism([[-1.7, 0], [1.7, 0], [0.7, FAN.r1 - 12], [-0.7, FAN.r1 - 12]], 2, M.ink, { at: [0, 0, 41], bevel: 0.4 });
+    b.prism([[-20, -5], [20, -5], [20, 4], [6, 9], [-6, 9], [-20, 4]], 7, M.steel, { at: [0, 0, 47], bevel: 1.2 });
+    for (const d of [-1, 1]) {
+      b.box(6, LEG - 7, 6, M.steelY, { at: [d * TILE.at, -LEG / 2 - 1, 51], bevel: 0.8 });
+      b.ball(4, M.brass, { at: [d * TILE.at, -LEG + 4, 51], segs: 14 });
+    }
+    b.cyl(5, 20, M.turned, { at: [0, 0, 36], segs: 18 });
+    b.screw(0, 0, 55.4, 3.4, M.black);
+  }, undefined, all);
 
   // ------------------------------------------------------------------ the cases
-  const deep = high + 6 * u;
-  /** so far down, a tile with its pins is behind the wall */
-  const sunk = 45 * u;
-  const field = (n: number) => k.copies(n * PINS, (b) => void b.cyl(L.pin, deep, M.white, { at: [0, 0, -deep], segs: 14, bevel: 1.1 * u }));
-  const answers = k.copies(PAIRS, (b) => void b.prism(rrect(tile, tile, 5 * u), thick, M.gray, { bevel: 1.2 * u }));
-  const answerPins = field(PAIRS);
-  const tiles = k.copies(PAIRS + TRAY, (b) => void b.prism(rrect(tile, tile, 5 * u), thick, M.white, { bevel: 1.2 * u }));
-  const tilePins = field(PAIRS + TRAY);
+  const bodies = k.copies(CASES, (b) => {
+    b.slab(TILE.w, TILE.body + 12, 3, M.black, { at: [0, -28 + (TILE.body + 12) / 2, 45], r: 3, bevel: 0.8 });
+    b.slab(TILE.w, TILE.body, 5, M.black, { at: [0, -28 + TILE.body / 2, 54.5], r: 3, bevel: 1.1 });
+    b.cyl(4, 9, M.turned, { at: [0, 0, 37], segs: 12 });
+  }, all);
+  const bars = [M.gray, M.white].map((surf) => k.copies(CASES, (b) => void b.slab(TILE.bar, TILE.high, 5.4, surf, { at: [0, -TILE.high / 2, 48.6], r: 2, bevel: 1.1 }), all));
+  const dark = k.prints(CASES, 'dark', all);
+  const light = k.prints(CASES * 3, 'light', all);
+  const digits = Array.from({ length: 10 }, (_, i) => k.print(String(i), k.small ? 19 : 15));
 
-  /** the case shown by each pair and by each white tile, and how far its pins stand out just now */
-  const pairs: Case[] = [];
-  const shown: Case[] = [];
-  const stands = Array.from({ length: (PAIRS + TRAY) * PINS }, () => new Spring(low));
-  const lifted = Array.from({ length: PAIRS }, () => new Spring(0, 0, 120));
-  /** the white tile in each pair, and in each place of the tray, the newest first */
-  const inPair = [0, 1, 2, 3];
-  const inTray = [4, 5, 6];
+  // ------------------------------------------------------------------ the release and its gate
+  const screw = k.part((b) => void b.thread(4, 14, 168, M.steel, { rot: LYING, segs: 8 }), { at: [120, 0, 14.5] }, all);
+  const sled = k.part((b) => {
+    const wide = k.small ? 68 : 60;
+    for (const y of [-17, 17]) carriage(b, 52, 16, 18, { at: [0, y, 6], w: 8, screws: false });
+    b.box(20, 10, 17, M.brass, { at: [0, 0, 16], bevel: 0.8 });
+    b.slab(wide, 50, 18, M.black, { at: [0, 0, 24], r: 3, bevel: 1, holes: [rrect(49, 20, 1, 0, -9)] });
+    b.label('Release', px + 1, { at: [0, 12 - px * 0.36, 42], ink: 'light', align: 'center', max: wide - 6 });
+  }, undefined, all);
+  const version = new Flips(k, 1, { w: 46, h: 17, px, pad: 3 }, all);
+  const gate = k.part((b) => {
+    carriage(b, 36, 26, 16, { rot: [0, 0, Math.PI / 2], at: [0, 0, 6], w: 11 });
+    b.slab(26, 26, 22, M.gray, { at: [0, 0, 22], r: 2, bevel: 1.2 });
+    b.prism([[-9, -94], [9, -94], [9, -8], [-9, -8]], 16, M.steelY, { at: [0, 0, 27], bevel: 1.6 });
+    for (const y of [-26, -80]) b.screw(0, y, 43, 3.2, M.black);
+    b.rod([0, 10, 30], [0, 90, 30], 4, M.rod);
+  }, undefined, all);
+  const lamp = lamps(k, 1, 4.6, HUE.red, all).at(0, 255 + (k.small ? 28 : 23), ROW + 19, 40);
+  const signs = new Flips(k, 3, { w: 72, h: 26, px: k.small ? 19 : 14, pad: 8 }, all);
+  [0, 134, 255].forEach((x, i) => signs.at(i, x, ROW - 14, 25));
 
-  /** A pin is as red as it is far from the height it should have. */
-  function paint(i: number): void {
-    const right = shown[Math.floor(i / PINS)]!.answer[i % PINS] ? high : low;
-    tilePins.tint(i, HUE.red, Math.abs(stands[i]!.x - right) / (high - low));
-  }
-  function put(t: number, c: Case): void {
-    shown[t] = c;
-    for (let i = 0; i < PINS; i++) {
-      stands[t * PINS + i]!.set(c.got[i] ? high : low);
-      paint(t * PINS + i);
-    }
-  }
-  function load(n: number): void {
-    const c = caseOf(n);
-    pairs[n % PAIRS] = c;
-    put(inPair[n % PAIRS]!, c);
-  }
-  function layAnswer(q: number, x: number, y: number, z: number): void {
-    answers.at(q, x, y, z);
-    for (let i = 0; i < PINS; i++) answerPins.at(q * PINS + i, x + pinX(i), y + pinY(i), z + thick + (pairs[q]!.answer[i] ? high : low));
-  }
-  function layTile(t: number, x: number, y: number, z: number): void {
-    tiles.at(t, x, y, z);
-    for (let i = 0; i < PINS; i++) tilePins.at(t * PINS + i, x + pinX(i), y + pinY(i), z + thick + stands[t * PINS + i]!.x);
-  }
-
-  // the ribs of the belts: one belt feeds the comparator, the next carries on to the release
-  // (each has one rib more than there is room for, and that one is on its way back)
-  const rib = k.small ? 11.75 : 17;
-  const ribs1 = Math.ceil((comp - belt0) / rib) + 1;
-  const ribs2 = Math.ceil((L.end - comp) / rib) + 1;
-  // (with sloping sides: an upright one, seen edge-on, can draw a thin line on the tile above it)
-  const ribL = half * 2 - 14 * u;
-  const ribEnd: V2[] = [[-1.7 * u, 0], [1.7 * u, 0], [0.8 * u, 2 * u], [-0.8 * u, 2 * u]];
-  const ribs = k.copies(ribs1 + ribs2, (b) => void b.prism(ribEnd, ribL, M.black, { at: [0, ribL / 2, 0], rot: [Math.PI / 2, 0, 0] }));
-
-  // ------------------------------------------------------------------ the sequence
-  // three rounds were run before the first picture, so the tray and the counts have a past
-  let now = ROUND * TRAY;
-  let found = TRAY;
-  // (the last of them is still on its way to the release)
-  let passed = now - found - 1;
-  inTray.forEach((t, q) => put(t, caseOf(now - ROUND * (q + 1) + FAULTY)));
-  for (let j = -1; j < PAIRS - 1; j++) load(now + j);
-  /** seconds since the belts set off with the present case; in the first picture it has come in */
-  let clock = TAKES.feed;
-  /** a click makes the machine run faster, and skip its rest, until it moves on to the next case */
+  // ------------------------------------------------------------------ the state of it
+  /** turns of the main shaft; the case under the balance is the one with this whole number */
+  let turns = CASES + 3.75;
+  const speed = new Spring(1, 1, 12);
+  /** cases passed in this run, and the version that is tested */
+  let passed = 1;
+  let made = 1;
+  /** the last case that was judged, how that ended a run (if it did), and how many seconds ago that was */
+  let judged = Math.floor(turns);
+  let end: 'fault' | 'out' | null = null;
+  let since = 0;
   let hurry = false;
   let pace = 1;
-  /** how red the feeler on the wrong pin is, and how bright the lamp */
-  let red = 0;
-  let light = 0;
-  let first = true;
+  let glow = 0;
   let settled = false;
+  let first = true;
+  const at = { sled: new Spring(SLED.from + SLED.step, SLED.from + SLED.step, 9), gate: new Spring(1, 1, 7) };
+  /** the case in each place of the chain, and its bar on the way to another height */
+  const load = Array.from({ length: CASES }, (_, i) => caseOf(Math.floor(turns) - 5 + ((i - Math.floor(turns) + 5 + CASES * 9) % CASES)));
+  const asks = load.map((c) => k.print(`${c.a} + ${c.b}`, k.small ? 19 : 14));
+  const stands = load.map((c) => [new Spring(known(c)), new Spring(c.got, c.got, 40)] as const);
+  const lifted = load.map(() => new Spring(0, 0, 90));
+  let loaded = Math.floor(turns) + 6;
+  const spot = { x: 0, y: 0, a: 0 };
+  /** the place on the chain that is under the balance */
+  let zero = 0;
+  for (let s = 0, best = 1e9; s < chain.loop.long; s += 0.25) {
+    chain.loop.at(s, spot);
+    const d = Math.hypot(spot.x, spot.y - TOP);
+    if (d < best) [best, zero] = [d, s];
+  }
+  /** how many places the chain has moved on */
+  const moved = (): number => (geneva.turn(-turns * TAU) - Math.PI) / (Math.PI / 3) - 0.5;
+  const place = (j: number): { x: number; y: number; a: number } => chain.loop.at(zero + (j - moved()) * STEP, spot);
 
-  const current = (): Case => pairs[now % PAIRS]!;
-  const previous = (): Case => pairs[(now - 1) % PAIRS]!;
-  const timing = (c: Case) => (c.wrong < 0 ? GOOD : BAD);
-  /** from when on everything stands still, until the head lifts */
-  const rests = (): number => (current().wrong < 0 ? PRESS + TAKES.head : BAD.drop + TAKES.gate);
-
-  /** The faulty case goes to the tray, and the oldest tile there comes back into use. */
-  function takeOut(): void {
-    const q = (now - 1) % PAIRS;
-    pairs[q]!.out = true;
-    const free = inTray.pop()!;
-    inTray.unshift(inPair[q]!);
-    inPair[q] = free;
+  /** the cases pass by on the top of the chain; what a finger or the pointer is on */
+  function under(x: number, y: number): number {
+    if (y < LANE + 20 || y > TOP + 44 || x > -34) return -1;
+    for (let j = 0; j < CASES; j++) {
+      place(j);
+      if (spot.y > LANE + 20 && Math.abs(spot.x - x) < TILE.w / 2) return j;
+    }
+    return -1;
   }
 
-  /** The machine moves on by dt seconds. */
+  /** The machine goes on by `dt` seconds. */
   function run(dt: number): void {
-    const c = current();
-    const next = clock + dt;
-    if (clock < TAKES.leave && next >= TAKES.leave && !previous().out) passed++;
-    if (c.wrong >= 0 && clock < BAD.swing && next >= BAD.swing) found++;
-    if (previous().wrong >= 0 && !previous().out && next >= BAD.eject) takeOut();
-    clock = next;
-    const { lift, end } = timing(c);
-    if (clock < end) return;
-    clock += lift - end;
-    now++;
-    hurry = false;
-    load(now + PAIRS - 2);
-  }
-
-  /** The middle of a tile of the pair j: of the case (0), or of the answer above it (1). */
-  function tileY(j: number, above: 0 | 1): number {
-    const y = lane + (above - 0.5) * row;
-    if (j < 1) return y;
-    // the lower pair comes down into the lane, and the next one out of the cover, where its two
-    // tiles lay one on the other
-    const from = SINK + WAVE * ((j - 1) * 2 + above);
-    return mix(j === 1 ? y + stack : top - tile / 2 - 3, y + (j - 1) * stack, ramp(from, from + TAKES.sink, clock));
-  }
-
-  /** The pair that waits at this place of the magazine, if there is one. */
-  function pairAt(x: number, y: number): number | undefined {
-    if (Math.abs(x - feed) > tile / 2 || y > lid0) return undefined;
-    // (the one in the lane waits until the belts set off with it)
-    for (let j = clock < 0 ? 0 : 1; j < PAIRS - 1; j++) if (Math.abs(y - (tileY(j, 0) + tileY(j, 1)) / 2) < row) return j;
-    return undefined;
-  }
-
-  /** The belts with the pairs on them, and the tray. With `all`, everything goes to its place at once. */
-  function drawCases(f: Frame, all: boolean): void {
-    for (let i = 0; i < stands.length; i++) {
-      const pin = stands[i]!;
-      pin.to = shown[Math.floor(i / PINS)]!.got[i % PINS] ? high : low;
-      if (pin.still) continue;
-      if (all) pin.set(pin.to);
-      else pin.step(f.dt);
-      paint(i);
+    since += dt;
+    if (end) {
+      const over = OVER[end];
+      // the release goes back, the gate opens, and the next version is tested
+      if (since > over - BACK && at.sled.to !== SLED.from) {
+        at.sled.to = SLED.from;
+        made++;
+        passed = 0;
+      }
+      if (since > over - 0.9) at.gate.to = 1;
+      if (since > over) [end, hurry] = [null, false];
     }
-
-    const fed = ramp(0, TAKES.feed, clock);
-    const left = ramp(0, TAKES.leave, clock);
-    const over = f.pointer.over ? pairAt(f.pointer.x, f.pointer.y) : undefined;
-    for (let j = -1; j < PAIRS - 1; j++) {
-      const q = (now + j) % PAIRS;
-      const up = lifted[q]!;
-      up.to = j === over ? 5 * u : 0;
-      if (all) up.set(up.to);
-      const x = j < 0 ? mix(comp, L.end, left) : j > 0 ? feed : mix(feed, comp, fed);
-      // a new pair comes up from behind the wall, under the cover, and one that has left is gone
-      const below = j < PAIRS - 2 ? 0 : sunk * (1 - ramp(GOOD.lift, SINK, clock));
-      const z = j < 0 && left >= 1 ? -900 : belt + up.step(f.dt) - below;
-      layAnswer(q, x, tileY(j, 1), z);
-      if (!pairs[q]!.out) layTile(inPair[q]!, x, tileY(j, 0), z);
+    speed.to = end ? 0 : 1;
+    turns += (speed.step(dt) * dt) / TURN;
+    const n = Math.floor(turns);
+    if (n > judged && turns - n > HOLD.on) {
+      judged = n;
+      since = 0;
+      const c = load[n % CASES]!;
+      if (c.got !== known(c)) {
+        end = 'fault';
+        at.gate.to = 0;
+      } else if (++passed === RUN) {
+        end = 'out';
+        at.sled.to = SLED.out;
+      } else at.sled.to = SLED.from + SLED.step * passed;
     }
-
-    // the cases in the tray move up toward the box, and the one that is taken out follows them
-    const { out } = previous();
-    const shifted = out ? ramp(BAD.eject, BAD.eject + TAKES.tray, clock) : 1;
-    const down = out ? ramp(BAD.eject + 0.25, BAD.eject + 0.35 + TAKES.tray, clock) : 1;
-    // (it is over the belt for the first two thirds of its way)
-    layTile(inTray[0]!, comp, mix(lane - row / 2, L.tray, down), mix(belt, floor, ramp(0.65, 1, down)));
-    for (let q = 1; q < TRAY; q++) layTile(inTray[q]!, comp - L.shift * (q - 1 + shifted), L.tray, floor);
-    if (out) {
-      // the oldest one makes room in the box: it goes down behind the wall
-      const below = ramp(BAD.eject, BAD.eject + 0.5, clock);
-      layTile(inPair[(now - 1) % PAIRS]!, comp - L.shift * (TRAY - 1), L.tray, below < 1 ? floor - sunk * below : -900);
-    }
-
-    // The ribs run on as far as the tiles do, and go back to the start of their belt behind the wall.
-    // (The second belt counts from the first fault found here, which is the one in the still picture.)
-    const run1 = (now + fed) * (comp - feed);
-    const run2 = (now - ROUND * TRAY - FAULTY + left) * (L.end - comp);
-    for (let i = 0; i < ribs1; i++) {
-      const x = comp - ribs1 * rib + wrap(i * rib + run1, ribs1 * rib);
-      ribs.at(i, x, lane, x < belt0 ? -900 : belt);
-    }
-    for (let i = 0; i < ribs2; i++) {
-      const x = comp + wrap(i * rib + run2, ribs2 * rib);
-      ribs.at(ribs1 + i, x, lane, x > L.end ? -900 : belt);
+    // (six places on, a case is behind the cover)
+    if (n + 6 > loaded) {
+      loaded = n + 6;
+      const j = loaded % CASES;
+      const c = (load[j] = caseOf(loaded));
+      asks[j] = k.print(`${c.a} + ${c.b}`, k.small ? 19 : 14);
     }
   }
 
-  /** The head with its feelers, the dial, the gate and what hangs on it. */
-  function drawMachine(f: Frame, all: boolean): void {
-    const c = current();
-    const before = previous();
-    // the case before is under the head until the belts set off
-    const under = clock < 0 ? before : c;
-    const bad = under.wrong >= 0;
-    const { lift } = timing(before);
-    const headZ = pressed + stroke * (ramp(lift, lift + TAKES.head, clock) - ramp(PRESS, PRESS + TAKES.head, clock));
-    head.position.set(comp, lane, headZ);
-    const seen = bad && (clock < 0 ? clock < BAD.lift + TAKES.head / 2 : clock > BAD.swing);
-    red = all ? Number(seen) : ease(red, Number(seen), 5, f.dt);
-    for (let i = 0; i < PINS; i++) {
-      // the pins hold the feelers up while the head goes on down
-      feelers.at(i, comp + pinX(i), lane + row / 2 + pinY(i), feelerZ(headZ, under.answer[i]!));
-      feelers.at(PINS + i, comp + pinX(i), lane - row / 2 + pinY(i), feelerZ(headZ, under.got[i]!));
-      feelers.tint(PINS + i, HUE.red, i === under.wrong ? red : 0);
-    }
-    // the dial keeps its reading until the gate opens again
-    const read = bad && (clock < 0 ? clock < BAD.open : clock > BAD.swing);
-    dial.show(0.5 + (read ? difference(under) : 0) / (RANGE * 2)).step(f.dt, all);
-
-    // the counterweight goes up by as much as the gate comes down
-    const opening = before.wrong < 0 ? 0 : 1 - ramp(BAD.open, BAD.open + TAKES.gate, clock);
-    const down = opening + (c.wrong < 0 ? 0 : ramp(BAD.drop, BAD.drop + TAKES.gate, clock));
-    const gateY = shut + travel * (1 - down);
-    const weightY = shaft0 + 5 * u + travel * down;
-    gate.position.y = gateY;
-    weight.position.set(towerX, weightY, cableZ);
-    cable.aim(0, mid, gateY + gateH, cableZ, mid, wheelY, cableZ);
-    cable.aim(2, towerX, weightY + weightH, cableZ, towerX, wheelY, cableZ);
-    for (let i = 0; i < 2; i++) wheels.pose(i, wheelX[i]!, wheelY, cableZ - 1.5 * u, 0, 0, (travel * down) / L.wheel);
-
-    // (the bar has turned when the gate arrives)
-    const closed = down > 0.5;
-    light = all ? Number(closed) : ease(light, Number(closed), 5, f.dt);
-    lamp.glow(0, light);
-    flips.show(0, String(found)).show(1, closed ? 'shut' : 'open').show(2, String(passed)).step(f.dt, all);
+  function tellNow(): void {
+    const n = judged + (turns - judged > 0.85 && !end ? 1 : 0);
+    const c = load[(end || passed || n > judged ? n : n + 1) % CASES]!;
+    if (end === 'fault') k.say(since < OVER[end] - BACK ? `The model answered ${c.got}, not ${known(c)}. The gate shuts.` : `The release goes back, and version ${made} is tested.`);
+    else if (end === 'out') k.say(since < OVER[end] - BACK ? `All ${RUN} cases passed, so version ${made} goes through the gate.` : `Version ${made} is next, and it starts at the first case.`);
+    else if (n > judged || !passed) k.say(`Case ${passed + 1} of ${RUN}: ${c.a} + ${c.b}. The known answer is ${known(c)}.`);
+    else k.say(`The model answered ${c.got} as well. The case passes.`);
   }
+
+  function draw(f: Frame, now: boolean): void {
+    const dt = f.dt;
+    const a = -turns * TAU;
+    main.rotation.z = a + DOWN;
+    pinion.rotation.z = meshed(a + DOWN, BIG.teeth, PINION.teeth, PINION.toward);
+    const t = geneva.turn(a) + DOWN;
+    star.rotation.z = t;
+    fast.rotation.z = meshed(t, SLOW.teeth, FAST.teeth, Math.atan2(LANE - STAR.y, -HALF - STAR.x));
+    chain.run(zero - moved() * STEP);
+
+    // the lever lies on the cam, and the balance hangs on it until its feet are on the bars
+    const part = turns - Math.floor(turns);
+    const tilt = Math.asin((MAIN.y + cam.out(Math.PI / 2 - part * TAU) - LEVER.y) / (MAIN.x - LEVER.x));
+    lever.rotation.z = tilt;
+    const n = Math.floor(turns);
+    const c = load[n % CASES]!;
+    const [l, r] = [TOP + barTop(known(c)), TOP + barTop(stands[n % CASES]![1].x)];
+    const lean = Math.asin((r - l) / (2 * TILE.at));
+    const y = settle(LEVER.y + LEVER.long * Math.sin(tilt) - LUG, (l + r) / 2 + LEG * Math.cos(lean), 2.5);
+    // (one foot is down first, and the balance turns until the other one is down as well)
+    const touch = clamp((Math.max(l, r) + LEG - y) / Math.max(0.01, Math.abs(r - l) / 2));
+    const turn = lean * touch * touch * (3 - 2 * touch);
+    slide.position.y = balance.position.y = y;
+    balance.rotation.z = turn;
+
+    const over = f.pointer.over && !now ? under(f.pointer.x / u, f.pointer.y / u) : -1;
+    for (let j = 0; j < CASES; j++) {
+      const q = load[j]!;
+      const up = lifted[j]!;
+      up.to = j === over ? 5 : 0;
+      const z = now ? up.set(up.to).x : up.step(dt);
+      const [w, v] = stands[j]!.map((bar, i) => {
+        bar.to = i ? q.got : known(q);
+        return now ? bar.set(bar.to).x : bar.step(dt);
+      }) as [number, number];
+      place(j);
+      const { x, y } = spot;
+      bodies.at(j, x, y, z);
+      light.print(CASES * 2 + j, digits[known(q)]!, k.small ? 19 : 15, x - TILE.at, y + barTop(w) - (k.small ? 10 : 9), z + 54.3);
+      light.print(j, asks[j]!, k.small ? 19 : 14, x, y - 15, z + 59.8);
+      bars[0]!.at(j, x - TILE.at, y + barTop(w), z);
+      bars[1]!.at(j, x + TILE.at, y + barTop(v), z);
+      const off = q.got !== known(q);
+      bars[1]!.tint(j, HUE.red, off ? 1 : 0);
+      // (print on a red bar is light)
+      (off ? light : dark).print(off ? CASES + j : j, digits[q.got]!, k.small ? 19 : 15, x + TILE.at, y + barTop(v) - (k.small ? 10 : 9), z + 54.3);
+      if (off) dark.at(j, 0, 0, -900, 0);
+      else light.at(CASES + j, 0, 0, -900, 0);
+    }
+
+    if (now) for (const q of [at.sled, at.gate]) q.set(q.to);
+    const x = at.sled.step(dt);
+    sled.position.x = x;
+    screw.rotation.x = screwTurn(x - SLED.from, 14);
+    version.at(0, x, -9, 31.5).show(0, k.small ? `v ${made}` : `version ${made}`).step(dt, now);
+    gate.position.set(GATE.x, GATE.shut + GATE.lift * at.gate.step(dt), 0);
+
+    const shut = at.gate.x < 0.5;
+    glow = now ? Number(shut) : ease(glow, Number(shut), 5, dt);
+    lamp.glow(0, glow);
+    // (once it is up, the sign says nothing until the next case has been read)
+    const read = Math.abs(turn) > CONTACT ? (k.small ? 'differ' : 'different') : Math.abs(lean) < CONTACT && part > HOLD.on - 0.02 && part < HOLD.up - 0.05 ? (k.small ? 'same' : 'the same') : '';
+    if (read || part > HOLD.up || part < HOLD.down) signs.show(0, read);
+    signs.show(1, `${passed} of ${RUN}`).show(2, shut ? 'shut' : 'open').step(dt, now);
+    tellNow();
+  }
+
+  // ------------------------------------------------------------------ what each part is
+  const tell = (x: number, y: number, z: number, w: number, h: number, name: string, plain: Region['plain'], exact: Region['exact']) => k.tell({ x: x * u, y: y * u, z: z * u, w: w * u, h: h * u, name, plain, exact });
+  tell(STAR.x, STAR.y + 14, 25, 184, 150, 'Step wheel', 'It moves the line on by one case and holds it still while the answers are compared.', 'Geneva wheel, 6 slots: moves for 1/3 of a turn, rests for 2/3');
+  tell(MAIN.x + 4, MAIN.y + 22, 30, 116, 116, 'Main shaft', 'One turn is one test case. Everything else takes its time from it.', 'One shaft carries the drive pin and the cam of the balance');
+  tell(-144, TOP + 4, 58, 210, 66, 'Waiting cases', 'Each one has a question and its known answer. A tap on one plants a wrong answer.', 'A labeled case: input, expected output, output of the model');
+  tell(0, 16, 44, 116, 128, 'Balance', 'It rests on both bars. Level means the answers are the same; a tilt is a fault.', () => `Scored by exact match: expected ${known(load[judged % CASES]!)}, got ${load[judged % CASES]!.got}`);
+  tell(0, -197, 70, 296, 78, 'Next cases', 'The set of questions stays the same for every version, so results can be compared.', 'A fixed, versioned suite, kept apart from the training data');
+  tell(134, ROW, 40, 86, 78, 'Passed cases', 'How many cases in a row this version has passed.', `Release rule: ${RUN} of ${RUN}, a single failure ends the run`);
+  tell(255, ROW, 40, 86, 78, 'State of the gate', 'It says whether the release may go out.', 'In CI this is the exit code: 0 passes, 1 blocks');
+  const gateIs = tell(GATE.x, 14, 43, 20, 94, 'Gate', 'One wrong answer shuts it. It opens again for the next version.', 'A blocking check: no failed case is averaged away');
+  const sledIs = tell(SLED.from, 0, 42, 60, 50, 'The release', 'The new version of the system. Every passed case moves it closer to the gate.', 'It ships only when the whole suite passes');
 
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        // the next fault has been found, and the gate is shut
-        while (hurry || current().wrong < 0 || clock < rests()) run(0.05);
+        // the next fault has just been found
+        while (end !== 'fault' || since < 0.5) run(0.04);
       } else {
         settled = false;
-        pace = ease(pace, hurry ? 2 : 1, 2.5, f.dt);
-        run(hurry && clock >= rests() ? timing(current()).end - clock : f.dt * pace);
+        pace = ease(pace, hurry ? 1.5 : 1, 1.8, f.dt);
+        run(f.dt * pace);
       }
-      const all = f.calm || first;
+      draw(f, f.calm || first);
       first = false;
-      drawCases(f, all);
-      drawMachine(f, all);
+      gateIs.y = (gate.position.y - 47) * u;
+      sledIs.x = sled.position.x * u;
       return !f.calm;
     },
     press(x, y) {
       settled = false;
-      const j = pairAt(x, y);
-      if (j === undefined) {
-        hurry = true;
-        return;
-      }
-      // the pin nearest to the click; a second click on it takes the fault away again
-      const column = clamp(Math.round((x - feed) / pitch + (SIDE - 1) / 2), 0, SIDE - 1);
-      const line = clamp(Math.round((SIDE - 1) / 2 - (y - tileY(j, 0)) / pitch), 0, SIDE - 1);
-      const pin = line * SIDE + column;
-      const c = pairs[(now + j) % PAIRS]!;
-      plant(c, c.wrong === pin ? -1 : pin);
+      const j = under(x / u, y / u);
+      if (j < 0) hurry = true;
+      else load[j]!.got = load[j]!.got === known(load[j]!) ? wrong(load[j]!) : known(load[j]!);
     },
   };
 }

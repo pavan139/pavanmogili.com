@@ -2,38 +2,43 @@
  * ChronoFeature: what a decision may use is what had been seen by then.
  *
  * One purchase is clamped to two rails of time: at 10 on the upper one, when it happened, and at
- * 15 on the lower one, when it was seen. A folding gate stands at the present and closes off
- * everything to the right of it. The purchase itself hangs from the lower rail, behind a bolt
- * that only the passing gate draws back.
+ * 15 on the lower one, when it was seen. A pointer stands at the present, and a cover of nested
+ * steel plates closes off everything to the right of it, and with it the purchase, which hangs in
+ * a seat under the lower rail.
  *
- * At 12 the gate is past the upper clamp, yet the bolt is still shut: the tray of that decision
- * comes up and goes down empty. At 20 the gate has passed both, and the second tray takes the
- * purchase. The times are those of the example in the README; the count is the project's own
- * feature of that name.
+ * What drives what: a motor turns the screw along the upper edge, and its brass nut carries the
+ * pointer, which opens and closes the cover. Each decision has a tray on a rack, and a pinion
+ * lifts it to what lies open at that time. At 12 the purchase is still covered, and the tray goes
+ * down empty. At 20 the pointer has passed both clamps, and the second tray takes the purchase.
+ *
+ * The times are those of the example in the README; the count is the project's own feature of
+ * that name.
  */
-import { rrect, slot } from '../build';
-import { SIZE, type Frame, type Kit, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { type Builder, rrect } from '../build';
+import { LYING, motor, rail } from '../machine';
+import { gearOutline, rackOutline, rolling, screwTurn } from '../mechanics';
+import { SIZE, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, Round } from '../shared';
-import { HUE, M, type Surf } from '../surf';
+import { M, type Surf } from '../surf';
 
 const HAPPENED = 10;
 const SEEN = 15;
 const DECISIONS = [12, 20] as const;
 /** The project's rule: a decision counts what had been seen by then, or at that very time. */
-const COUNTS = DECISIONS.map((time) => `count ${SEEN <= time ? 1 : 0}`);
-/** where the gate waits before it starts: between the name of the rail and the first clamp */
+const COUNTS = DECISIONS.map((time) => (SEEN <= time ? '1 purchase' : '0 purchases'));
+/** where the pointer waits before it starts: between the name of the rail and the first clamp */
 const START = 7.6;
 
 /** x of a time, on both rails */
 const xAt = (time: number): number => -148 + (time - 5) * 14.6;
-/** (so the gate stands a little after the time it is set to) */
+/** (so the pointer stands a little after the time it is set to) */
 const AFTER = 7.6;
 
 /** middles of the two rails, the seat of the purchase, and the shelves when they are down */
 const Y = { happened: 71, seen: 4, seat: -22, shelf: -51 };
 const RAIL = { h: 21, z: 9, t: 9 };
 const railTop = RAIL.z + RAIL.t;
-const BLOCK = { w: 54, h: 22, t: 21, z: 8 };
+const BLOCK = { w: 58, h: 22, t: 21, z: 8 };
 /** how far a tray comes up to meet the purchase */
 const LIFT = Y.seat - BLOCK.h / 2 - Y.shelf;
 
@@ -42,43 +47,47 @@ const LIFT = Y.seat - BLOCK.h / 2 - Y.shelf;
  * it comes to rest.
  */
 const PLAY = {
-  /** the gate: to the first decision, on to the second, and home */
-  gate: [[0.4, 2.3], [4.1, 6.8], [13.1, 16.3]],
+  /** the pointer: to the first decision, on to the second, and home */
+  pointer: [[0.4, 2.3], [5.7, 8.4], [14.7, 17.9]],
   /** the trays, up and down in turn. The second one takes the purchase, and later brings it back */
   trays: [
-    [[2.2, 3.1], [3.4, 4.3]],
-    [[6.65, 7.55], [7.8, 8.8], [11.3, 12.3], [12.45, 13.35]],
+    [[2.2, 3.1], [5, 5.9]],
+    [[8.25, 9.15], [9.4, 10.4], [12.9, 13.9], [14.05, 14.95]],
   ],
   /** the purchase is on the tray */
-  taken: [7.7, 12.4],
-  /** a count comes in once its tray is up, and clears as the gate goes back past its decision */
-  counts: [[3.2, 14.6], [7.9, 13.2]],
-  end: 16.6,
+  taken: [9.3, 14],
+  /** a count comes in once its tray is up, and clears as the pointer goes back past its decision */
+  counts: [[3.2, 16.2], [9.5, 14.8]],
+  end: 18.2,
 } as const;
 /** both decisions are made, and everything rests */
-const RESULT = 10;
+const RESULT = 11.6;
 /** seconds a bar takes to roll over (see Flips) */
 const ROLL = 0.6;
 
 const PRINT: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
-/** the links are dull, so that the folding gate stays behind what it shuts off */
-const LINK: Surf = { ...M.alu, c: HUE.gray, r: 0.6 };
+const COVER: Surf = { ...M.gray, c: 0x54575c };
 
 function build(k: Kit): Rig {
   const s = k.still;
 
-  // ------------------------------------------------------------------ the frame and its rails
+  // ------------------------------------------------------------------ the frame, the screw and the two rails
   const side = 168;
+  s.box(330, 232, 5, M.graphite, { at: [0, 0, 2.5], bevel: 0.6 });
   for (const x of [-1, 1]) {
     s.slab(13, 236, 44, M.black, { at: [x * side, 0, 0], r: 3 });
     for (const y of [-1, 1]) s.screw(x * side, y * 109, 44, 3, M.steel);
-    for (const y of [Y.happened, Y.seen]) s.screw(x * side, y, 44, 2.4, M.steel);
   }
-  const track = { y: 105, z: 37 };
-  s.rod([-side, track.y, track.z], [side, track.y, track.z], 4, M.rod);
-  const base = { y: -109, h: 20, z: 26 };
+  /** the axis of the screw, how far its nut goes with one turn, and what the pointer slides on */
+  const axis = { y: 101, z: 36, lead: 16 };
+  const drive = 136;
+  rail(s, -161, axis.y, 161, axis.y, { z: 5, w: 11, h: 8, step: 46 });
+  motor(s, 20, 25, { at: [drive, axis.y, axis.z - 10], rot: [0, 0, Math.PI] });
+  s.box(22, 18, axis.z - 10 - 13, M.black, { at: [drive + 13, axis.y, (axis.z + 3) / 2], bevel: 0.6 });
+  s.cyl(6.5, 4, M.brass, { at: [-161, axis.y, axis.z], rot: LYING, segs: 18, bevel: 0.6 });
+  const screw = k.part((b) => void b.thread(4, axis.lead, drive + 160, M.steel, { at: [-160, 0, 0], rot: LYING, segs: 10 }), { at: [0, axis.y, axis.z] });
+  const base = { y: -108, h: 22, z: 26 };
   s.slab(323, base.h, base.z, M.black, { at: [0, base.y, 0], r: 2 });
-  s.box(323, 5, 3, M.steel, { at: [0, base.y, base.z + 1.5], bevel: 0.6 });
 
   const names = [[Y.happened, 'happened'], [Y.seen, 'seen']] as const;
   for (const [y, name] of names) {
@@ -106,78 +115,68 @@ function build(k: Kit): Rig {
   s.slab(BLOCK.w + 12, 3, 24, M.steel, { at: [seatX, Y.seat + BLOCK.h / 2 + 2, 4], r: 1 });
   const block = k.part((b) => {
     b.slab(BLOCK.w, BLOCK.h, BLOCK.t, M.red, { r: 2.5, bevel: 1.4 });
-    b.label('purchase', 11.2, { at: [0, -3.8, BLOCK.t], align: 'center', ink: 'light' });
   });
-  const bolt = k.part((b) => {
-    const z = 20;
-    b.rod([seatX + BLOCK.w / 2 - 5, Y.seat, z], [seatX + BLOCK.w / 2 + 16, Y.seat, z], 2.4, M.rod);
-    b.lathe([[3.8, 0], [3.8, 12], [2.6, 13], [0, 13]], M.turned, { at: [seatX + BLOCK.w / 2 + 13, Y.seat, z - 2], segs: 20 });
-  });
-  s.slab(15, 9, 14, M.black, { at: [seatX + BLOCK.w / 2 + 12, Y.seat - 0.5, 4], r: 1.5 });
-
   // ------------------------------------------------------------------ the trays
   const trayW = 107;
-  const trayX = DECISIONS.map((time) => xAt(time) + 3 - trayW / 2);
+  const trayX = DECISIONS.map((time) => xAt(time) - trayW / 2);
   const trayH = Y.shelf - base.y - base.h / 2 - 3;
+  /** the pinion that lifts it: it stands to the right of the rack */
+  const COG = { teeth: 12, module: 1.25 };
+  const RACK = 46;
+  const cogR = (COG.teeth * COG.module) / 2;
+  const cogY = base.y + base.h / 2 - 5;
+  const cogs = k.copies(2, (b) => {
+    b.prism(gearOutline(COG.teeth, cogR), 4, M.brass, { bevel: 0.3 });
+    b.lathe([[3, 4], [3, 6.5], [0, 6]], M.turned, { segs: 14, bevel: 0.4 });
+  });
   const trays = k.copies(2, (b) => {
     b.slab(trayW, trayH - 3, 15, M.graphite, { at: [0, -trayH / 2 - 1.5, 5], r: 3 });
     b.slab(trayW, 4, 26, M.steel, { at: [0, -2, 5], r: 1 });
     for (const d of [-1, 1]) b.slab(3, 5, 26, M.steelY, { at: [d * (trayW / 2 - 1.5), 0.5, 5], r: 0.8 });
-    // the column it stands on goes down into the base
-    b.cyl(6, LIFT + 5, M.rod, { at: [0, -trayH, 13], rot: [Math.PI / 2, 0, 0], segs: 18, bevel: 0 });
+    // the column it stands on goes down into the base, and the rack hangs in front of it
+    b.cyl(6, LIFT + 5, M.rod, { at: [0, -trayH, 13], rot: [Math.PI / 2, 0, 0], segs: 14, bevel: 0 });
+    b.prism(rackOutline(0, 24, COG.module, 4), 4, M.steel, { at: [RACK, 4 - trayH, base.z + 2], rot: [0, 0, -Math.PI / 2], bevel: 0.3, crease: 20 });
+    b.box(7, 8, base.z - 17, M.steel, { at: [RACK - 1.5, 5 - trayH, (base.z + 21) / 2], bevel: 0.5 });
   });
-  const titles = k.prints(2, 'light');
-  const titlePrints = DECISIONS.map((time) => k.print(`Decision at ${time}`, 11.5, 600));
-  const counts = new Flips(k, 2, { w: 62, h: 16, px: 12 });
+  /** the light print of all that moves: on the trays, the purchase and the cover */
+  const titles = k.prints(4, 'light');
+  const [onPurchase, onCover, ...onTrays] = ['purchase', 'future', ...DECISIONS.map((time) => `Decision at ${time}`)].map((text) => k.print(text, 12, 600));
+  const counts = new Flips(k, 2, { w: 84, h: 16, px: 12 });
 
-  // ------------------------------------------------------------------ the gate
-  const leafZ = track.z;
-  const gate = k.part((b) => {
-    // its left edge is the present, and a thin blade under it runs close over the rails
-    b.slab(9, 200, 14, M.white, { at: [4.5, -4, leafZ - 7], bevel: 1.2 });
-    b.slab(1.4, 180, leafZ - 6 - railTop - 1, M.ink, { at: [0.7, -4, railTop + 1], bevel: 0 });
-    b.slab(40, 22, 20, M.black, { at: [4.5, track.y, leafZ - 11], r: 3 });
-    b.slab(26, 15, 20, M.black, { at: [4.5, base.y, base.z + 2], r: 2.5 });
-    for (const d of [-1, 1]) b.screw(4.5 + d * 8.5, base.y, base.z + 22, 2, M.steel);
+  // ------------------------------------------------------------------ the pointer and the cover
+  /** the plates of the cover: how wide, how high, and the height of the front one */
+  const plates = { n: 4, w: 66, top: 88, low: -37, z: 40 };
+  const plateH = plates.top - plates.low;
+  const plateY = (plates.top + plates.low) / 2;
+  const coverPlate = (b: Builder, x: number, z: number) => {
+    b.slab(plates.w, plateH, 1.8, COVER, { at: [x + plates.w / 2, plateY, z], bevel: 0.5 });
+    // its leading edge is a scraper that keeps the plate below it clean
+    b.box(2.4, plateH, 2.8, M.steelY, { at: [x + 1.2, plateY, z + 1.2], bevel: 0.5 });
+  };
+  const right = side - 7;
+  const pointer = k.part((b) => {
+    // its left edge is the present
+    b.slab(9, axis.y - plates.low, 12, M.white, { at: [4.5, (axis.y + plates.low) / 2, plates.z - 7], bevel: 1.2 });
+    b.slab(38, 23, 30, M.black, { at: [4.5, axis.y, 13.6], r: 3 });
+    for (const d of [-1, 1]) b.cyl(7.5, 4, M.brass, { at: [4.5 + d * 20.4 - 2, axis.y, axis.z], rot: LYING, segs: 18, bevel: 0.6 });
+    coverPlate(b, 9, plates.z);
+    for (const y of [plates.top - 14, plates.low + 8]) for (const x of [18, plates.w + 2]) b.screw(x, y, plates.z + 1.8, 2, M.black);
   });
-  const time = new Flips(k, 1, { w: 38, h: 20, px: 14 });
-  // the leaf of the gate: bars that hang from the top rail, joined by links that fold as it opens
-  const cells = 9;
-  const link = 36;
-  const rows = [38, -44, -72];
-  const bars = k.copies(cells + 1, (b) => {
-    b.rod([0, base.y, leafZ], [0, track.y - 4, leafZ], 1.9, M.rod, { segs: 10 });
-    b.cyl(6, 5, M.black, { at: [-2.5, track.y, leafZ], rot: [0, Math.PI / 2, 0], segs: 16 });
-    b.box(5, 7, leafZ - base.z, M.black, { at: [0, base.y, (leafZ + base.z) / 2 + 2], bevel: 0.6 });
-  });
-  const links = k.copies(cells * rows.length * 2, (b) => {
-    b.prism(slot(-link / 2, 0, link / 2, 0, 3.4, 3), 1.2, LINK, { bevel: 0 });
-    b.cyl(1.2, 1, M.black, { at: [0, 0, 1.2], segs: 8, bevel: 0 });
-  });
-  const leafEnd = side - 10;
-
-  function fold(from: number): void {
-    const pitch = (leafEnd - from) / cells;
-    const lean = Math.acos(pitch / link);
-    for (let i = 0; i <= cells; i++) bars.at(i, from + i * pitch, 0, 0);
-    rows.forEach((y, r) => {
-      for (let i = 0; i < cells; i++) {
-        const x = from + (i + 0.5) * pitch;
-        const n = (r * cells + i) * 2;
-        links.pose(n, x, y, leafZ - 3.3, 0, 0, lean);
-        links.pose(n + 1, x, y, leafZ + 2.1, 0, 0, -lean);
-      }
-    });
-  }
+  const time = new Flips(k, 1, { w: 34, h: 20, px: 14 });
+  // the plates between the first one, which the pointer carries, and the last one, which is screwed on
+  const cover = k.copies(plates.n - 2, (b) => coverPlate(b, 0, 0));
+  coverPlate(s, right - plates.w, plates.z - 3 * 2.6);
+  // the channel they hang in
+  s.box(322, 6, 4, M.black, { at: [0, plates.top, 24], bevel: 0.6 });
 
   // ------------------------------------------------------------------ playing it
   const round = new Round(PLAY.end);
   const near = new Spring(0);
 
-  /** The time the gate stands at, `t` seconds into the round. */
+  /** The time the pointer stands at, `t` seconds into the round. */
   function present(t: number): number {
     let now = START;
-    PLAY.gate.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * ramp(from, to, t)));
+    PLAY.pointer.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * ramp(from, to, t)));
     return now;
   }
   /** And how far up a tray is. */
@@ -190,30 +189,55 @@ function build(k: Kit): Rig {
   function draw(f: Frame, dt: number, all: boolean): void {
     const t = round.at;
     const x = xAt(present(t)) + AFTER;
-    gate.position.x = x;
-    fold(x + 9);
+    pointer.position.x = x;
+    // the nut goes along because the screw turns, and the plates share the way between them
+    screw.rotation.x = screwTurn(x, axis.lead);
+    for (let i = 1; i < plates.n - 1; i++) cover.at(i - 1, mix(x + 9, right - plates.w, i / (plates.n - 1)), 0, plates.z - i * 2.6);
     // the sign sets off early, so that every number is right when it has rolled up
-    time.at(0, x + 4.5, track.y, leafZ + 17);
+    time.at(0, x + 4.5, axis.y, 13.6 + 30 + 2);
     time.show(0, String(Math.round(present(t + ROLL))));
     time.step(dt, all);
-
-    // the gate takes the bolt along as it goes by, and pushes it home on its way back
-    const reach = seatX + BLOCK.w / 2 + 9;
-    bolt.position.x = 11 * ramp(reach - 14, reach + 22, x);
 
     PLAY.counts.forEach(([from, to], i) => {
       const up = lifted(i, t);
       trays.at(i, trayX[i]!, Y.shelf + up, 0);
-      titles.print(i, titlePrints[i]!, 11.5, trayX[i]!, Y.shelf + up - 13, 20.3);
-      counts.at(i, trayX[i]!, Y.shelf + up - 31, 20);
+      cogs.pose(i, trayX[i]! + RACK + cogR, cogY, base.z + 2, 0, 0, rolling(cogY - (Y.shelf + up + 4 - trayH), cogR, COG.teeth, Math.PI));
+      titles.print(i, onTrays[i]!, 11.5, trayX[i]!, Y.shelf + up - 13, 20.3);
+      counts.at(i, trayX[i]!, Y.shelf + up - 30, 20);
       counts.show(i, t > from && t < to ? COUNTS[i]! : '');
+      told[i]!.y = Y.shelf + up - trayH / 2;
     });
     counts.step(dt, all);
+    k.say(
+      t < PLAY.trays[0][0][0] || t > PLAY.pointer[2][0]
+        ? 'The cover hides everything that is still to come.'
+        : t < PLAY.pointer[1][0]
+          ? 'A purchase was made at 10, but a decision at 12 cannot see it yet.'
+          : t < PLAY.trays[1][0][0]
+            ? 'Time goes on. At 15 the purchase comes into view.'
+            : 'A decision at 20 can use it: by then it had been seen.',
+    );
+    titles.print(3, onCover!, 12, x + 10 + plates.w / 2, Y.seen + 36, plates.z + 2.1);
+    future.x = (x + 9 + right) / 2;
+    future.w = right - x - 9;
     const over = f.pointer.over && Math.abs(f.pointer.x - seatX) < BLOCK.w / 2 && Math.abs(f.pointer.y - block.position.y) < BLOCK.h / 2;
     near.to = over && !all ? 3 : 0;
     const taken = t > PLAY.taken[0] && t < PLAY.taken[1];
     block.position.set(seatX, taken ? Y.shelf + lifted(1, t) + BLOCK.h / 2 : Y.seat, BLOCK.z + (all ? near.set(0).x : near.step(dt)));
+    const { y, z } = block.position;
+    titles.print(2, onPurchase!, 11.2, seatX, y, z + BLOCK.t + 0.25);
+    purchase.y = y;
   }
+
+  // ------------------------------------------------------------------ what the parts are
+  k.tell({ x: 0, y: Y.happened, z: railTop, w: 323, h: RAIL.h, name: 'Happened', plain: 'When the purchase was made: at 10.', exact: 'event_time = 10' });
+  k.tell({ x: 0, y: Y.seen, z: railTop, w: 323, h: RAIL.h, name: 'Seen', plain: 'When the system first learned of it: at 15, five later.', exact: 'observed_at = 15' });
+  const purchase = k.tell({ x: seatX, y: Y.seat, z: BLOCK.z + BLOCK.t, w: BLOCK.w, h: BLOCK.h, name: 'Purchase', plain: 'It can be used only once the pointer has passed the time it was seen.', exact: 'Event time and observation time must both be visible' });
+  const told = DECISIONS.map((at, i) =>
+    k.tell({ x: trayX[i]!, y: 0, z: 20, w: trayW, h: trayH, name: `Decision at ${at}`, plain: i ? 'Made after the purchase was seen, so it counts one.' : 'Made before the purchase was seen, so it counts none.', exact: `Query(label_time=${at}) counts ${i ? 1 : 0}` }),
+  );
+  const future = k.tell({ x: 0, y: plateY, z: plates.z, w: 0, h: plateH, name: 'Future', plain: 'Covers all that is still to come, so no decision can use it.', exact: 'Point-in-time query: no leak from later observations' });
+  k.tell({ x: 0, y: axis.y, z: axis.z + 4, w: 322, h: 22, name: 'Time drive', plain: 'The screw turns and moves the present along.', exact: 'An indexed ASOF query finds what was visible at that time' });
 
   let fresh = true;
   return {
@@ -231,7 +255,7 @@ function build(k: Kit): Rig {
       // the rest after the second decision is over at once, and what is under way goes on faster
       const [, down, back] = PLAY.trays[1];
       if (round.at > down[1] && round.at < back[0]) round.at = back[0];
-      else round.press(PLAY.gate[0][0]);
+      else round.press(PLAY.pointer[0][0]);
     },
   };
 }

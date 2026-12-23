@@ -1,10 +1,12 @@
 /**
  * The page's own controls as solid parts: every [data-key] link or button is a key that goes
- * down when it is pressed, and every [data-fader] range input is a slider in a slot. The
- * element underneath stays what it is, so the keyboard and screen readers work as always.
+ * down when it is pressed, and every [data-fader] range input is a slider in a slot. A sign on a
+ * key (svg.mark) is cut out of steel. The element underneath stays what it is, so the keyboard and
+ * screen readers work as always.
  */
 import { Builder } from './build';
-import { Copies } from './parts';
+import { outlinesOf } from './glyph';
+import { Copies, Part } from './parts';
 import { clamp, dip, Spring, type Wave } from './rig';
 import { Group } from './solid';
 import type { Stage } from './stage';
@@ -23,9 +25,19 @@ interface Key {
   /** the words on it, line by line as the browser broke them, and how far apart the lines are */
   lines: string[];
   pitch: number;
+  /** the middle of the words: beside a sign they are not in the middle of the key */
+  tx: number;
+  mark: Mark | null;
   up: Spring;
   /** seconds it still goes down for: a quick tap is a whole press too */
   left: number;
+}
+interface Mark {
+  part: Part;
+  /** page px, middle */
+  x: number;
+  y: number;
+  size: number;
 }
 interface Fader {
   el: HTMLInputElement;
@@ -60,8 +72,11 @@ const PAINT = {
 type Sort = keyof typeof PAINT;
 /** a key has room for two lines at the most */
 const LINES = 2;
+/** a sign is a plate this thick */
+const THICK = 3.4;
 
-function linesOf(el: HTMLElement, css: CSSStyleDeclaration): string[] {
+/** The words of an element as the browser broke them into lines. */
+export function linesOf(el: HTMLElement, css: CSSStyleDeclaration): string[] {
   const text = el.textContent!.trim();
   const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
   if (!node || css.whiteSpace === 'nowrap') return [text];
@@ -146,10 +161,15 @@ export class Keys {
   /** Measure the controls and build them again if any came, went, or changed its words. */
   layout(ox: number, oy: number): void {
     const find = (sel: string) => [...this.root.querySelectorAll<HTMLElement>(sel)].filter((e) => e.offsetParent !== null);
-    const old = new Map(this.keys.map((k) => [k.el, k.up]));
+    const old = new Map(this.keys.map((k) => [k.el, k]));
     this.keys = find('[data-key]').map((el) => {
       const r = el.getBoundingClientRect();
       const css = getComputedStyle(el);
+      const svg = el.querySelector('.mark');
+      const mark = svg && this.sign(svg, ox, oy, old.get(el)?.mark ?? null);
+      const words = document.createRange();
+      if (mark) words.selectNodeContents(el.lastChild!);
+      const w = words.getBoundingClientRect();
       return {
         el,
         sort: ((el.dataset.key ?? '') in PAINT ? el.dataset.key : '') as Sort,
@@ -161,10 +181,13 @@ export class Keys {
         text: el.textContent!.trim(),
         lines: linesOf(el, css),
         pitch: parseFloat(css.lineHeight),
-        up: old.get(el) ?? new Spring(UP, UP, 420),
+        tx: (mark ? w.left + w.width / 2 : r.left + r.width / 2) - ox,
+        mark,
+        up: old.get(el)?.up ?? new Spring(UP, UP, 420),
         left: 0,
       };
     });
+    for (const { mark } of old.values()) if (mark && !this.keys.some((k) => k.mark?.part === mark.part)) mark.part.discard();
     const was = new Map(this.faders.map((f) => [f.el, f.at]));
     this.faders = find('[data-fader]').map((e) => {
       const el = e as HTMLInputElement;
@@ -195,6 +218,19 @@ export class Keys {
     }
     this.sent = false;
   }
+  /** The sign of a key where the page has it. It is cut only once for each size. */
+  private sign(svg: Element, ox: number, oy: number, was: Mark | null): Mark {
+    const r = svg.getBoundingClientRect();
+    let part = was?.size === r.width ? was.part : null;
+    if (!part) {
+      const b = new Builder();
+      const f = (p: readonly [number, number]): [number, number] => [p[0] * r.width, p[1] * r.width];
+      for (const o of outlinesOf(svg.querySelector('path')!.getAttribute('d')!, 24)) b.prism(o.outer.map(f), THICK, M.sign, { holes: o.holes.map((h) => h.map(f)), bevel: 0.6, crease: 28, side: M.signSide });
+      part = new Part(b.geometry(), this.stage.solid);
+      this.group.add(part);
+    }
+    return { part, x: r.left - ox + r.width / 2, y: r.top - oy + r.height / 2, size: r.width };
+  }
   private add(b: Builder, n: number, print: boolean): Copies {
     const c = new Copies(b.geometry(), print ? this.stage.ink : this.stage.solid, n);
     this.group.add(c);
@@ -205,8 +241,8 @@ export class Keys {
     return clamp((Number(el.value) - a) / (Number(el.max || 100) - a));
   }
 
-  /** Returns true while something moves. */
-  update(dt: number, px: number, py: number, over: boolean, wave: Wave | null = null): boolean {
+  /** Returns true while something moves. `from` and `to` are the edges of the window on the page. */
+  update(dt: number, px: number, py: number, over: boolean, wave: Wave | null, from: number, to: number): boolean {
     let moved = !this.sent;
     const { caps, dark, light } = this;
     if (caps && dark && light) {
@@ -215,6 +251,7 @@ export class Keys {
         dark.shown = light.shown = this.keys.length * LINES;
       }
       this.keys.forEach((k, i) => {
+        if (k.mark) k.mark.part.visible = k.y + k.h > from && k.y - k.h < to;
         const hover = over && Math.abs(px - k.x) < k.w / 2 && Math.abs(py - k.y) < k.h / 2;
         k.up.to = this.pressed === k.el || k.left > 0 ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP - 7 * dip(wave, k.x, k.y);
         const text = k.el.textContent!.trim();
@@ -231,12 +268,14 @@ export class Keys {
         caps.stretch(i, k.w - (R * 2 + 6), k.h - (R * 2 + 6));
         const paint = PAINT[k.sort][this.night];
         caps.tint(i, paint.cap);
+        k.mark?.part.paint(paint.light ? M.sign.c : HUE.ink);
+        k.mark?.part.position.set(k.mark.x, -k.mark.y, z);
         const on = paint.light ? light : dark;
         const off = paint.light ? dark : light;
         for (let j = 0; j < LINES; j++) {
           const line = k.lines[j];
           off.at(i * LINES + j, 0, 0, -900, 0);
-          if (line) on.print(i * LINES + j, this.stage.labels.get(line, 600, 0, k.px), k.px, k.x, -k.y + ((k.lines.length - 1) / 2 - j) * k.pitch, z + 0.3);
+          if (line) on.print(i * LINES + j, this.stage.labels.get(line, 600, 0, k.px), k.px, k.tx, -k.y + ((k.lines.length - 1) / 2 - j) * k.pitch, z + 0.3);
           else on.at(i * LINES + j, 0, 0, -900, 0);
         }
       });

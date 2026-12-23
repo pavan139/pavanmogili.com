@@ -363,7 +363,7 @@ export class Round {
   constructor(private readonly end: number) {}
   /** Goes on, and says how many seconds of the story went by. */
   step(dt: number): number {
-    this.pace = ease(this.pace, this.hurry ? 1.5 : 1, 1.8, dt);
+    this.pace = ease(this.pace, this.hurry ? 1.3 : 1, 1.8, dt);
     const by = dt * this.pace;
     this.at += by;
     if (this.at >= this.end) {
@@ -378,11 +378,4 @@ export class Round {
     if (this.at < first) this.at = first;
     else this.hurry = true;
   }
-}
-
-/** How far something has fallen (0 to 1) after the part `k` of its time. It bounces once. */
-export function falling(k: number, bounce = 0.1): number {
-  if (k <= 0.72) return (Math.max(0, k) / 0.72) ** 2;
-  const u = clamp((k - 0.72) / 0.28);
-  return 1 - bounce * u * (1 - u);
 }

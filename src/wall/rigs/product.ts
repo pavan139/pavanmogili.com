@@ -13,13 +13,19 @@
  *    other, along the cable and into the plug, and the app does one thing for each of them;
  *  - the cable behind the switch keeps its length: its loop sinks when the plug comes down.
  *
+ * What drives what: a motor turns the screw, whose nut takes the carriage from app to app. An air
+ * cylinder on the carriage pushes the plug into the socket. The switch moves nothing: it is the gap
+ * in the line, and a hand closes it. In the journal a second motor and screw move the pen.
+ *
  * A click on the switch throws it, and a click on an app sends the plug there. Nothing here is
  * data: a calendar, a list and a journal are only three kinds of app.
  */
 import { rrect, soften, type Builder, type V2, type V3 } from '../build';
+import { cylinder, LYING, motor, pillow } from '../machine';
+import { screwTurn } from '../mechanics';
 import type { Copies } from '../parts';
 import { SIZE, clamp, dice, mix, ramp, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips, Track } from '../shared';
+import { Flips, plate, Track } from '../shared';
 import { Grain, M, type Surf } from '../surf';
 
 /** requests to each app: each of them leaves one mark there */
@@ -46,8 +52,6 @@ const SETTLE = 6;
 const UNDER = -60;
 
 const HOLLOW: Surf = { c: 0x0b0c0e, r: 0.9, m: 0 };
-/** what the switch is mounted on, and the sockets are made of: a hard black plastic */
-const RESIN: Surf = M.plastic(0x1d1e21, 0.42);
 /** darker than the usual steel, so that the white beads stand out on the blade, and darker still for
     the flat fittings, which would mirror the light into the eye */
 const BLADE: Surf = { c: 0xa4a8ac, r: 0.26, m: 1, g: Grain.brushY };
@@ -208,6 +212,8 @@ function build(k: Kit): Rig {
   const reach = jaw - hinge.y + (small ? 4 : 6);
   const edge = way - hinge.z;
 
+  plate(s, 0, 0, k.w, k.h, { t: 5, screws: false });
+
   // ------------------------------------------------------------------ the assistant
   const keys = assistant(k, g);
 
@@ -215,23 +221,23 @@ function build(k: Kit): Rig {
   const tip = hinge.y + reach;
   const end = tip + (small ? 6 : 8);
   const bar = small ? { w: 74, h: 17, y: -121 } : { w: 100, h: 24, y: -170 };
-  s.prism(rrect(base.w, base.h, small ? 6 : 8), base.t, RESIN, { at: [base.x, base.y, 0], bevel: small ? 1.6 : 2.4, round: 2, holes: [rrect(bar.w + 6, bar.h + 6, 2, 0, bar.y - base.y)] });
+  s.prism(rrect(base.w, base.h, small ? 6 : 8), base.t, M.black, { at: [base.x, base.y, 0], bevel: small ? 1.6 : 2.4, round: 2, holes: [rrect(bar.w + 6, bar.h + 6, 2, 0, bar.y - base.y)] });
   s.box(bar.w + 8, bar.h + 8, 1, HOLLOW, { at: [base.x, bar.y, 0.5], bevel: 0 });
   const queue = new Flips(k, 1, { w: bar.w, h: bar.h, px: small ? 12 : 15 });
-  queue.at(0, base.x, bar.y, base.t - bar.h / 2 + (small ? 3 : 5)).show(0, WAITING[0]!).step(0, true);
+  queue.at(0, base.x, bar.y, base.t - bar.h / 2 + (small ? 4 : 7)).show(0, WAITING[0]!).step(0, true);
   const foot = small ? 7.5 : 10;
   for (const i of [-1, 1]) for (const j of [-1, 1]) s.screw(base.x + i * (base.w / 2 - foot), base.y + j * (base.h / 2 - foot), base.t, small ? 3 : 4.4, M.steel);
   s.label('Approval', small ? 12.5 : 16, { at: [base.x, small ? -104 : -133, base.t], ink: 'light', align: 'center' });
   const u = small ? 0.68 : 1;
   for (const x of [left, right]) {
-    // the jaws: two leaves of spring steel, and behind them the fin the cable ends on
+    // the jaws: two leaves of sprung brass, and behind them the fin the cable ends on
     const m = Math.sign(x - base.x);
     s.box(26 * u, 34 * u, 4 * u, FITTING, { at: [x, jaw - 2, base.t + 2 * u] });
     for (const d of [-1, 1]) {
-      s.box(2.6 * u, 24 * u, way - bead - base.t - 1, BLADE, { at: [x + d * 5.2 * u, jaw, (way - bead - 1 + base.t) / 2], bevel: 0.8 });
-      s.box(2.6 * u, 24 * u, 5 * u, BLADE, { at: [x + d * 6.6 * u, jaw, way - bead - 2.4 * u], rot: [0, d * 0.5, 0], bevel: 0.8 });
+      s.box(2.6 * u, 24 * u, way - bead - base.t - 1, M.brass, { at: [x + d * 5.2 * u, jaw, (way - bead - 1 + base.t) / 2], bevel: 0.8 });
+      s.box(2.6 * u, 24 * u, 5 * u, M.brass, { at: [x + d * 6.6 * u, jaw, way - bead - 2.4 * u], rot: [0, d * 0.5, 0], bevel: 0.8 });
     }
-    s.box(5 * u, 26 * u, way - base.t - 1, BLADE, { at: [x, end + 12 * u, (way - 1 + base.t) / 2] });
+    s.box(5 * u, 26 * u, way - base.t - 1, M.brass, { at: [x, end + 12 * u, (way - 1 + base.t) / 2] });
     s.cyl(8 * u, 9 * u, FITTING, { at: [x + m * 13 * u, end + 12 * u, base.t], segs: 6 });
     s.box(20 * u, 14 * u, 4 * u, FITTING, { at: [x + m * 6 * u, end + 12 * u, base.t + 2 * u] });
     // the hinge
@@ -281,26 +287,38 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the rail and the plug
   const railX = (g.rods[0]! + g.rods[1]!) / 2;
-  const railY = k.h / 2 - 8;
   const railZ = small ? 11 : 14;
-  s.rod([g.rods[0]!, -railY, railZ], [g.rods[0]!, railY, railZ], 4 * u, M.rod, { segs: 14 });
-  for (const j of [-1, 1]) s.box(g.rods[1]! - g.rods[0]! + 26 * u, 12 * u, railZ * 2 - 4, M.black, { at: [railX, j * railY, railZ - 2], bevel: 1.4 });
-  // (two steep threads: one turn carries the plug this far, so that the screw need not spin fast)
+  /** the ends of the rod and the screw, in their bearings */
+  const ends = [-k.h / 2 + 28 * u, k.h / 2 - 18 * u] as const;
+  const long = ends[1] - ends[0] + 12 * u;
+  const midY = (ends[0] + ends[1]) / 2;
+  s.rod([g.rods[0]!, ends[0] - 6 * u, railZ], [g.rods[0]!, ends[1] + 6 * u, railZ], 4 * u, M.rod, { segs: 14 });
+  for (const x of g.rods) for (const y of ends) pillow(s, x, y, 0, 4 * u, railZ, { along: 'y', deep: 10 * u });
+  s.in({ at: [g.rods[1]!, ends[0] - 7 * u, railZ - 11 * u], rot: [0, 0, Math.PI / 2] }, (b) => motor(b, 22 * u, 19 * u));
+  // (a steep thread: one turn carries the plug this far, so that the screw need not spin fast)
   const thread = small ? 36 : 42;
-  const screw = k.part(
-    (b) =>
-      b.in({ at: [0, -railY, 0], rot: [-Math.PI / 2, 0, 0] }, (q) => {
-        q.cyl(3.8 * u, railY * 2, M.steel, { segs: 12 });
-        for (const phase of [0, Math.PI]) q.helix(3.8 * u, 1.3 * u, railY * 2, (railY * 2) / thread, M.steel, { radial: 5, step: 20, phase });
-      }),
-    { at: [g.rods[1]!, 0, railZ] },
-  );
+  const screw = k.part((b) => void b.thread(5 * u, thread, long, M.steel, { at: [0, -long / 2, 0], rot: [-Math.PI / 2, 0, 0], segs: 12 }), { at: [g.rods[1]!, midY, railZ] });
+  /** the face of the carriage, and the axis of the cylinder on it, from the middle of the plug */
+  const cartZ = railZ * 2 - 5 * u;
+  const ramY = plug.h / 2 + 9 * u;
+  const ramZ = cartZ + 7 * u;
   const cart = k.part((b) => {
-    b.slab(g.rods[1]! - g.rods[0]! + 34 * u, plug.h + 16 * u, railZ + 4 * u, M.black, { at: [0, 0, railZ - 9 * u], r: 4, bevel: 1.4, back: true });
-    b.slab(plug.w + plug.go - 1, 18 * u, 3 * u, FITTING, { at: [plug.go / 2, 0, railZ * 2 - 5 * u] });
-    for (const i of [-1, 1]) for (const j of [-1, 1]) b.screw(i * (railX - g.rods[0]! + 10 * u), j * (plug.h / 2 + 2 * u), railZ * 2 - 5 * u, 3 * u, M.steel);
+    const w = g.rods[1]! - g.rods[0]! + 34 * u;
+    const h = plug.h + 32 * u;
+    b.slab(w, h, railZ + 4 * u, M.gray, { at: [0, 7 * u, railZ - 9 * u], r: 4, bevel: 1.4, back: true });
+    // the nut on the screw, and the bushes on the rod
+    for (const x of g.rods) for (const y of [7 * u - h / 2, 7 * u + h / 2]) b.cyl(7 * u, 5 * u, M.brass, { at: [x - railX, y + 2.5 * u, railZ], rot: [Math.PI / 2, 0, 0], segs: x === g.rods[1] ? 6 : 18, bevel: 0.5 * u, back: true });
+    b.slab(plug.w + plug.go - 1, 18 * u, 3 * u, M.steel, { at: [plug.go / 2, 0, cartZ] });
+    for (const i of [-1, 1]) b.screw(i * (w / 2 - 6 * u), 9 * u - h / 2, cartZ, 3 * u, M.steel);
+    cylinder(b, 6 * u, 38 * u, { at: [-32 * u, ramY, cartZ + 7 * u - 6 * u - 1] });
   });
-  const stem = k.part((b) => connector(b, g));
+  const stem = k.part((b) => {
+    connector(b, g);
+    // the rod of the cylinder, and the lug it pushes
+    b.rod([4 * u, ramY, ramZ - way], [50 * u, ramY, ramZ - way], 2.2 * u, M.rod, { segs: 12 });
+    b.box(8 * u, 18 * u, 11 * u, M.black, { at: [50 * u, ramY - 3 * u, ramZ - way], bevel: 1.2 * u });
+    b.cyl(3.2 * u, 3 * u, M.brass, { at: [54 * u, ramY, ramZ - way], rot: LYING, segs: 6, bevel: 0.4 });
+  });
 
   // ------------------------------------------------------------------ the apps
   for (const y of app.y) s.in({ at: [g.socket.x, y, 0] }, (b) => socket(b, g));
@@ -493,7 +511,7 @@ function build(k: Kit): Rig {
     const x = plug.tail + plug.go * (all ? slide.x : slide.step(dt));
     cart.position.set(railX, y, 0);
     stem.position.set(x, y, way);
-    screw.rotation.y = (-y / thread) * Math.PI * 2;
+    screw.rotation.y = screwTurn(y, thread);
     loop.to(x, y);
     for (let i = 0; i < REQUESTS; i++) place(i, pos[i]!, angle);
     busy = false;
@@ -508,6 +526,31 @@ function build(k: Kit): Rig {
     keys(age);
   }
 
+  // ------------------------------------------------------------------ what the parts are, for whoever points at them
+  const { hub, socket: port } = g;
+  const NAMES = ['calendar', 'list', 'journal'] as const;
+  k.tell({ x: hub.x, y: hub.y, z: hub.d, w: hub.w, h: hub.h, name: 'The assistant', plain: 'A model that wants something done, and asks an app to do it.', exact: 'The MCP client: it lists the tools of an app and calls them' });
+  k.tell({ x: (g.fall + right) / 2, y: g.hook - 30 * u, z: way, w: 90 * u, h: 90 * u, name: 'The line', plain: 'Each ball is one request on its way to the app.', exact: 'tools/call messages, sent as JSON-RPC 2.0' });
+  k.tell({ x: railX, y: midY, z: railZ, w: 50 * u, h: long, name: 'The carriage', plain: 'A motor turns the screw, and the plug rides to another app.', exact: 'One client, many servers, one protocol' });
+  k.tell({ x: base.x, y: (base.y + base.h / 2 + hinge.y) / 2 - 20 * u, z: hinge.z, w: base.w, h: base.h / 2 + base.y - hinge.y + 40 * u, name: 'The switch', plain: 'While it is open, no request gets past. Only a person closes it.', exact: 'Human in the loop: consent before the first call' });
+  k.tell({ x: base.x, y: bar.y, z: base.t, w: bar.w + 8, h: bar.h + 8, name: 'Waiting', plain: 'The number of requests that stand at the open switch.', exact: 'They are held in order, and none of them is lost' });
+  const PLAIN = ['An app that books a day for each request.', 'An app that ticks a line for each request.', 'An app that writes a line for each request.'] as const;
+  app.y.forEach((y, i) => k.tell({ x: (port.x + app.x + app.w / 2) / 2, y, z: app.d, w: app.x + app.w / 2 - port.x, h: app.h, name: `The ${NAMES[i]!}`, plain: PLAIN[i]!, exact: 'An MCP server: the inside differs, the socket does not' }));
+  const plugged = k.tell({ x: 0, y: 0, z: way + plug.d / 2, w: plug.w, h: plug.h, name: 'The plug', plain: 'One standard plug. It fits every app that has the socket.', exact: 'Model Context Protocol (MCP): N + M parts, not N x M' });
+
+  /** The line under the instrument. */
+  function speak(): void {
+    plugged.x = stem.position.x + plug.w / 2;
+    plugged.y = stem.position.y;
+    const name = NAMES[at]!;
+    k.say(
+      step === 'plug out' || step === 'travel' || step === 'plug in' ? `The same standard plug fits the ${NAMES[want]!}.`
+      : step === 'rest' ? `The ${name} has done all ${REQUESTS} requests.`
+      : closed ? `A person closed the switch, so the ${name} gets the requests.`
+      : 'Requests wait at the open switch until a person closes it.',
+    );
+  }
+
   let calm = false;
   return {
     update(f) {
@@ -519,12 +562,14 @@ function build(k: Kit): Rig {
         calm = true;
         settle();
         draw(f, true);
+        speak();
         return false;
       }
       calm = false;
       advance(f.dt);
       flow(f.dt);
       draw(f, false);
+      speak();
       return true;
     },
     press(x, y) {
@@ -614,10 +659,12 @@ function connector(b: Builder, g: typeof WIDE): void {
   b.prism(body, d / 2 - 0.8, M.white, { at: [0, 0, -d / 2], bevel: 1, back: true });
   b.prism(rrect(w - 14 * u, h - 2, 4 * u, w / 2 - 7 * u), 2, M.gray, { at: [0, 0, -1], bevel: 0 });
   b.prism(body, d / 2 - 0.8, M.white, { at: [0, 0, 0.8], bevel: 3.4 * u, round: 3 });
-  b.label('MCP', Math.max(11, 14.5 * u), { at: [w / 2 - 6 * u, -5.2 * u, d / 2], align: 'center' });
+  // (in the small one the word is as wide as the plug is behind its notch, so it stands beside the notch)
+  if (u < 0.8) b.label('MCP', 11, { at: [w / 2 - 1.5, n + 0.6, d / 2], align: 'center' });
+  else b.label('MCP', 14.5 * u, { at: [w / 2 - 6 * u, -5.2 * u, d / 2], align: 'center' });
   for (const y of [-pins, pins]) {
     b.cyl(pin * 1.7, 2.5 * u, M.black, { at: [w - 0.5, y, 0], rot: [0, Math.PI / 2, 0], segs: 18 });
-    b.lathe([[pin, 0], [pin, len - 3 * u], [pin * 0.55, len], [0, len]], M.rod, { at: [w, y, 0], rot: [0, Math.PI / 2, 0], segs: 18 });
+    b.lathe([[pin, 0], [pin, len - 3 * u], [pin * 0.55, len], [0, len]], M.brass, { at: [w, y, 0], rot: [0, Math.PI / 2, 0], segs: 18 });
   }
   b.in({ rot: [0, -Math.PI / 2, 0] }, (q) => gland(q, g.bead, 7 * u));
 }
@@ -631,15 +678,15 @@ function socket(b: Builder, g: typeof WIDE): void {
   const front = g.way + 12 * u;
   const half = h / 2 + 11 * u;
   const slot = pin + 1.8 * u;
-  b.box(w, half * 2, floor, RESIN, { at: [w / 2, 0, floor / 2] });
-  const wall = (y0: number, y1: number) => b.box(w, y1 - y0, front - floor + 2, RESIN, { at: [w / 2, (y0 + y1) / 2, (front + floor - 2) / 2] });
+  b.box(w, half * 2, floor, M.gray, { at: [w / 2, 0, floor / 2] });
+  const wall = (y0: number, y1: number) => b.box(w, y1 - y0, front - floor + 2, M.gray, { at: [w / 2, (y0 + y1) / 2, (front + floor - 2) / 2] });
   wall(pins + slot, half);
   wall(-pins + slot, pins - slot);
   wall(-half, -pins - slot);
   for (const y of [-pins, pins]) {
-    b.box(w - 1, slot * 2, 1, M.steel, { at: [w / 2, y, floor + 0.5], bevel: 0 });
-    for (const d of [-1, 1]) b.box(w - 1, 1.2 * u, front - floor - 1, M.steel, { at: [w / 2, y + d * (slot - 0.4 * u), (front + floor) / 2], bevel: 0.3 });
-    b.box(3 * u, slot * 2, front - floor, RESIN, { at: [w - 1.5 * u, y, (front + floor) / 2] });
+    b.box(w - 1, slot * 2, 1, M.black, { at: [w / 2, y, floor + 0.5], bevel: 0 });
+    for (const d of [-1, 1]) b.box(w - 1, 1.2 * u, front - floor - 1, M.brass, { at: [w / 2, y + d * (slot - 0.4 * u), (front + floor) / 2], bevel: 0.3 });
+    b.box(3 * u, slot * 2, front - floor, M.gray, { at: [w - 1.5 * u, y, (front + floor) / 2] });
   }
   b.box(10 * u, 13 * u, 24 * u, M.steel, { at: [-3.5 * u, 0, g.way] });
   for (const y of [-half + 7 * u, half - 7 * u]) b.screw(w / 2, y, front, 3.4 * u, M.steel);
@@ -690,6 +737,8 @@ function calendar(k: Kit, g: typeof WIDE): Marks {
   s.in({ at: [x0, y0, 0] }, (b) => {
     b.prism(rrect(w, h, small ? 7 : 11), d, M.graphite, { bevel: 1.4, holes: [rrect(bed.w, bed.h, 3, 0, bed.y)] });
     b.box(bed.w + 2, bed.h + 2, d - (small ? 8 : 11), M.black, { at: [0, bed.y, (d - (small ? 8 : 11)) / 2], bevel: 0 });
+    // the rods the days turn on
+    for (let r = 0; r < 5; r++) b.rod([-bed.w / 2, bed.y + (2 - r) * py, d - (small ? 4 : 5.5)], [bed.w / 2, bed.y + (2 - r) * py, d - (small ? 4 : 5.5)], small ? 0.6 : 0.9, M.rod, { segs: 6 });
     b.label('Calendar', small ? 11.5 : 16, { at: [-bed.w / 2 + 2, h / 2 - (small ? 16 : 22), d], ink: 'light' });
     // the rings it hangs on
     for (const i of small ? [18, 34] : [36, 62]) {
@@ -737,7 +786,7 @@ function list(k: Kit, g: typeof WIDE): Marks {
     [0.62, 0.48, 0.66, 0.4].forEach((l, r) => b.slab(sheet.w * l, 4.4 * u, 0.8, INK, { at: [box.x + (small ? 11 : 17) + (sheet.w * l) / 2, rowY(r), d], r: 2 * u, bevel: 0.3 }));
     // the clip
     b.slab(72 * u, 15 * u, 7, FITTING, { at: [8 * u, h / 2 - 5 * u, d - 5], r: 4 * u, bevel: 1.4 });
-    b.cyl(4 * u, 64 * u, M.rod, { at: [-24 * u, h / 2 + 2 * u, d + 1], rot: [0, Math.PI / 2, 0], segs: 14 });
+    b.cyl(4 * u, 64 * u, M.rod, { at: [-24 * u, h / 2 + 2 * u, d + 1], rot: [0, Math.PI / 2, 0], segs: 14, back: true });
   });
   const flaps = k.copies(4, (b) => {
     const { a, t } = box;
@@ -777,15 +826,18 @@ function journal(k: Kit, g: typeof WIDE): Marks {
         q.prism(soften([[-p, 0], [p, 0], [p, i > 0 ? 10 : 6], [p * 0.55, i > 0 ? 11 : 13], [-p * 0.55, i > 0 ? 13 : 11], [-p, i > 0 ? 6 : 10]], 3, 5), page.h, M.paper, { bevel: 0.6, back: true });
       });
     }
-    b.label('Journal', small ? 11.5 : 16, { at: [-page.w + (small ? 2.6 : 7), page.h / 2 - (small ? 16 : 22), d - 0.8] });
+    b.label('Journal', small ? 11 : 16, { at: [-page.w + (small ? 2.6 : 7), page.h / 2 - (small ? 16 : 22), d - 0.8] });
     [0.74, 0.62, 0.78, 0.5].forEach((l, r) => b.slab(page.w * l, 3 * u, 0.7, INK, { at: [-page.w + 8 * u + (page.w * l) / 2, (small ? 14 : 20) - r * (small ? 14 : 21), d - 1.4], r: 1, bevel: 0.2 }));
-    // what the gantry runs on
+    // what the gantry runs on: a rod below, and above a screw with its motor
+    b.rod([4 * u, 3 * u - h / 2, d + 3], [w / 2 - 4 * u, 3 * u - h / 2, d + 3], 2 * u, M.rod);
+    b.in({ at: [2 * u, h / 2 - 3 * u, d + 3 - 7 * u] }, (q) => motor(q, 14 * u, 22 * u));
     for (const j of [-1, 1]) {
-      b.rod([4 * u, j * (h / 2 - 3 * u), d + 3], [w / 2 - 4 * u, j * (h / 2 - 3 * u), d + 3], 2 * u, M.rod);
       for (const x of [4 * u, w / 2 - 5 * u]) b.box(5 * u, 7 * u, 18, M.black, { at: [x, j * (h / 2 - 3 * u), d - 5] });
     }
   });
   const ink = k.copies(REQUESTS, (b) => void b.box(1, 3 * u, 0.7, INK, { bevel: 0 }));
+  const lead = 18 * u;
+  const spindle = k.part((b) => void b.thread(2.6 * u, lead, w / 2 - 8 * u, M.steel, { rot: LYING, segs: 8 }), { at: [x0 + 4 * u, y0 + h / 2 - 3 * u, d + 3] });
   const gantry = k.part((b) => {
     b.box(6 * u, h + 2, 4, M.steelY, { at: [0, 0, 0] });
     for (const j of [-1, 1]) b.box(11 * u, 9 * u, 9, M.black, { at: [0, j * (h / 2 - 3 * u), -1] });
@@ -845,6 +897,7 @@ function journal(k: Kit, g: typeof WIDE): Marks {
     x = mix(fromX, 0, ramp(0, 1, come)) + (back[row] ? 0 : lines[row]! * ramp(0, 1, written[row]!));
     y = mix(fromY, lineY(row), ramp(0, 1, come));
     gantry.position.set(lineX + x + 10 * u, y0, d + 8);
+    spindle.rotation.x = screwTurn(x, lead);
     pen.position.set(lineX + x, y, d + (all ? up.set(up.to).x : up.step(dt)));
     return busy || next < n;
   };

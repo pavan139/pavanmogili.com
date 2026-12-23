@@ -32,6 +32,7 @@ import {
 } from '../content';
 import corpus from '../generated/corpus.json';
 import lm from '../generated/site-lm.json';
+import { type Mark, marks } from './marks';
 import plandeskCases from './plandesk-replay.json';
 
 export const esc = (s: string): string =>
@@ -40,10 +41,12 @@ export const esc = (s: string): string =>
 const gh = (repo: string) => `https://github.com/pavan139/${repo}`;
 const mailto = `mailto:${person.email}`;
 
-function emailLink(label: string, attrs = ''): string {
+function emailLink(label: string, attrs = '', before = ''): string {
   // Keep the public contact links usable when Cloudflare's email decoder cannot run.
-  return `<!--email_off--><a${attrs} href="${esc(mailto)}">${esc(label)}</a><!--/email_off-->`;
+  return `<!--email_off--><a${attrs} href="${esc(mailto)}">${before}${esc(label)}</a><!--/email_off-->`;
 }
+/** The sign of a place, for the key that leads there. */
+const sign = (name: Mark): string => `<svg class="mark" viewBox="0 0 24 24" aria-hidden="true"><path d="${marks[name]}"/></svg>`;
 
 // ---------------------------------------------------------------------------------------
 // <head> metadata (the rest of the head is in index.html)
@@ -215,9 +218,9 @@ function hero(): string {
       </ul>
       <p class="open">${esc(person.openTo)}</p>
       <ul class="profiles" aria-label="Contact and profiles">
-        <li>${emailLink(contact.emailCta)}</li>
-        <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
-        <li><a href="${person.links.github}" rel="me">GitHub</a></li>
+        <li>${emailLink('', ` class="key key-sign" data-key aria-label="${esc(contact.emailCta)}"`, sign('gmail'))}</li>
+        <li><a class="key key-sign" data-key href="${person.links.linkedin}" rel="me" aria-label="${esc(contact.linkedinCta)}">${sign('linkedin')}</a></li>
+        <li><a class="key key-sign" data-key href="${person.links.github}" rel="me" aria-label="${esc(contact.githubCta)}">${sign('github')}</a></li>
       </ul>
     </div>
     <figure class="machine">
@@ -318,7 +321,7 @@ function pathSection(): string {
   const all = [...path, ...(toggles.showDoctorate ? [doctorate] : [])];
   const steps = all
     .sort((a, b) => Number(a.start) - Number(b.start))
-    .map((s) => `<li data-stop><span class="years">${esc(s.years)}</span> <span class="org">${esc(s.org)}</span>${s.what ? ` <span class="what">${esc(s.what)}</span>` : ''}</li>`)
+    .map((s) => `<li data-stop><span class="org">${esc(s.org)}</span> <span class="years">${esc(s.years)}</span>${s.what ? ` <span class="what">${esc(s.what)}</span>` : ''}</li>`)
     .join('');
   return `<section class="section" id="path" data-band aria-labelledby="path-title">
   <h2 class="title" id="path-title" ${raise(0.12)}>Experience</h2>
@@ -421,15 +424,19 @@ function askSection(): string {
 
 function contactSection(): string {
   const photo = toggles.showPhoto
-    ? `<div class="portrait" data-rig="portrait"><picture><source srcset="./${person.photo.replace(/\.jpg$/, '.webp')}" type="image/webp"><img src="./${person.photo}" width="320" height="320" alt="${esc(person.photoAlt)}" loading="lazy" decoding="async"></picture></div>`
+    ? `<div class="portrait" data-rig="portrait"><picture><source srcset="./${person.photo.replace(/\.png$/, '.webp')}" type="image/webp"><img src="./${person.photo}" width="800" height="800" alt="${esc(person.photoAlt)}" loading="lazy" decoding="async"></picture></div>`
     : '';
   return `<section class="section contact" id="contact" data-band aria-labelledby="contact-title">
   ${photo}
   <div>
     <h2 class="title" id="contact-title" ${raise(0.12)}>${esc(contact.title)}</h2>
     <p>${esc(contact.text)}</p>
-    <p class="email">${emailLink(person.email, ' class="key key-red key-large" data-key="red"')}</p>
-    <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a> <a href="${contact.source}">${esc(contact.sourceCta)}</a></p>
+    <ul class="ways">
+      <li>${emailLink(person.email, ' class="key key-red key-large" data-key="red"', sign('gmail'))}</li>
+      <li><a class="key key-large" data-key href="${person.links.linkedin}" rel="me">${sign('linkedin')}${esc(contact.linkedinCta)}</a></li>
+      <li><a class="key key-large" data-key href="${person.links.github}" rel="me">${sign('github')}${esc(contact.githubCta)}</a></li>
+    </ul>
+    <p class="links"><a href="${contact.source}">${esc(contact.sourceCta)}</a></p>
   </div>
   <figure class="closing">
     <div class="rail" data-rig="end"><p class="visually-hidden">${esc(closing.alt)}</p></div>

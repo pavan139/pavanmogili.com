@@ -341,6 +341,8 @@ vec3 mirror(vec3 P, vec3 R, vec3 e, float rough, float open) {
   vec4 b = textureLod(uCap, capUv(P.xy + R.xy * t), log2(max(1., t * wide * uCapPx)));
   float ha = smoothstep(-6., 6., a.a - (P.z + R.z * near));
   float hb = R.z < -.03 ? 1. : smoothstep(-30., 40., b.a - (P.z + R.z * t));
+  // (a color far away reaches it paler, or polished parts would seem to be stained)
+  b.rgb = mix(vec3(dot(b.rgb, vec3(.3, .5, .2))), b.rgb, .4);
   vec3 c = mix(mix(e, b.rgb, hb), a.rgb, ha);
   return mix(c, e, smoothstep(.2, .55, R.z));
 }

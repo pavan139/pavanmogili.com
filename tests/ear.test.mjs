@@ -276,8 +276,8 @@ test('every instrument on the page has its own row, and neighbors share neither 
   const order = topics.flatMap((t) => [...t.shows.map((s) => s.rig), ...t.labs.map((l) => l.repo)]);
   const first = NAMES.indexOf(order[0]);
   assert.deepEqual(NAMES.slice(first, first + order.length), order, 'the rows are in the order of the page');
-  // (the sign and the lift are not in the row of the others)
-  const row = NAMES.filter((name) => !['offer', 'lift', 'portrait'].includes(name));
+  // (the sign and the lift stand apart from the row of the others)
+  const row = NAMES.filter((name) => !['offer', 'lift'].includes(name));
   for (let i = 1; i < row.length; i++) {
     const [a, b] = [row[i - 1], row[i]];
     assert.notEqual(bedOf(a), bedOf(b), `${a} and ${b} have the same ground`);
