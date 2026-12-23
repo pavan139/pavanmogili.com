@@ -23,7 +23,7 @@ import { HUE, M, type Surf } from '../surf';
 // ------------------------------------------------------------------ the machine, in its own frame
 /** it leans toward the viewer, who looks down on the teeth */
 const LEAN = 0.24;
-const MIDDLE_Y = 5;
+const MIDDLE_Y = 11;
 const MIDDLE_Z = 33;
 /** a plate of the ledger: how wide its body is, how high, how deep, and where its back is */
 const W = 76;
@@ -190,7 +190,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what moves
   const bodies = k.copies(BLOCKS, (b) => void b.prism(rrect(W, BODY, 2), DEPTH, M.white, { at: [0, 0, BACK], bevel: 1.1, holes: [rrect(65, 14.8, 1)] }), frame);
-  const names = new Flips(k, BLOCKS, { w: 64, h: 14, px: 11.5, time: 0.24 }, frame);
+  const names = new Flips(k, BLOCKS, { w: 64, h: 14, px: 11.5 }, frame);
   const makeTeeth = (surf: Surf) => k.copies(BLOCKS * TEETH, (b) => void b.prism(rrect(TOOTH - 0.7, TIP), DEPTH - 3, surf, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
   const keys = makeTeeth(M.white);
   const crowns = makeTeeth(M.gray);
@@ -205,9 +205,9 @@ function build(k: Kit): Rig {
     b.slab(36, 14, 9, M.steelY, { at: [0, 0, BACK - 9.6], r: 2, bevel: 0.8 });
     for (const d of [-1, 1]) b.rod([d * 10, 4, BACK - 6], [d * 10, 38, BACK - 6], 2.3, M.rod, { segs: 12 });
   }, frame);
-  const signs = new Flips(k, 2, { w: 77, h: 15, px: 11, time: 0.24 }, frame);
+  const signs = new Flips(k, 2, { w: 77, h: 15, px: 11 }, frame);
   for (const i of [0, 1]) signs.at(i, (i * 2 - 1) * HOME, -88, 50);
-  const count = new Flips(k, 1, { w: 46, h: 20.4, px: 16.5, weight: 700, time: 0.24 }, frame).at(0, COUNT_X, baseY - 0.4, FRONT - 11);
+  const count = new Flips(k, 1, { w: 46, h: 20.4, px: 16.5, weight: 700 }, frame).at(0, COUNT_X, baseY - 0.4, FRONT - 11);
 
   // ------------------------------------------------------------------ the state of it
   /** the revision both jobs read (the ledger starts with a few, so that there is a tower) */

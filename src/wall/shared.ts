@@ -2,11 +2,11 @@
 import type { Object3D } from 'three';
 import { type Builder, rrect, type V2, type V3 } from './build';
 import type { Copies, Part } from './parts';
-import { clamp, type Kit, ramp, Spring } from './rig';
+import { ease, type Kit, ramp, Spring, clamp } from './rig';
 import { HUE, M, type Surf } from './surf';
 
 // ---------------------------------------------------------------------------------------
-// Mounting plates, gauges, lamps, cables
+// Mounting plates, gauges, lamps
 // ---------------------------------------------------------------------------------------
 
 /**
@@ -38,7 +38,7 @@ export interface DialLook {
 /** A dial gauge: a turned steel can, a white face, and a needle that swings through 270 degrees. */
 export class Dial {
   readonly needle: Part;
-  readonly value = new Spring(0, 0, 90, 0.55);
+  readonly value = new Spring(0, 0, 34, 0.9);
   /** z of the face, and of the front of the ring */
   readonly face: number;
   readonly front: number;
@@ -109,43 +109,6 @@ export const lamps = (k: Kit, n: number, r = 7, hue: number = HUE.red, parent: O
     parent,
   );
 
-/** A cable whose ends move: a chain of short rods along a curve. */
-export class Cable {
-  private readonly links: Copies;
-  constructor(
-    k: Kit,
-    private readonly n: number,
-    r: number,
-    surf: Surf = M.rubber,
-    parent: Object3D = k.root,
-  ) {
-    this.links = k.copies(n, (b) => void b.cyl(r, 1, surf, { bevel: 0, segs: 10 }), parent);
-  }
-  /** From a to b. It leaves each end in the direction given there, and a longer direction makes a wider bend. */
-  set(a: V3, da: V3, b: V3, db: V3): this {
-    let [x, y, z] = a;
-    for (let i = 1; i <= this.n; i++) {
-      const t = i / this.n;
-      const s = 1 - t;
-      const w0 = s * s * s;
-      const w1 = 3 * s * s * t;
-      const w2 = 3 * s * t * t;
-      const w3 = t * t * t;
-      const at = (j: 0 | 1 | 2) => a[j] * w0 + (a[j] + da[j]) * w1 + (b[j] + db[j]) * w2 + b[j] * w3;
-      const nx = at(0);
-      const ny = at(1);
-      const nz = at(2);
-      // each link runs a little into the next, so no gap opens in a bend
-      const e = 0.06;
-      this.links.aim(i - 1, x - (nx - x) * e, y - (ny - y) * e, z - (nz - z) * e, nx + (nx - x) * e, ny + (ny - y) * e, nz + (nz - z) * e);
-      x = nx;
-      y = ny;
-      z = nz;
-    }
-    return this;
-  }
-}
-
 // ---------------------------------------------------------------------------------------
 // Text that changes
 // ---------------------------------------------------------------------------------------
@@ -154,12 +117,13 @@ export interface FlipLook {
   /** size of the bar; it is as deep as it is high */
   w: number;
   h: number;
-  /** size of the type */
+  /** size of the type; a text too long for the bar is printed smaller, and leaves `pad` free */
   px: number;
+  pad?: number;
   weight?: number;
   surf?: Surf;
   bevel?: number;
-  /** seconds for one turn */
+  /** seconds for one turn, if it is not the usual one */
   time?: number;
 }
 
@@ -234,7 +198,7 @@ export class Flips {
       if (c.turn < 1) {
         if (all) c.turn = 1;
         else if (c.wait > 0) c.wait -= dt;
-        else c.turn = Math.min(1, c.turn + dt / (this.o.time ?? 0.28));
+        else c.turn = Math.min(1, c.turn + dt / (this.o.time ?? 0.6));
         if (c.turn >= 1) {
           c.now = c.next;
           if (c.then !== null) [c.next, c.then, c.turn, c.wait] = [c.then, null, 0, 0];
@@ -263,7 +227,7 @@ export class Flips {
       for (let q = 0; q < this.n * 2; q++) on.at(q, 0, 0, -900, 0);
     }
     const p = k.print(line, o.px, o.weight ?? 600);
-    on.printFace(j, p, Math.min(o.px, (o.w - Math.min(o.h * 0.24, o.w * 0.16)) / p.w), c.x, c.y, c.z, turn, o.h / 2 + 0.3);
+    on.printFace(j, p, Math.min(o.px, (o.w - (o.pad ?? Math.min(o.h * 0.24, o.w * 0.16))) / p.w), c.x, c.y, c.z, turn, o.h / 2 + 0.3);
   }
 }
 
@@ -354,28 +318,43 @@ const toward = (a: V3, b: V3) => {
   return { x: x / len, y: y / len, z: z / len, len };
 };
 
-/** A cable hanging between two points, as points for Builder.tube. */
-export const hang = (a: V3, b: V3, sag: number, n = 18): V3[] =>
-  Array.from({ length: n + 1 }, (_, i) => {
-    const t = i / n;
-    return [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t - sag * 4 * t * (1 - t), a[2] + (b[2] - a[2]) * t];
-  });
-
 // ---------------------------------------------------------------------------------------
 // Time
 // ---------------------------------------------------------------------------------------
 
 /**
- * Where second `t` falls in a sequence that repeats: the number of the step, how far through it
- * (0 to 1), and how many times the whole sequence has been through. `steps` are in seconds.
+ * The clock of a story that is told over and over. A click takes it through the rest of the round
+ * at twice the speed: it gathers it slowly, and slows down again when the next round begins.
  */
-export function beat(t: number, steps: readonly number[]): { i: number; k: number; round: number } {
-  const all = steps.reduce((a, b) => a + b, 0);
-  const round = Math.floor(t / all);
-  let rest = t - round * all;
-  for (let i = 0; i < steps.length; i++) {
-    if (rest < steps[i]!) return { i, k: rest / steps[i]!, round };
-    rest -= steps[i]!;
+export class Round {
+  /** seconds into the round, and how many rounds there have been */
+  at = 0;
+  n = 0;
+  private pace = 1;
+  private hurry = false;
+  constructor(private readonly end: number) {}
+  /** Goes on, and says how many seconds of the story went by. */
+  step(dt: number): number {
+    this.pace = ease(this.pace, this.hurry ? 2 : 1, 2.5, dt);
+    const by = dt * this.pace;
+    this.at += by;
+    if (this.at >= this.end) {
+      this.at -= this.end;
+      this.n++;
+      this.hurry = false;
+    }
+    return by;
   }
-  return { i: steps.length - 1, k: 1, round };
+  /** A click. Before the moment `first` there is nothing to see yet, so it goes straight there. */
+  press(first: number): void {
+    if (this.at < first) this.at = first;
+    else this.hurry = true;
+  }
+}
+
+/** How far something has fallen (0 to 1) after the part `k` of its time. It bounces once. */
+export function falling(k: number, bounce = 0.1): number {
+  if (k <= 0.72) return (Math.max(0, k) / 0.72) ** 2;
+  const u = clamp((k - 0.72) / 0.28);
+  return 1 - bounce * u * (1 - u);
 }

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
  * Serves dist/ the way Cloudflare Pages does, so tests and Lighthouse see production
- * behaviour rather than `vite preview`:
+ * behavior rather than `vite preview`:
  *
  *  - applies dist/_headers (same syntax: path patterns with * and :placeholders, rules
  *    merged in file order, duplicate names joined with ", ", "! Name" detaches), so the CSP

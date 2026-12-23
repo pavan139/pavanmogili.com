@@ -1,9 +1,8 @@
 /** Things that move: single parts, and many copies of one solid drawn together. */
-import { Color, InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, type RawShaderMaterial } from 'three';
+import { InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, type RawShaderMaterial } from 'three';
 import { discard } from './build';
 import type { Print } from './labels';
 
-const _c = new Color();
 const attr = (g: InstancedBufferGeometry, name: string, n: number, fill: readonly [number, number, number, number]): Float32Array => {
   const a = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) a.set(fill, i * 4);
@@ -163,7 +162,7 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     return this;
   }
 
-  /** (label sheets, see Kit.labels) Print a line on one: its middle at x, y, and its height in px. */
+  /** (label sheets, see Kit.prints) Print a line on one: its middle at x, y, and its height in px. */
   print(i: number, p: Print, px: number, x: number, y: number, z: number): this {
     this.uvs ??= attr(this.geometry, 'iUv', this.max, [0, 0, 1, 1]);
     const was = this.lines[i];
@@ -218,5 +217,3 @@ export class Part extends Copies {
     return this.glow(0, v);
   }
 }
-
-export const hex = (r: number, g: number, b: number): number => _c.setRGB(r, g, b).getHex();

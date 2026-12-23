@@ -7,8 +7,9 @@
  * trays below hold what the same 36 questions give without a router, to the same scale.
  *
  * The totals are those of the project's README, where responses and costs are simulated. It does
- * not say which question goes to which model or what one of them costs, so the order of the balls
- * comes from repeatable dice and the budget goes down evenly.
+ * not say which question goes to which model, so the order of the balls comes from repeatable dice.
+ * A question for the small model takes 1.5 units (54 for all 36), and those for the large model
+ * share the rest of what was spent.
  */
 import { circle, rrect, sector, type V2, type V3 } from '../build';
 import type { Copies } from '../parts';
@@ -195,7 +196,7 @@ function build(k: Kit): Rig {
   });
   s.label(`solved of ${QUESTIONS}`, 10, { at: [-174, ROWS[0] + 10.5, PLATE], ink: 'light' });
   // (they hide the balls that roll out of the top tray)
-  const counts = new Flips(k, RESULTS.length, { w: 23, h: 20, px: 12.5, time: 0.16 });
+  const counts = new Flips(k, RESULTS.length, { w: 23, h: 20, px: 12.5 });
   RESULTS.forEach(({ solved }, row) => counts.at(row, -164, ROWS[row]! - 5, PLATE + 14).show(row, String(solved)));
 
   // ------------------------------------------------------------------ the budget
@@ -231,6 +232,12 @@ function build(k: Kit): Rig {
   /** 1 for the large model; questions of a kind often come one after the other */
   const side: number[] = [];
   for (let n = 0; n < QUESTIONS; n++) side.push(n > 0 && roll() < 0.72 ? side[n - 1]! : roll() < 0.5 ? 1 : 0);
+  /** what is spent before question n, in units */
+  const cheap = RESULTS[2].spent / QUESTIONS;
+  const toLarge = side.filter((q) => q).length;
+  const dear = (RESULTS[0].spent - cheap * (QUESTIONS - toLarge)) / toLarge;
+  const spentAt = [0];
+  for (const q of side) spentAt.push(spentAt.at(-1)! + (q ? dear : cheap));
 
   // On the collector a ball from the small model has to come half way between two from the large one.
   const longer = solvedWays[1]!.length - solvedWays[0]!.length;
@@ -285,8 +292,11 @@ function build(k: Kit): Rig {
   function draw(f: Frame, all: boolean): void {
     counts.show(0, String(moveBalls())).step(f.dt, all);
 
-    const spent = clamp((clock - START - 0.2) / (QUESTIONS * EVERY));
-    const high = Math.max(1 - spent, ramp(REFILL, END - 0.1, clock)) * BUDGET * perUnit;
+    // each question is paid for in the moment after it has dropped
+    const paid = clamp((clock - START - 0.2) / EVERY, 0, QUESTIONS);
+    const whole = Math.min(QUESTIONS - 1, Math.floor(paid));
+    const spent = mix(spentAt[whole]!, spentAt[whole + 1]!, clamp((paid - whole) * 1.6));
+    const high = Math.max(1 - spent / BUDGET, ramp(REFILL, END - 0.1, clock)) * BUDGET * perUnit;
     column.at(0, slotX, zero + high / 2 - 3, gauge.z - 4).stretch(0, 0, high);
 
     // the flap turns when one ball has left it and the next is about to drop

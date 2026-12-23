@@ -1,5 +1,7 @@
 # pavanmogili.com
 
+[![The first screen: the name in solid letters beside a language model built as a machine](public/og.png)](https://pavanmogili.com/)
+
 The personal site of Pavan Reddy Mogili: a one-page portfolio in which every section has a
 working 3D instrument that shows how a part of an LLM application behaves. The first one is a
 small language model that runs in the page. The site is static: no server, no trackers, no
@@ -14,8 +16,10 @@ third-party requests.
 - **The language model.** The first screen shows a transformer with 111,216 weights at work. It
   was trained on the 22 definitions further down the page, and it writes them token by token in
   the browser. The keys show its attention, the pins its feed-forward activations, and the drums
-  its likeliest next tokens, all read from the numbers it computed. A slider sets the
-  temperature.
+  its likeliest next tokens, all read from the numbers it computed. Pointing at a key prints
+  which token looks at which, and how much. The third head of layer 4 has learned to look one
+  token back, so its high keys form a diagonal. A slider sets the temperature, and the odds on
+  the drums change with it.
 - **The instruments.** One stands beside each selected project, each group of concepts, each lab,
   the career path and the search, and one closes the page. They read their numbers from
   `src/content.ts`, from files the projects published, or work them out as they run: the PlanDesk

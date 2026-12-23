@@ -333,7 +333,8 @@ void main() {
     base *= .97 + .05 * (noise(vL.xy * .9) * .5 + noise(vL.xy * .31 + 4.) * .5);
   } else if (G == 9) {
     emit = base * vS.x * 8. * vGlow;
-    base *= .55;
+    // (colored glass with no light behind it is dark)
+    base *= mix(.1, .55, min(vGlow, 1.));
     rough = .25;
   } else if (G == 10) {
     base = lin(textureGrad(uPic, vUv, ux, uy).rgb);
@@ -368,11 +369,19 @@ void main() {
   float nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.);
   float a = clamp(rough * rough + uSoft * .3, .004, 1.);
   vec3 F = f0 + (1. - f0) * pow5(1. - vh);
-  col += F * ggx(nh, a) * vis(nl, nv, a) * nl * lit * uKey * PI * mix(1., sq(rough * rough / a), .6);
+  // (brushed and turned metal keeps its grain where it faces the soft box: it must not burn out
+  // to white, or it would look like the enamel; polished rods keep their shine)
+  float worked = metal * smoothstep(.16, .22, vS.x);
+  col += F * ggx(nh, a) * vis(nl, nv, a) * nl * lit * uKey * PI * mix(1., sq(rough * rough / a), .6) * mix(1., .6, worked);
 
   vec3 R = reflect(-V, coat > .05 && metal < .3 ? G0 : N);
   vec2 k = envFit(rough, nv);
-  if (metal > .3 || coat < .05) col += mirror(vP, R, rough, open) * (f0 * k.x + k.y);
+  if (metal > .3 || coat < .05) {
+    vec3 seen = mirror(vP, R, rough, open);
+    float hi = max(seen.r, max(seen.g, seen.b));
+    float held = hi < .5 ? hi : .5 + (hi - .5) / (1. + (hi - .5) / .6);
+    col += seen * mix(1., held / max(hi, 1e-3), worked) * (f0 * k.x + k.y);
+  }
   if (coat > .05) {
     float fc = (.04 + .96 * pow5(1. - nv)) * coat;
     float ca = .012 + uSoft * .3;
@@ -417,7 +426,7 @@ void main() {
   float nl = max(dot(N, uL), 0.);
   float lit = inLight(shUv(vP + N), vP.z + 1.);
   vec3 c = vG == 9
-    ? base * (vS.x * 8. * vGlow + .3)
+    ? base * (vS.x * 8. * vGlow + mix(.06, .3, min(vGlow, 1.)))
     : base * (skyFrom(N) * .8 + uKey * nl * lit) * mix(1., .8, vS.y);
   frag = vec4(min(c, vec3(12.)), vP.z);
 }

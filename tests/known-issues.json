@@ -1,4 +1,10 @@
 {
-  "$note": "Findings of html-validate that `npm run check` tolerates. Each entry needs a rule and a note that says why. The check prints a reminder when an entry no longer matches, so remove it then.",
-  "html-validate": []
+  "$note": "Findings of html-validate that `npm run check` tolerates. Each entry needs a rule and a note that says why, and with a message it tolerates only that one. The check prints a reminder when an entry no longer matches, so remove it then.",
+  "html-validate": [
+    {
+      "rule": "no-redundant-role",
+      "message": "Redundant role \"list\" on <ul>",
+      "note": "Safari stops announcing a list once its bullets are taken away in the style sheet; the role brings that back"
+    }
+  ]
 }

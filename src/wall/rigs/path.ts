@@ -13,7 +13,7 @@
  */
 import { path } from '../../content';
 import { type Builder, rrect, sector, type V3 } from '../build';
-import { clamp, ease, eyeDistance, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { clamp, eyeDistance, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips } from '../shared';
 import { M, type Surf } from '../surf';
 
@@ -36,7 +36,7 @@ interface Pin {
   /** where it is in the ripple */
   phase: number;
   /** how far the pointer has drawn it out, 0 to 1 */
-  up: number;
+  up: Spring;
 }
 
 // Everything is drawn in units: 1 px each on a wide page, less on a narrow one.
@@ -50,8 +50,8 @@ const TRAY = { tilt: 0.87, d: 26, t: 8, pitch: 26, lift: 17 };
 const PIN = { rows: 4, pitch: 6, low: 2.2, high: 10.5 };
 /** about how far apart the feet of the rail stand */
 const SPAN = 130;
-/** the carriage's top speed, in px a second */
-const SPEED = 800;
+/** the carriage's top speed, in px a second: on a narrow page it has to keep up with the reader */
+const SPEED = { wide: 450, narrow: 600 };
 /** the marks on the tape between the shafts, from which a carriage reads its place */
 const MARK: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
 
@@ -172,7 +172,7 @@ function build(k: Kit): Rig {
           const x = (c - (cols - 1) / 2) * PIN.pitch;
           const back = (r - (PIN.rows - 1) / 2) * PIN.pitch;
           const y = TRAY.lift + l * TRAY.pitch + back * cos;
-          pins.push({ x: p.x + x * u, y: p.y + y * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, phase: x / 11 + r * 0.5 + l * 1.1, up: 0 });
+          pins.push({ x: p.x + x * u, y: p.y + y * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, phase: x / 11 + r * 0.5 + l * 1.1, up: new Spring(0, 0, 90) });
         }
   });
   const side = PIN.pitch * 0.82;
@@ -215,7 +215,8 @@ function build(k: Kit): Rig {
       const all = f.calm || !placed;
       placed = true;
       const wish = f.calm ? end : called >= 0 ? stops[called]! : follow(f);
-      goal = all ? wish : goal + clamp(wish - goal, -SPEED * f.dt, SPEED * f.dt);
+      const far = SPEED[wide ? 'wide' : 'narrow'] * f.dt;
+      goal = all ? wish : goal + clamp(wish - goal, -far, far);
       run.to = goal;
       run.step(f.dt);
       // (a spring takes a second over the last twentieth of a px, which nobody can see)
@@ -237,16 +238,16 @@ function build(k: Kit): Rig {
       for (let i = 0; i < pins.length; i++) {
         const p = pins[i]!;
         const d = near ? Math.hypot(p.x - f.pointer.x, p.y - f.pointer.y) / 34 : 1;
-        const up = d < 1 ? (1 - d * d) ** 2 : 0;
-        if (all) p.up = 0;
-        else if (Math.abs(up - p.up) > 1e-3) {
-          p.up = ease(p.up, up, 11, f.dt);
+        p.up.to = d < 1 ? (1 - d * d) ** 2 : 0;
+        if (all) p.up.set(0);
+        else if (!p.up.still) {
+          p.up.step(f.dt);
           busy = true;
         }
         const here = ramp(stops[p.step]! - 150, stops[p.step]! - 10, s);
         const wave = 0.5 + 0.5 * Math.sin(p.phase - s / 45);
         const crest = wave * mix(0.55, 1, Math.exp(-(((p.s - s) / 70) ** 2)));
-        const out = mix(mix(PIN.low, PIN.high, here * crest), PIN.high, p.up) * u;
+        const out = mix(mix(PIN.low, PIN.high, here * crest), PIN.high, p.up.x) * u;
         field.slide(i, p.x, p.y + out * sin);
         field.lift(i, p.z + out * cos);
       }

@@ -6,7 +6,7 @@
  * presses the catch, the hatch opens, and the documents of that cluster rise. The counters show
  * what the project measured: recall@5 against exhaustive search for one, two and all eight
  * clusters, each with the limit on candidates it was run with. Nothing was measured in between,
- * and there the counters are blank. With all eight open, the index is exhaustive search.
+ * and there the counters say so. With all eight open, the index is exhaustive search.
  *
  * The cups are in the order in which they are probed. How many documents each one holds is not
  * recorded, so what rises is the top of a heap and not a count.
@@ -14,8 +14,8 @@
  * Source: sources/readmes/hard-negative-retrieval.md, "Index setting" (the table).
  */
 import type { Builder, V2 } from '../build';
-import { SIZE, Spring, clamp, dice, mix, ramp, type Kit, type Rig, type RigModule } from '../rig';
-import { Flips, plate } from '../shared';
+import { SIZE, Spring, dice, mix, ramp, type Kit, type Rig, type RigModule } from '../rig';
+import { Flips, Round, plate } from '../shared';
 import { HUE, M } from '../surf';
 
 const CLUSTERS = 8;
@@ -26,15 +26,41 @@ const MEASURED: Record<number, { candidates: string; recall: string }> = {
   8: { candidates: '96', recall: '1.00' },
 };
 
-/** seconds: when the arm sets out for each cluster, slowly for the ones that were measured */
-const PROBE = [0.6, 2.7, 4.9, 5.55, 6.2, 6.85, 7.5, 8.15];
-/** the arm is there, and has pressed the catch */
-const THERE = 0.42;
-const PRESSED = 0.56;
-/** the documents sink back, and then the hatches close */
-const SINK = 12;
-const CLOSE = 12.4;
-const END = 13.5;
+/**
+ * Seconds: when the arm sets out for each cluster. The ones that were measured stand for a while,
+ * the others follow on an even beat.
+ */
+const PROBE = [0.4, 2.9, 5.3, 6.2, 7.1, 8, 8.9, 9.8] as const;
+/**
+ * What each probe sets going, in seconds after that, one thing while the one before comes to rest:
+ * the arm swings over, sinks onto the catch and lets go of it, the hatch turns up, the documents
+ * rise behind it, and the counters turn from the top down.
+ */
+const PRESS = 0.46;
+const RELEASE = 0.86;
+const HATCH = 0.72;
+const RISE = 0.98;
+const COUNT = 1.1;
+/** how long the arm takes from cluster to cluster, a catch down or up, and a hatch or a heap */
+const SWING = 0.72;
+const LEAN = 0.36;
+const TURN = 0.9;
+/** and when all of it is at rest */
+const SETTLED = 1.9;
+/** cup after cup the documents sink back and the hatch closes over them; then the counters clear */
+const SINK = 14.2;
+const CLOSE = SINK + 0.28;
+const WAVE = 0.07;
+const HOME = 14.9;
+const CLEAR = 15.3;
+const END = 16.4;
+/** from when to when nothing moves (the last time runs on into the next round) */
+const PAUSES = [
+  [PROBE[0] + SETTLED, PROBE[1]],
+  [PROBE[1] + SETTLED, PROBE[2]],
+  [PROBE[7] + SETTLED, SINK],
+  [SINK + SETTLED, END + PROBE[0]],
+] as const;
 
 /** the middle of the ring, and the ring of cups */
 const AT = { x: -62, y: 0 };
@@ -79,7 +105,8 @@ function build(k: Kit): Rig {
     b.prism(half, 2.4, M.black, { bevel: 0.6, back: true });
     b.cyl(2, 15, M.rod, { at: [-7.5, 0, 1.2], rot: [0, Math.PI / 2, 0], segs: 10 });
   });
-  const open = cups.map(() => new Spring(0, 0, 150, 0.62));
+  /** a closed hatch opens a crack under the pointer */
+  const ajar = cups.map(() => new Spring(0));
 
   // the top of a heap: three documents in the hollows between seven, as fruit lies in a bowl
   const heaps = k.copies(CLUSTERS, (b) => {
@@ -89,7 +116,6 @@ function build(k: Kit): Rig {
   });
   const roll = dice(5);
   const turned = cups.map(() => roll() * Math.PI);
-  const rise = cups.map(() => new Spring(0, 0, 90, 0.7));
 
   // ------------------------------------------------------------------ the query and its arm
   const catches = k.copies(CLUSTERS, (b) => void b.cyl(2.6, 60, M.rod, { at: [0, 0, -60], bevel: 0.8, segs: 12 }));
@@ -118,53 +144,59 @@ function build(k: Kit): Rig {
     { y: -83, h: 38, px: 27 },
   ].map(({ y, h, px }) => {
     for (const d of [-1, 1]) s.box(4, h * 0.45, 27, M.steel, { at: [X + d * 52, y, 13.5 + DECK / 2], bevel: 0.8 });
-    return new Flips(k, 1, { w: 98, h, px, time: 0.35 }).at(0, X, y, DECK + 18);
+    return new Flips(k, 1, { w: 98, h, px, pad: 18 }).at(0, X, y, DECK + 18);
   });
-  s.label('Clusters searched', 11.5, { at: [X, 97, DECK], ink: 'light', align: 'center' });
-  s.label('Candidate limit', 11.5, { at: [X, 30, DECK], ink: 'light', align: 'center' });
-  s.label('Recall@5 against', 11.5, { at: [X, -36, DECK], ink: 'light', align: 'center' });
-  s.label('exhaustive search', 11.5, { at: [X, -50, DECK], ink: 'light', align: 'center' });
+  s.label('clusters searched', 11.5, { at: [X, 97, DECK], ink: 'light', align: 'center' });
+  s.label('candidate limit', 11.5, { at: [X, 30, DECK], ink: 'light', align: 'center' });
+  // (a little to the right, clear of the open hatch beside it)
+  s.label('recall@5 against', 11.5, { at: [X + 5, -36, DECK], ink: 'light', align: 'center' });
+  s.label('exhaustive search', 11.5, { at: [X + 5, -50, DECK], ink: 'light', align: 'center' });
 
-  let clock = 0;
+  const round = new Round(END);
   let settled = false;
   /** the cup under the pointer, or -1 */
   let over = -1;
 
   function show(dt: number, all: boolean): void {
-    const step = (v: Spring, to: number) => ((v.to = to), all ? v.set(to).x : v.step(dt));
+    const t = round.at;
     let searched = 0;
     let turn = 0;
     let press = 0;
     PROBE.forEach((from, i) => {
-      const t = clock - from;
-      if (t > PRESSED) searched = i + 1;
-      turn += ramp(0, THERE, t) * (i ? 1 : 0.5);
-      const down = ramp(THERE, PRESSED, t) * (1 - ramp(PRESSED + 0.06, PRESSED + 0.2, t));
-      press = Math.max(press, down);
+      const since = t - from;
+      if (since > COUNT) searched = i + 1;
+      turn += ramp(0, SWING, since) * (i ? 1 : 0.5);
+      const down = ramp(PRESS, PRESS + LEAN, since) - ramp(RELEASE, RELEASE + LEAN, since);
+      press += down;
       catches.at(i, AT.x + Math.cos(angle(i)) * CATCH.r, AT.y + Math.sin(angle(i)) * CATCH.r, CATCH.z - down * 5);
     });
     // on from the last one to where it started
-    turn += ramp(CLOSE, CLOSE + 0.6, clock) * 0.5;
+    turn += ramp(HOME, HOME + SWING, t) * 0.5;
     hub.rotation.z = Math.PI / 2 - (turn * Math.PI) / 4;
     arm.rotation.y = press * 0.12;
 
     cups.forEach((c, i) => {
-      const at = clock - i * 0.05;
-      const isOpen = clock > PROBE[i]! + PRESSED && at < CLOSE;
-      const a = step(open[i]!, isOpen ? 1 : i === over ? 0.13 : 0) * 1.8;
+      const since = t - PROBE[i]!;
+      const back = t - i * WAVE;
+      const open = ramp(HATCH, HATCH + TURN, since) - ramp(CLOSE, CLOSE + TURN, back);
+      const peek = ajar[i]!;
+      peek.to = i === over ? 0.13 : 0;
+      const a = mix(all ? peek.set(0).x : peek.step(dt), 1, open) * 1.8;
       for (const d of [0, 1]) {
         const side = LEAF + d * Math.PI;
-        leaves.pose(i * 2 + d, c.x + Math.cos(side) * CUP.bore, c.y + Math.sin(side) * CUP.bore, CUP.top + 0.3, Math.max(0, a), 0, side + Math.PI / 2);
+        leaves.pose(i * 2 + d, c.x + Math.cos(side) * CUP.bore, c.y + Math.sin(side) * CUP.bore, CUP.top + 0.3, a, 0, side + Math.PI / 2);
       }
       // the documents wait until the hatch is out of their way, and are down before it closes
-      const up = clamp(step(rise[i]!, a > 1 && at < SINK ? 1 : 0), 0, 1.2);
+      const up = ramp(RISE, RISE + TURN, since) - ramp(SINK, SINK + TURN, back);
       heaps.pose(i, c.x, c.y, mix(DECK + 6, DECK + 26, up), 0, 0, turned[i]!);
     });
 
-    const m = MEASURED[clock > CLOSE ? 0 : searched];
-    flips[0]!.show(0, `${clock > CLOSE ? 0 : searched} of ${CLUSTERS}`);
-    flips[1]!.show(0, m?.candidates ?? '');
-    flips[2]!.show(0, m?.recall ?? '');
+    const shown = t > CLEAR ? 0 : searched;
+    const m = MEASURED[shown];
+    const none = shown ? 'not measured' : '';
+    flips[0]!.show(0, `${shown} of ${CLUSTERS}`);
+    flips[1]!.show(0, m?.candidates ?? none, WAVE);
+    flips[2]!.show(0, m?.recall ?? none, WAVE * 2);
     for (const f of flips) f.step(dt, all);
   }
 
@@ -175,21 +207,20 @@ function build(k: Kit): Rig {
         // two of the eight are open: one can see both what was searched and what was not
         if (settled) return false;
         settled = true;
-        clock = PROBE[2]! - 0.1;
+        round.at = PROBE[2] - 0.1;
         show(0, true);
         return false;
       }
       settled = false;
       over = f.pointer.over ? cups.findIndex((c) => Math.hypot(c.x - f.pointer.x, c.y - f.pointer.y) < CUP.r) : -1;
-      clock += f.dt;
-      if (clock > END) clock = 0;
-      show(f.dt, false);
+      show(round.step(f.dt), false);
       return true;
     },
     press() {
-      // on to the next cluster at once, unless the arm is still busy with one
-      if (PROBE.some((from) => clock > from && clock < from + PRESSED + 0.2)) return;
-      clock = Math.max(clock, PROBE.find((from) => from > clock) ?? SINK);
+      // a pause is over at once, and what is under way goes on faster
+      const pause = PAUSES.find(([from, to]) => round.at > from && round.at < to);
+      if (pause) round.at = pause[1];
+      else round.press(PROBE[0]);
     },
   };
 }

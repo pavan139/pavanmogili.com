@@ -11,5 +11,5 @@
     "skipLibCheck": true,
     "types": ["vite/client"]
   },
-  "include": ["src", "vite.config.ts", "types"]
+  "include": ["src", "bench", "vite.config.ts", "types"]
 }

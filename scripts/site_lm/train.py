@@ -5,20 +5,29 @@ heart: given a term, it writes the definition one token at a time. The page runs
 browser (src/lm/model.ts) and draws its attention, activations and next-token probabilities.
 
 Run it by hand after a definition changes, then check the result in the browser's engine. It
-takes a minute or two on two CPU cores, and both output files are committed:
+takes a few minutes, and both output files are committed:
 
     pip install "jax[cpu]" optax numpy
     python scripts/site_lm/train.py
     node --test tests/site-lm.test.mjs
+
+The seed is chosen from ten. All ten models write every definition word for word, but which head
+learns what is left to chance, and with this one the third head of layer 4 looks at the token
+before, which is easy to follow on the page. If the test says that it no longer does, try the
+next seed.
 """
 
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 from collections import Counter
 from pathlib import Path
+
+# On one core sums are added up in the same order every time, so a seed gives the same model again.
+os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
 
 import jax
 import jax.numpy as jnp
@@ -31,7 +40,7 @@ OUT = ROOT / "src/generated/site-lm.json"  # the weights go beside it, in site-l
 LAYERS, HEADS, DIM, FF, CTX = 4, 4, 48, 144, 128
 HEAD = DIM // HEADS
 THETA = 100.0  # base of the rotary frequencies; the usual 10,000 is for far longer texts
-SEED, STEPS, LEARNING_RATE, WEIGHT_DECAY = 0, 1500, 3e-3, 0.3
+SEED, STEPS, LEARNING_RATE, WEIGHT_DECAY = 9, 1500, 3e-3, 0.3
 NOISE = 0.15  # share of the tokens it reads that are swapped for others while it trains
 
 Params = dict[str, jax.Array]

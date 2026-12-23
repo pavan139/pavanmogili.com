@@ -2,7 +2,7 @@
  * PlanDesk: a saved test case, replayed.
  *
  * The question arrives on a bar, and the year in it stands out. The editions for that year come
- * forward on the rack, the cited pages rise out of them, and the quotation in the answer is
+ * forward on the rack, the cited pages rise out of them, and the quote in the answer is
  * compared with the page letter by letter. Then the two drums turn to the recorded outcomes,
  * with the publications and without them.
  *
@@ -25,9 +25,9 @@ const YEARS = [2024, 2025] as const;
 const PULL = 0.9;
 const RAISE = 1.7;
 const READ = 2.5;
-const FLIP = 0.5;
-const PER_LETTER = 0.055;
-const HOLD = 5;
+const FLIP = 0.4;
+const PER_LETTER = 0.034;
+const HOLD = 8;
 /** the time a case takes to clear the desk */
 const LEAVE = 0.8;
 
@@ -59,7 +59,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ where things go
   const cols = small ? 15 : 30;
-  const barH = small ? 62 : 50;
+  const barH = small ? 60 : 50;
   const barY = top - barH / 2;
   const bookW = small ? 51 : 112;
   const bookH = small ? 88 : 164;
@@ -67,25 +67,28 @@ function build(k: Kit): Rig {
   const pitch = small ? 57 : 122;
   const rise = small ? 21 : 40;
   const rackH = bookH + rise + (small ? 22 : 30);
-  const rackY = top - barH - (small ? 10 : 14) - rackH / 2;
+  const gap = small ? 8 : 14;
+  const rackY = top - barH - gap - rackH / 2;
   const shelf = rackY - rackH / 2 + (small ? 13 : 17);
   const bookY = shelf + bookH / 2;
   const bookX = (i: number) => (i - 2.5) * pitch;
 
   const cell = small ? 23.2 : 24.4;
   const key = { w: cell - 1.8, h: small ? 30 : 34 };
-  const deckH = small ? 130 : 162;
-  const deckY = rackY - rackH / 2 - (small ? 10 : 14) - deckH / 2;
+  const deckH = small ? 138 : 162;
+  const deckY = rackY - rackH / 2 - gap - deckH / 2;
+  /** (in a small window the rail under the keys leans over the print below it: more room there) */
+  const keysY = deckY + (small ? 4 : 0);
   /** the two rows stand apart until the letters in them have been compared */
   const apart = small ? 7 : 9;
-  const rowY = [deckY + key.h / 2 + 1.5 + apart, deckY - key.h / 2 - 1.5 - apart] as const;
+  const rowY = [keysY + key.h / 2 + 1.5 + apart, keysY - key.h / 2 - 1.5 - apart] as const;
   const colX = (c: number) => (c - (cols - 1) / 2) * cell;
   const deck = 9;
   const keyZ = deck + key.h / 2 + 3;
 
   const drumH = small ? 26 : 36;
   const drumW = small ? W - 108 : W / 2 - 14;
-  const outTop = deckY - deckH / 2 - (small ? 9 : 14);
+  const outTop = deckY - deckH / 2 - (small ? 7 : 14);
 
   // ------------------------------------------------------------------ what never moves
   // the rack: a back plate, a ledge, and two bars that keep the books in
@@ -103,9 +106,9 @@ function build(k: Kit): Rig {
   // the comparator: two rows of letter keys, the bar they close on, and the rails of the head
   s.slab(W, deckH, deck, M.graphite, { at: [0, deckY, 0], r: 5, bevel: 1.2 });
   const small12 = small ? 11 : 12;
-  s.label('Quotation in the answer', small12, { at: [-W / 2 + 15, deckY + deckH / 2 - (small ? 14 : 20), deck], ink: 'light', weight: 500 });
+  s.label('Quote in the answer', small12, { at: [-W / 2 + 15, deckY + deckH / 2 - (small ? 14 : 20), deck], ink: 'light', weight: 500 });
   s.label('Page in the publication', small12, { at: [-W / 2 + 15, deckY - deckH / 2 + (small ? 7 : 12), deck], ink: 'light', weight: 500 });
-  s.box(cols * cell + 4, 2.6, keyZ - deck, M.steel, { at: [0, deckY, deck + (keyZ - deck) / 2], bevel: 0.6 });
+  s.box(cols * cell + 4, 2.6, keyZ - deck, M.steel, { at: [0, keysY, deck + (keyZ - deck) / 2], bevel: 0.6 });
   const railY = [rowY[0] + key.h / 2 + 5, rowY[1] - key.h / 2 - 5] as const;
   const railZ = keyZ + key.h / 2 - 3;
   for (const y of railY) {
@@ -175,7 +178,7 @@ function build(k: Kit): Rig {
   const yearUp = new Spring(0, 0, 160, 0.6);
 
   // ------------------------------------------------------------------ the letters
-  const keys = new Flips(k, cols * 2, { ...key, px: small ? 16 : 18, time: 0.26 });
+  const keys = new Flips(k, cols * 2, { ...key, px: small ? 16 : 18 });
   /** which columns agree, and how far each has closed */
   const shut = new Float32Array(cols);
   const shutNow = new Float32Array(cols);
@@ -197,7 +200,7 @@ function build(k: Kit): Rig {
   const glide = (to: number, seconds: number) => void Object.assign(way, { from: headX.x, to, at: clock, end: clock + seconds });
 
   // ------------------------------------------------------------------ the outcome drums
-  const drums = new Flips(k, 2, { w: drumW - 16, h: drumH, px: small ? 14 : 17, time: 0.5 });
+  const drums = new Flips(k, 2, { w: drumW - 16, h: drumH, px: small ? 14 : 17 });
   outs.forEach((o, i) => drums.at(i, o.x, o.y, outZ));
 
   // ------------------------------------------------------------------ playing a case
@@ -219,7 +222,7 @@ function build(k: Kit): Rig {
   /** the case that comes next, while this one clears the desk, and when it began to */
   let next = -1;
   let leftAt = 0;
-  /** every line of every quotation of this case, and the page it is on */
+  /** every line of every quote of this case, and the page it is on */
   let script: { text: string; page: number }[] = [];
 
   function load(i: number): void {
@@ -315,7 +318,7 @@ function build(k: Kit): Rig {
     const text = script[line]?.text ?? '';
     const pad = Math.floor((cols - text.length) / 2);
     const since = clock - lineAt - FLIP;
-    if (line < 0 || since > text.length * PER_LETTER + 0.35) {
+    if (line < 0 || since > text.length * PER_LETTER + 0.25) {
       line++;
       lineAt = clock;
       if (line >= script.length) {
@@ -325,6 +328,8 @@ function build(k: Kit): Rig {
         return;
       }
       show(script[line]!.text);
+      // (its result stands out against the other one, so it says what it is waiting for)
+      drums.show(0, `Checking line ${line + 1} of ${script.length}`);
       glide(colX(Math.floor((cols - script[line]!.text.length) / 2)) - cell, FLIP);
       return;
     }
@@ -406,6 +411,8 @@ function build(k: Kit): Rig {
         // one full line, checked, and the outcomes
         if (settled) return false;
         settled = true;
+        // (a case that was on its way is here at once)
+        if (next >= 0) load(next);
         line = script.reduce((best, q, i) => (q.text.length > script[best]!.text.length ? i : best), 0);
         const text = script[line]!.text;
         show(text);
@@ -414,9 +421,13 @@ function build(k: Kit): Rig {
         headX.to = colX(cols - 1) + cell * 1.1;
         outcomes(parsed[which]!.outcomes);
         done = true;
+        // it goes on from here when things move again: the pages are up, and the line has been read
+        clock = lineAt = Math.max(clock, READ);
+        way.end = 0;
         draw(f, true);
         return false;
       }
+      settled = false;
       advance(f.dt);
       draw(f, false);
       return true;

@@ -13,8 +13,8 @@
  * it. The latches go by that rule too. When they close is worked out from when the plates land.
  */
 import type { V2 } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips, Track } from '../shared';
+import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { Flips, Round, Track } from '../shared';
 import { HUE, M } from '../surf';
 
 /** The machines, round the ring. The gate comes down between the first two and the others. */
@@ -26,12 +26,15 @@ const MAJORITY = Math.floor(RING.length / 2) + 1;
 /** what a counter says when this many machines have an entry */
 const SHARE = RING.map((_, i) => `${i + 1} of ${RING.length}`);
 
-/** Seconds from the start of a round, and how long the gate and a plate are on their way. */
-const AT = { split: 0.5, write: 1.8, copy: 2.75, elect: 3.9, newWrite: 4.3, newCopy: 5.25, heal: 8.6, retract: 9.7, repair: 10.1, sink: 13.1, end: 14 } as const;
-const GATE_TIME = 1.2;
-const CARRY = 0.85;
+/** Seconds from the start of a round, and how long the gate, a plate and a latch are on their way. */
+const AT = { split: 0.4, write: 1.6, copy: 2.95, elect: 4.2, newWrite: 4.7, newCopy: 6.05, heal: 9.5, stepDown: 11.1, retract: 11.2, repair: 11.6, sink: 17, end: 18.6 } as const;
+const GATE_TIME = 1.9;
+const CARRY = 1.3;
+const SWING = 0.8;
+/** seconds a flag takes to turn */
+const TURN = 0.7;
 /** The state for a still picture: the split, one entry open and the other latched. */
-const TELLING = 7.6;
+const TELLING = 9;
 
 const BASE = 5;
 /** a machine: how high its deck is, and the top of the plates that always lie on it */
@@ -55,9 +58,9 @@ const FLAG = { w: 46, h: 16, t: 3, z: 26, px: 11.5 };
 interface Trip {
   t: number;
   d: number;
-  way: Track;
-  /** z at both ends, and how far the plate is turned on edge there */
-  z: readonly [number, number];
+  way: readonly V2[];
+  /** z where it starts, while it is carried and where it ends, and how far it is turned on edge at both ends */
+  z: readonly [number, number, number];
   turn: readonly [number, number];
   /** its place in the stack it travels with */
   layer: number;
@@ -138,6 +141,7 @@ function build(k: Kit): Rig {
           const a = ((i + off) / GATE.teeth) * Math.PI * 2;
           teeth.push([r * Math.cos(a), r * Math.sin(a)]);
         }
+      b.teeth = GATE.teeth;
       b.prism(teeth, 9, M.rod, { bevel: 0.9, back: true });
       b.cyl(7, 13, M.turned, { segs: 20 });
     },
@@ -154,12 +158,12 @@ function build(k: Kit): Rig {
       s.box(3.4, 54, 26, M.steelY, { at: [mid + d * (w / 2 + 2.6), y, BASE + 13], bevel: 0.8 });
     }
   }
-  const path = (...p: readonly V2[]) => new Track(p.map(([x, y]) => [x, y, 0]), 26);
   /** where plate `i` stands in its rack */
   const place = (rack: { x: number; y: number }, i: number): V2 => [rack.x + i * DISC.t, rack.y];
-  const take = (t: number, from: V2, to: number): Trip => ({ t, d: CARRY, way: path(from, at(to)), z: [STAND, TOP], turn: [EDGE, 0], layer: 0 });
-  const hand = (t: number, from: number, to: number, layer: number): Trip => ({ t, d: CARRY, way: path(at(from), at(to)), z: [TOP + layer * DISC.t, TOP], turn: [0, 0], layer: 0 });
-  const retract = (from: number, i: number): Trip => ({ t: AT.retract, d: CARRY, way: path(at(from), place(RACK.red, i)), z: [TOP, STAND], turn: [0, EDGE], layer: 0 });
+  const take = (t: number, from: V2, to: number): Trip => ({ t, d: CARRY, way: [from, at(to)], z: [STAND, FLY, TOP], turn: [EDGE, 0], layer: 0 });
+  /** (two that leave a stack together stay one above the other until they have parted) */
+  const hand = (t: number, from: number, to: number, layer: number): Trip => ({ t, d: CARRY, way: [at(from), at(to)], z: [TOP + layer * DISC.t, FLY + layer * DISC.t, TOP], turn: [0, 0], layer: 0 });
+  const retract = (from: number, i: number): Trip => ({ t: AT.retract + i * 0.15, d: CARRY, way: [at(from), place(RACK.red, i)], z: [TOP, FLY, STAND], turn: [0, EDGE], layer: 0 });
   const plate = (on: number, trips: readonly Trip[], last = trips[trips.length - 1]!): Plate => ({ on, trips, home: last.t + last.d });
 
   // a leader takes the plates for its side together, keeps the lowest and hands on the others
@@ -175,7 +179,7 @@ function build(k: Kit): Rig {
     ...[4, 2].map((on, i) => plate(on, [{ ...newWrite, layer: i + 1 }, hand(AT.newCopy, NEW_LEADER, on, i + 1)])),
     // once the links are closed again, the first two get theirs along them
     ...[[LEADER, 4], [FOLLOWER, NEW_LEADER, 2]].map(([on, ...via]) =>
-      plate(on!, [{ ...take(AT.repair, place(RACK.white, on!), on!), d: 1.6, way: path(place(RACK.white, on!), ...via.map(at), at(on!)) }]),
+      plate(on!, [{ ...take(AT.repair, place(RACK.white, on!), on!), d: 2.4, way: [place(RACK.white, on!), ...via.map(at), at(on!)] }]),
     ),
   ];
   const plates = [...red, ...white];
@@ -206,13 +210,14 @@ function build(k: Kit): Rig {
     const x = at(i)[0] + LATCH.arm * Math.cos(a);
     const y = at(i)[1] + LATCH.arm * Math.sin(a);
     s.cyl(4.6, TOP + 1, M.rod, { at: [x, y, 0], segs: 16 });
-    const opens = [AT.write, AT.copy][i] ?? AT.newWrite;
-    return { x, y, a: a + Math.PI, opens: opens - 0.1, closes: settledAt(i) + 0.05, nudge: new Spring(0, 0, 160, 0.6) };
+    const opens = [AT.write, AT.copy, AT.newCopy, AT.newWrite, AT.newCopy][i]!;
+    // (the new leader is the first to know what is committed, and the others hear it from there)
+    return { x, y, a: a + Math.PI, opens: opens - 0.1, closes: settledAt(i) + (i === NEW_LEADER ? 0.05 : 0.2), nudge: new Spring(0) };
   });
   const [, reached] = red;
 
   // ------------------------------------------------------------------ how many have each entry, and who leads
-  const tally = new Flips(k, 2, { w: 54, h: 24, px: 15, time: 0.36 });
+  const tally = new Flips(k, 2, { w: 54, h: 24, px: 15 });
   ([[-98, -6], [70, -12]] as const).forEach(([x, y], i) => {
     s.box(64, 32, 9, M.ink, { at: [x, y, BASE + 4.5], bevel: 1.2 });
     for (const d of [-1, 1]) s.box(3.6, 29, 26, M.steelY, { at: [x + d * 29.6, y, BASE + 13], bevel: 0.9 });
@@ -238,16 +243,21 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ every part at second c
   function gate(c: number): void {
     const end = mix(parked, shut, ramp(AT.split, AT.split + GATE_TIME, c) * ramp(AT.heal + GATE_TIME, AT.heal, c));
-    for (let i = 0; i < GATE.blocks; i++) {
-      const q = run.at(end - (i + 0.5) * GATE.pitch);
-      blocks.pose(i, q.x, q.y, 0, 0, 0, q.a);
-    }
+    // each piece lies between two points of the way, so it turns little by little as it goes round
     const tip = run.at(end);
+    let front = tip;
+    for (let i = 1; i <= GATE.blocks; i++) {
+      const back = run.at(end - i * GATE.pitch);
+      blocks.pose(i - 1, (front.x + back.x) / 2, (front.y + back.y) / 2, 0, 0, 0, Math.atan2(front.y - back.y, front.x - back.x));
+      front = back;
+    }
+    const before = run.at(end - GATE.pitch / 2);
+    const after = run.at(end + GATE.pitch / 2);
     nose.position.set(tip.x, tip.y, 0);
-    nose.rotation.z = tip.a;
+    nose.rotation.z = Math.atan2(after.y - before.y, after.x - before.x);
     sprocket.rotation.z = (end - parked) / bend;
-    // the nose pushes the links open as it passes, and they fall shut behind it
-    halves.forEach((h, i) => swings.pose(i, h.x, h.y, LINK.z, 0, 0, h.angle + h.side * 1.12 * ramp(h.cut + 29, h.cut + 5, tip.y)));
+    // the nose parts the links as it comes near, and they close behind it as slowly
+    halves.forEach((h, i) => swings.pose(i, h.x, h.y, LINK.z, 0, 0, h.angle + h.side * 1.12 * ramp(h.cut + 34, h.cut - 10, tip.y)));
   }
 
   function carry(i: number, c: number): void {
@@ -257,14 +267,23 @@ function build(k: Kit): Rig {
     const { trips } = plates[i]!;
     let trip = trips[0]!;
     for (const t of trips) if (c >= t.t && !refill) trip = t;
-    const q = refill ? 0 : clamp((c - trip.t) / trip.d);
-    let z = q < 0.5 ? mix(trip.z[0], FLY, ramp(0, 0.36, q)) : mix(FLY, trip.z[1], ramp(0.66, 1, q));
-    if (refill) z = mix(AWAY, z, ramp(sunk, AT.end, c));
-    else if (i >= red.length) z = mix(z, AWAY, ramp(AT.sink, sunk, c));
-    const spot = trip.way.at(trip.way.length * ramp(0.14, 0.86, q));
-    const turn = mix(trip.turn[0], trip.turn[1], ramp(0.2, 0.76, q));
+    const { way } = trip;
     const off = trip.layer * DISC.t;
-    discs.pose(i, spot.x + off * Math.sin(turn), spot.y, z + off * Math.cos(turn), 0, turn, 0);
+    const q = refill ? 0 : clamp((c - trip.t) / trip.d);
+    let z = mix(mix(trip.z[0], trip.z[1], ramp(0, 0.36, q)), trip.z[2], ramp(0.64, 1, q));
+    if (refill) {
+      const from = sunk + ((way[0]![0] + off - RACK.white.x) / DISC.t) * 0.07;
+      z = mix(AWAY, z, ramp(from, from + 0.8, c));
+    } else if (i >= red.length) z = mix(z, AWAY, ramp(AT.sink, sunk, c));
+    // each leg of the way begins while the one before it ends, and so the corners are round
+    let [x, y] = way[0]!;
+    for (let j = 1; j < way.length; j++) {
+      const gone = ramp(mix(0.12, 0.84, (j - 1) / way.length), mix(0.12, 0.84, (j + 1) / way.length), q);
+      x += (way[j]![0] - way[j - 1]![0]) * gone;
+      y += (way[j]![1] - way[j - 1]![1]) * gone;
+    }
+    const turn = mix(trip.turn[0], trip.turn[1], ramp(0.2, 0.76, q));
+    discs.pose(i, x + off * Math.sin(turn), y, z + off * Math.cos(turn), 0, turn, 0);
   }
 
   function pose(c: number): void {
@@ -272,57 +291,47 @@ function build(k: Kit): Rig {
     for (let i = 0; i < plates.length; i++) carry(i, c);
 
     latches.forEach((l, i) => {
-      // two are not enough: the old leader's latches start to close, and fall open again
-      const tries = i <= FOLLOWER ? 0.22 * Math.sin(Math.PI * ramp(reached!.home + 0.1, reached!.home + 0.8, c)) : 0;
-      const open = ramp(l.opens, l.opens + 0.35, c) * ramp(l.closes + 0.35, l.closes, c) - tries + l.nudge.x;
+      // two are not enough: the old leader's latches lean over to close, wait, and go back
+      const lean = reached!.home + 0.1 + i * 0.09;
+      const tries = i <= FOLLOWER ? 0.22 * ramp(lean, lean + 0.7, c) * ramp(lean + 1.7, lean + 1, c) : 0;
+      const open = ramp(l.opens, l.opens + SWING, c) * ramp(l.closes + SWING, l.closes, c) - tries + l.nudge.x;
       const high = ramp(l.opens, l.opens + 0.3, c) * ramp(AT.sink + 0.4, AT.sink, c);
       arms.pose(i, l.x, l.y, TOP + 1.2 + high * DISC.t, 0, 0, l.a + open * LATCH.open);
     });
 
     tally.show(0, (c < AT.retract && SHARE[count(red, c) - 1]) || '');
     tally.show(1, (c < AT.sink && SHARE[count(white, c) - 1]) || '');
-    const healed = AT.heal + GATE_TIME;
-    const over = ramp(AT.sink + 0.4, AT.sink, c);
-    raise(0, 1 - ramp(healed, healed + 0.4, c) * over);
-    raise(1, ramp(AT.elect, AT.elect + 0.4, c) * over);
+    const over = ramp(AT.sink + TURN, AT.sink, c);
+    raise(0, 1 - ramp(AT.stepDown, AT.stepDown + TURN, c) * over);
+    raise(1, ramp(AT.elect, AT.elect + TURN, c) * over);
   }
 
-  let clock = 0;
-  /** a click hurries the clock through the rest of the round; it gathers speed and slows down again */
-  let hurry = false;
-  let pace = 1;
+  const clock = new Round(AT.end);
   let settled = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock = TELLING;
-        pose(clock);
+        clock.at = TELLING;
+        pose(clock.at);
         tally.step(0, true);
         return false;
       }
       settled = false;
-      pace = ease(pace, hurry ? 3 : 1, 9, f.dt);
-      const dt = f.dt * pace;
-      clock += dt;
-      if (clock >= AT.end) {
-        clock -= AT.end;
-        hurry = false;
-      }
+      const dt = clock.step(f.dt);
       // the latch of the machine under the pointer gives a little
       latches.forEach((l, i) => {
         const [x, y] = at(i);
         l.nudge.to = f.pointer.over && Math.hypot(f.pointer.x - x, f.pointer.y - y) < 31 ? 0.09 : 0;
         l.nudge.step(f.dt);
       });
-      pose(clock);
+      pose(clock.at);
       tally.step(dt);
       return true;
     },
     press() {
-      if (clock < AT.split) clock = AT.split;
-      else hurry = true;
+      clock.press(AT.split);
     },
   };
 }

@@ -16,5 +16,11 @@ let files: Promise<[LmMeta, ArrayBuffer]> | null = null;
 
 export async function loadModel(): Promise<SiteLm> {
   files ??= Promise.all([fetched(metaUrl).then((r) => r.json() as Promise<LmMeta>), fetched(weightsUrl).then((r) => r.arrayBuffer())]);
-  return new SiteLm(...(await files));
+  try {
+    return new SiteLm(...(await files));
+  } catch (err) {
+    // whoever comes next asks for them again
+    files = null;
+    throw err;
+  }
 }

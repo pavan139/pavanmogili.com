@@ -121,7 +121,7 @@ function build(k: Kit): Rig {
   const barW = W - cup * 2 - (small ? 22 : 32);
   const barX = W / 2 - barW / 2 - (small ? 7 : 10);
   const barZ = barH * 0.7;
-  const asked = new Flips(k, 1, { w: barW, h: barH - 6, px: small ? 13.5 : 17, weight: 500, time: 0.5 });
+  const asked = new Flips(k, 1, { w: barW, h: barH - 6, px: small ? 13.5 : 17, weight: 500 });
   asked.at(0, barX, barY, barZ);
   s.rod([barX - barW / 2 - 6, barY, barZ], [barX + barW / 2 + 6, barY, barZ], small ? 2.6 : 3.6, M.rod);
   for (const d of [-1, 1]) s.box(small ? 4 : 5, barH * 0.5, barZ + 5, M.steel, { at: [barX + d * (barW / 2 + (small ? 4 : 5)), barY, (barZ + 5) / 2], bevel: 1 });
@@ -133,7 +133,7 @@ function build(k: Kit): Rig {
   );
   const cellZ = small ? 11 : 22;
   const cellW = small ? W / 2 - 10 : 134;
-  const rack = new Flips(k, NEAREST + 1, small ? { w: cellW, h: 18, px: 11.5, time: 0.35 } : { w: cellW, h: 25, px: 12, time: 0.35 });
+  const rack = new Flips(k, NEAREST + 1, small ? { w: cellW, h: 18, px: 11.5 } : { w: cellW, h: 25, px: 12 });
   cells.forEach((c, i) => {
     rack.at(i, c.x, c.y, cellZ);
     for (const d of [-1, 1]) s.box(3, small ? 8 : 12, cellZ + 3, M.steel, { at: [c.x + d * (cellW / 2 + 2), c.y, (cellZ + 3) / 2], bevel: 0.6 });
@@ -230,7 +230,7 @@ function build(k: Kit): Rig {
       raised[p.i] = held ? found + p.similarity * r * 2 : 0;
       const out = ramp(0, 1, reach[j]!);
       if (out < 0.01) rods.at(j, 0, 0, -900, 0);
-      else rods.aim(j, q.x, q.y, ball.position.z, q.x + (x[p.i]! - q.x) * out, q.y + (y[p.i]! - q.y) * out, ball.position.z + (z[p.i]! - ball.position.z) * out);
+      else rods.aim(j, q.x, q.y, ball.position.z, q.x + (x[p.i]! - q.x) * out, q.y + (y[p.i]! - q.y) * out, ball.position.z + ((all ? raised[p.i]! : z[p.i]!) - ball.position.z) * out);
 
       const shown = reach[j] === 1;
       rack.show(j, shown ? names[repo[p.i]!]! : '', shown ? 0 : j * 0.05);

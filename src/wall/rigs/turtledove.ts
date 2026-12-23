@@ -6,7 +6,7 @@
  * that approval, and the panel is an interlock, as in a railway signal box:
  *
  *  - every socket is a tool. Four steel shutters lie over them with their holes between the
- *    sockets, so a plug that tries to go in strikes steel and falls back;
+ *    sockets, so a plug that tries to go in comes to lean on steel, and goes back;
  *  - the switch sends a signal up the cable. The wire pulls a crank, the crank moves the tie rod
  *    that joins the shutters, and the holes come to stand over the sockets;
  *  - the plugs swing in, one after another, and a lamp lights for each full row. The shutters
@@ -17,7 +17,7 @@
  * numbers only count the sockets.
  */
 import { circle, rrect, slot, soften, type Builder, type V2 } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { SIZE, clamp, ease, mix, pointAt, type Eye, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, lamps, plate, Track } from '../shared';
 import { Grain, HUE, M, type Surf } from '../surf';
 
@@ -29,21 +29,21 @@ const CONNECTED = Array.from({ length: TOOLS + 1 }, (_, n) => `${n} of ${TOOLS}`
 
 /** seconds: until the first approval, how long it stands, and how long the panel then stays shut */
 const FIRST = 2.8;
-const OPEN = 7.8;
-const SHUT = 5.2;
-/** a plug tries its luck this long before an approval */
-const TRY = 1.9;
+const OPEN = 7.2;
+const SHUT = 6.2;
+/** a plug tries its luck this long before an approval, and for this long */
+const TRY = 2.5;
+const LEAN = 1.35;
 /** after a click the instrument leaves the switch alone for this long */
 const VISITOR = 14;
-/** seconds the signal takes to reach the panel, and a plug to swing in or out */
-const SIGNAL = 0.8;
-const SWING = 0.46;
+/** seconds the signal takes to reach the panel */
+const SIGNAL = 1.1;
 /** seconds between one plug and the next: going in, coming out */
-const NEXT = { in: 0.085, out: 0.035 };
+const NEXT = { in: 0.09, out: 0.045 };
+/** The pins fit through shutters that are this far open. They get there after the plugs set off, so nobody has to wait. */
+const CLEAR = 0.78;
 /** a plug that has got this far is in */
 const IN = 0.9;
-/** seconds the counter takes for one turn */
-const TURN = 0.16;
 /** the plugs that try the shutters, one in each round */
 const TRIES = [10, 20, 5, 26];
 /** how far a waiting plug leans out of the page, and how far one gets against a shut shutter */
@@ -57,13 +57,6 @@ const HOLLOW: Surf = { c: 0x0b0c0e, r: 0.9, m: 0 };
 /** darker than the usual steel, so that the white plugs and the phone stand out against it */
 const SHUTTER: Surf = { c: 0x969a9f, r: 0.3, m: 1, g: Grain.brushX };
 const LEVER: Surf = { c: 0xaeb2b6, r: 0.3, m: 1, g: Grain.brushY };
-
-/** How far a plug has got, 0 to 1, when the shutter is shut: it strikes, bounces and falls back. */
-function strike(t: number): number {
-  if (t < 0.3) return (t / 0.3) ** 2;
-  if (t < 0.52) return 1 - 0.2 * Math.sin(((t - 0.3) / 0.22) * Math.PI);
-  return 1 - ramp(0.52, 1.1, t);
-}
 
 function build(k: Kit): Rig {
   const small = k.small;
@@ -229,7 +222,7 @@ function build(k: Kit): Rig {
   const lights = lamps(k, ROWS, small ? 5 : 7);
   for (let r = 0; r < ROWS; r++) lights.at(r, right - (small ? 10 : 14), sockY(r), panel.t);
 
-  const count = new Flips(k, 1, { w: small ? 62 : 84, h: small ? 18 : 24, px: small ? 12 : 15, time: TURN });
+  const count = new Flips(k, 1, { w: small ? 62 : 84, h: small ? 18 : 24, px: small ? 12 : 15 });
   count.at(0, right - (small ? 51 : 79), headY, panel.t + (small ? 10 : 14));
   s.label('Tools connected', small ? 11 : 13, { at: [right - (small ? 88 : 132), headY - 4.5, panel.t], ink: 'light', weight: 500, align: 'right' });
 
@@ -270,35 +263,36 @@ function build(k: Kit): Rig {
   let on = false;
   /** seconds until the switch is thrown again, by itself */
   let wait = FIRST;
-  const thumb = new Spring(0, 0, 260, 0.78);
-  const dip = new Spring(0, 0, 420, 0.8);
-  /** the cable, link by link from the phone: which of them carry the approval */
+  const thumb = new Spring(0);
+  const lure = new Spring(0);
+  const dip = new Spring(0, 0, 120);
+  /** the cable, link by link from the phone: which of them carry the approval, and how red they are */
   const live = new Float32Array(links.max);
+  const red = new Float32Array(links.max);
   let moved = 0;
-  const lever = new Spring(0, 0, 110, 0.85);
+  const lever = new Spring(0);
   /** the shutters stand open, and for how long they have, or have not */
   let clear = false;
   let since = 9;
   /** how far each plug is in, whether the visitor holds it out, and how near the pointer is */
-  const home = new Float32Array(TOOLS);
+  const home = Array.from({ length: TOOLS }, () => new Spring(0));
   const held = new Uint8Array(TOOLS);
-  const near = new Float32Array(TOOLS);
+  const near = Array.from({ length: TOOLS }, () => new Spring(0));
+  /** for how much longer each of them tries a shut shutter, and how many rounds had such a try */
+  const tries = new Float32Array(TOOLS);
+  let round = 0;
   const glow = new Float32Array(ROWS);
-  /** the plug that is trying a shut shutter, and for how long it has */
-  const tried = { i: -1, t: 0, round: 0 };
 
   function toggle(hold: number): void {
     on = !on;
     wait = hold;
     if (on) held.fill(0);
   }
-  function attempt(i: number): void {
-    tried.i = i;
-    tried.t = 0;
-  }
   const onPhone = (x: number, y: number) => (small ? y > ceiling : x < left);
-  /** The plug at a point, or -1. */
-  function plugAt(x: number, y: number): number {
+  let eye: Eye = { x: 0, y: 0, z: 1215 };
+  /** The plug whose head is seen at a point, or -1. A waiting plug points away from the wall. */
+  function plugAt(px: number, py: number): number {
+    const { x, y } = pointAt(px, py, clear ? hingeZ : hingeZ + plug.arm, eye);
     const c = Math.round((x - sockX(0)) / pitch);
     if (c < 0 || c >= COLS) return -1;
     for (let r = 0; r < ROWS; r++) if (y < sockY(r) + barH / 2 && y > sockY(r) - plug.arm - plug.half * 2) return r * COLS + c;
@@ -312,8 +306,8 @@ function build(k: Kit): Rig {
     const touched = pointer.over && onPhone(pointer.x, pointer.y);
     thumb.to = on ? 1 : 0;
     dip.to = touched && pointer.down ? 1 : 0;
-    const lure = touched && !pointer.down ? 0.07 : 0;
-    const at = mix(lure, 1 - lure, clamp(to(thumb), -0.015, 1.015));
+    lure.to = touched && !pointer.down ? 0.07 : 0;
+    const at = mix(to(lure), 1 - lure.x, to(thumb));
     knob.position.set(sw.x + (at - 0.5) * run, sw.y, face + 0.9 - to(dip) * 1.6);
 
     // the signal runs along the cable link by link, and so does the end of it
@@ -323,14 +317,14 @@ function build(k: Kit): Rig {
         live.copyWithin(1, 0, links.max - 1);
         live[0] = thumb.x > 0.7 ? 1 : 0;
       }
-    for (let i = 0; i < links.max; i++) links.tint(i, HUE.red, live[i]!);
+    for (let i = 0; i < links.max; i++) links.tint(i, HUE.red, (red[i] = all ? live[i]! : ease(red[i]!, live[i]!, 8, dt)));
     const approved = live[links.max - 1] === 1;
 
-    // the crank follows it and takes the shutters along, but never while a plug is in
-    let out = 0;
-    for (let i = 0; i < TOOLS; i++) if (home[i]! < 0.02) out++;
+    // the crank follows it and takes the shutters along, but never while a plug is in their way
+    let inside = 0;
+    for (const v of home) if (v.x > 0.5) inside++;
     if (approved) lever.to = 1;
-    else if (out === TOOLS || all) lever.to = 0;
+    else if (!inside || all) lever.to = 0;
     const open = to(lever);
     const x = (open - 0.5) * 2 * slide;
     const turn = Math.asin(clamp(x / crank.down, -1, 1));
@@ -339,30 +333,31 @@ function build(k: Kit): Rig {
     wire.position.set(crank.x + crank.wire * Math.cos(turn), crank.y + crank.wire * Math.sin(turn), wireZ);
 
     // the plugs
-    if (clear !== (approved && open > 0.97)) {
+    if (clear !== (approved && open > CLEAR)) {
       clear = !clear;
       since = 0;
     }
     since += dt;
-    if (tried.i >= 0 && (tried.t += dt) > 1.2) tried.i = -1;
     const over = pointer.over && !touched ? plugAt(pointer.x, pointer.y) : -1;
     let connected = 0;
     for (let r = 0; r < ROWS; r++) {
       let full = 0;
       for (let c = 0; c < COLS; c++) {
         const i = r * COLS + c;
-        const goal = clear && !held[i] ? 1 : 0;
-        const start = (c + r * 1.6) * (clear ? NEXT.in : NEXT.out);
-        if (all) home[i] = goal;
-        else if (since > start) home[i] = clamp(home[i]! + (goal ? dt : -dt) / SWING);
-        if (home[i]! > IN) full++;
-        // (the counter takes a moment to turn, so it counts the plugs that will be in by then)
-        if (home[i]! + ((goal ? 1 : -1) * clamp(since + TURN - start, 0, TURN)) / SWING > IN) connected++;
-        near[i] = ease(near[i]!, i === over ? 1 : 0, all ? 1e4 : 12, dt);
-        const a = i === tried.i ? mix(REST, STOPPED, strike(tried.t)) : REST * (1 - ramp(0, 1, home[i]!));
-        lean(i, a + near[i]! * (a > REST / 2 ? -0.16 : 0.12));
+        const v = home[i]!;
+        const trying = tries[i]! > 0;
+        tries[i]! -= dt;
+        // (one that is still trying the shutter comes after its try)
+        if (trying) v.to = 1 - STOPPED / REST;
+        else if (all || since > (c + r * 1.6) * (clear ? NEXT.in : NEXT.out)) v.to = clear && !held[i] ? 1 : 0;
+        const a = REST * (1 - to(v));
+        if (v.x > IN) full++;
+        // (the counter takes a moment to turn, so a plug is counted while it goes in)
+        if (v.to === 1 && v.x > 0.3) connected++;
+        near[i]!.to = i === over && !trying ? 1 : 0;
+        lean(i, a + to(near[i]!) * mix(0.12, -0.16, a / REST));
       }
-      glow[r] = ease(glow[r]!, full === COLS ? 1 : 0, all ? 1e4 : 12, dt);
+      glow[r] = ease(glow[r]!, full === COLS ? 1 : 0, all ? 1e4 : 6, dt);
       lights.glow(r, glow[r]!);
     }
     count.show(0, CONNECTED[connected]!).step(dt, all);
@@ -371,7 +366,9 @@ function build(k: Kit): Rig {
   let first = true;
   return {
     update(f) {
+      eye = f.eye;
       if (f.calm) {
+        tries.fill(0);
         // the approval stands and every plug is in, until the visitor throws the switch
         if (first) on = true;
         first = false;
@@ -380,7 +377,7 @@ function build(k: Kit): Rig {
       }
       const before = wait;
       wait -= f.dt;
-      if (!on && before > TRY && wait <= TRY) attempt(TRIES[tried.round++ % TRIES.length]!);
+      if (!on && before > TRY && wait <= TRY) tries[TRIES[round++ % TRIES.length]!] = LEAN;
       if (wait <= 0) toggle(on ? SHUT : OPEN);
       draw(f, first);
       first = false;
@@ -391,7 +388,7 @@ function build(k: Kit): Rig {
       if (i < 0) return toggle(VISITOR);
       wait = Math.max(wait, 5);
       if (clear) held[i] = held[i] ? 0 : 1;
-      else attempt(i);
+      else tries[i] = LEAN;
     },
   };
 }

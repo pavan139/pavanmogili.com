@@ -84,7 +84,7 @@ export const SIZE = {
   /** a lab's: the same at every width */
   s: { size: [360, 240] },
   /** the full width of the page */
-  wide: { size: [1200, 330], small: [360, 420], breakAt: 700 },
+  wide: { size: [1200, 330], small: [360, 420], breakAt: 900 },
 } as const satisfies Record<string, Omit<RigModule, 'build'>>;
 
 /** What a rig is built with. */
@@ -178,6 +178,11 @@ export class Kit {
     this.made.push(c);
   }
 
+  /** everything opaque in it, for the ear (ear.ts); print and glass make no sound */
+  get solids(): Copies[] {
+    return this.made.filter((m) => m.material === this.stage.solid);
+  }
+
   /** (the page calls this once the rig is built) */
   finish(): void {
     if (this.still.empty) return;
@@ -193,48 +198,67 @@ export class Kit {
 }
 
 // ---------------------------------------------------------------------------------------
-// Motion
+// Motion. Everything on the wall moves as if somebody took care not to make a noise: it gets
+// going slowly, never hurries, and is set down rather than dropped (see rigs/README.md).
 // ---------------------------------------------------------------------------------------
 
-/** A spring: `x` chases `to`. Stiffness is per second squared; damping 1 never overshoots. */
+/**
+ * A spring: `x` chases `to`. It takes hold slowly, because the place it pulls toward is on its way
+ * to `to` as well, so it can be told something else at any moment and never jerks. Stiffness is per
+ * second squared: it has arrived after about 7 / √k seconds. Damping 1 never overshoots.
+ */
 export class Spring {
   v = 0;
+  private aim: number;
   constructor(
     public x: number,
     public to = x,
-    private readonly k = 120,
-    private readonly z = 0.8,
-  ) {}
+    private readonly k = 60,
+    private readonly z = 1,
+  ) {
+    this.aim = x;
+  }
   step(dt: number): number {
     const w = Math.sqrt(this.k);
     // two half steps keep stiff springs steady at 30 frames a second
+    const h = dt / 2;
+    const near = 1 - Math.exp(-w * h);
     for (let i = 0; i < 2; i++) {
-      const h = dt / 2;
-      this.v += (this.k * (this.to - this.x) - 2 * this.z * w * this.v) * h;
+      this.aim += (this.to - this.aim) * near;
+      this.v += (this.k * (this.aim - this.x) - 2 * this.z * w * this.v) * h;
       this.x += this.v * h;
     }
     return this.x;
   }
   /** Go there at once. */
   set(x: number): this {
-    this.x = this.to = x;
+    this.x = this.to = this.aim = x;
     this.v = 0;
     return this;
   }
   get still(): boolean {
-    return Math.abs(this.to - this.x) < 1e-3 && Math.abs(this.v) < 1e-3;
+    return Math.abs(this.to - this.x) < 1e-3 && Math.abs(this.v) < 1e-3 && Math.abs(this.to - this.aim) < 1e-3;
   }
 }
 
 export const clamp = (x: number, a = 0, b = 1): number => (x < a ? a : x > b ? b : x);
 export const mix = (a: number, b: number, k: number): number => a + (b - a) * k;
-/** 0 to 1 as x goes from a to b, easing at both ends. With a and b the same it is a step. */
+/** A color between two others (0xrrggbb). */
+export const blend = (a: number, b: number, k: number): number =>
+  (mix(a >> 16, b >> 16, k) << 16) | (mix((a >> 8) & 255, (b >> 8) & 255, k) << 8) | mix(a & 255, b & 255, k);
+/**
+ * 0 to 1 as x goes from a to b, the way a steady hand moves something: no jolt at either end, and
+ * fastest halfway, at 1.9 times the average. With a and b the same it is a step.
+ */
 export const ramp = (a: number, b: number, x: number): number => {
   const q = (x - a) / (b - a);
   const k = Number.isNaN(q) ? (x < a ? 0 : 1) : clamp(q);
-  return k * k * (3 - 2 * k);
+  return k * k * k * (k * (6 * k - 15) + 10);
 };
-/** Moves x toward `to`, covering the same share of the gap per second at any frame rate. */
+/**
+ * Moves x toward `to`, covering the same share of the gap per second at any frame rate. It starts
+ * at full speed, so it is for light and color; what moves gets a Spring.
+ */
 export const ease = (x: number, to: number, rate: number, dt: number): number => to + (x - to) * Math.exp(-rate * dt);
 
 /** Repeatable random numbers: the same rig looks the same on every visit. */

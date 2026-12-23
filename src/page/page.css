@@ -70,8 +70,9 @@
 }
 @media (min-width: 640px) {
   :root {
-    /* (the page stops growing at 1920px: beyond that the margins do) */
-    --m: max(clamp(28px, 4.4vw, 80px), 50vw - 880px);
+    /* (the page stops growing at 1920px: beyond that the margins do; and no line of text starts
+       under the camera of a phone that lies on its side) */
+    --m: max(clamp(28px, 4.4vw, 80px), 50vw - 880px, env(safe-area-inset-left), env(safe-area-inset-right));
     --bar-h: 64px;
     --gap: clamp(32px, 4vw, 72px);
   }
@@ -119,7 +120,7 @@ html {
   scroll-padding-top: calc(var(--bar-h) + 24px);
 }
 @media (prefers-reduced-motion: no-preference) {
-  html {
+  html:not([data-motion='still']) {
     scroll-behavior: smooth;
   }
 }
@@ -163,6 +164,13 @@ figure,
 blockquote {
   margin: 0;
   padding: 0;
+}
+/* (no last line with a single short word) */
+p,
+li,
+dd,
+figcaption {
+  text-wrap: pretty;
 }
 ul,
 ol {
@@ -226,7 +234,7 @@ input {
   background: none;
 }
 /* the letters are drawn in 3D; the text stays for reading, finding and selecting */
-.is-solid [data-raise] {
+.is-solid [data-raise]:not(.is-plain) {
   color: transparent;
 }
 
@@ -269,6 +277,7 @@ input {
   font-size: 0.9375rem;
 }
 .key[disabled] {
+  opacity: 0.55;
   cursor: default;
 }
 @media (max-width: 479px) {
@@ -318,9 +327,14 @@ input {
   letter-spacing: -0.01em;
   text-decoration: none;
   white-space: nowrap;
+  /* (large type in a narrow window) */
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .bar-tools {
   display: flex;
+  flex: none;
   align-items: center;
   gap: clamp(16px, 2vw, 28px);
 }
@@ -343,13 +357,23 @@ input {
   justify-content: flex-end;
 }
 .bar-lights {
-  min-width: 2.65rem;
+  min-width: 2.5rem;
 }
 .bar-motion {
-  min-width: 3.2rem;
+  min-width: 2.7rem;
 }
-/* a narrow phone: closer together, and on the smallest without the link, which is in the text below */
-@media (max-width: 389px) {
+.bar-sound {
+  min-width: 2.9rem;
+}
+/* A phone has room for three of the four. The link is also in the text below, so it makes way for
+   the switches where there are some; on the smallest phones the sound does as well. (In em, here and
+   below: with a larger default size of type there is less room.) */
+@media (max-width: 26.8125em) {
+  .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-link {
+    display: none;
+  }
+}
+@media (max-width: 24.3125em) {
   .bar,
   .bar-tools {
     gap: 11px;
@@ -358,7 +382,8 @@ input {
     font-size: 1rem;
   }
 }
-@media (max-width: 349px) {
+@media (max-width: 21.9375em) {
+  .bar-sound,
   .bar-link {
     display: none;
   }
@@ -381,7 +406,35 @@ input {
   padding: 0 var(--m);
   scrollbar-width: none;
 }
-@media (min-width: 1000px) {
+/* (the list clips what stands out of it, so the ring stays inside the link) */
+.sections li {
+  margin: 0 -6px;
+}
+.sections a {
+  padding: 0 6px;
+}
+.sections a:focus-visible {
+  outline-offset: -2px;
+}
+@media (max-width: 479px) {
+  /* all of them in the window, except for the search: it is right above the contact */
+  .sections ul {
+    justify-content: space-between;
+    gap: 0 8px;
+  }
+  .sections li:nth-child(5) {
+    display: none;
+  }
+}
+@media (max-width: 349px) {
+  .sections ul {
+    gap: 0 4px;
+  }
+  .sections a {
+    font-size: 0.875rem;
+  }
+}
+@media (min-width: 62.5em) {
   .sections {
     position: fixed;
     top: 0;
@@ -397,8 +450,8 @@ input {
     gap: clamp(18px, 2vw, 32px);
     height: var(--bar-h);
     align-items: center;
-    /* (what the bar's own tools take up at its end) */
-    padding: 0 calc(var(--m) + 14rem) 0 0;
+    /* (what the bar's own tools take up at its end: four words, and the room between them) */
+    padding: 0 calc(var(--m) + 10.6rem + 3 * clamp(16px, 2vw, 28px) + clamp(28px, 4vw, 64px)) 0 0;
   }
   .sections a {
     pointer-events: auto;
@@ -462,7 +515,8 @@ input {
 }
 .open {
   max-width: 30rem;
-  margin-top: 8px;
+  /* (the keys above it stand on their shadows) */
+  margin-top: 18px;
   color: var(--ink-2);
 }
 .machine {
@@ -489,10 +543,15 @@ input {
   padding: 0 18px;
   font-size: 0.9375rem;
 }
+/* (as wide as the longer of its two words) */
+.panel [data-model-pause] {
+  min-width: 6.25em;
+}
 .fader {
   display: inline-flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 0 12px;
   min-height: 44px;
   font-size: 0.9375rem;
   font-weight: 600;
@@ -509,9 +568,11 @@ input {
 .is-solid .fader input {
   opacity: 0;
 }
-.fader:focus-within input:focus-visible {
-  opacity: 1;
-  background: none;
+/* (the slider that is seen is the drawn one: the ring goes around all of it) */
+.is-solid .fader:has(input:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: 4px;
 }
 /* with all motion off there is nothing to pause */
 :root[data-motion='still'] [data-model-pause] {
@@ -535,30 +596,75 @@ input {
 }
 @media (max-width: 559px) {
   .slot-model {
-    margin-bottom: 128px;
+    margin-bottom: 8rem;
+  }
+}
+@media (max-width: 639px) {
+  /* close together, so both keys are in the first window of a phone */
+  .hero {
+    padding-top: 18px;
+  }
+  .name {
+    font-size: min(22.5vw, 150px);
+  }
+  .role {
+    margin-top: 20px;
+  }
+  .lede {
+    margin-top: 10px;
+  }
+  .actions {
+    margin-top: 18px;
   }
 }
 @media (min-width: 640px) and (max-width: 1179px) {
-  .name {
-    font-size: 15.5vw;
+  /* the text beside the name, so the instrument starts in the first window */
+  .hero-copy {
+    display: grid;
+    grid-template: repeat(7, auto) 1fr / auto minmax(0, 1fr);
+    column-gap: clamp(28px, 4vw, 56px);
+  }
+  .hero-copy > * {
+    grid-column: 2;
+  }
+  .hero-copy > .name {
+    grid-area: 1 / 1 / -1 / 2;
+    font-size: 11.5vw;
+  }
+  .hero-copy > .role {
+    margin-top: 0;
   }
   .slot-model {
     height: calc((100vw - 2 * var(--m)) * 0.885);
   }
 }
+@media (min-width: 640px) and (max-width: 1179px) and (max-height: 500px) {
+  /* a phone on its side */
+  :root {
+    --bar-h: 52px;
+  }
+  .hero {
+    padding-top: 16px;
+  }
+  .hero-copy > .name {
+    font-size: min(11.5vw, 21svh);
+  }
+}
 @media (min-width: 1180px) {
   .hero {
-    grid-template-columns: minmax(420px, 30.5vw) minmax(0, 1fr);
-    gap: 0 clamp(36px, 3.6vw, 72px);
-    min-height: min(calc(100svh - var(--bar-h) + 56px), 66vw);
+    --copy: max(420px, min(30.5vw, 586px));
+    --apart: clamp(36px, 3.6vw, 72px);
+    grid-template-columns: var(--copy) minmax(0, 1fr);
+    gap: 0 var(--apart);
+    min-height: min(calc(100svh - var(--bar-h)), 66vw, 1040px);
     padding: 22px var(--m) 20px;
   }
-  /* as large as it can be with the whole instrument in the window, down to the rail */
+  /* as large as it can be with the whole instrument in the window, down to its caption */
   .name {
-    font-size: clamp(78px, calc((100svh - 470px) / 3.2), min(8.6vw, 170px));
+    font-size: clamp(62px, calc((100svh - 536px) / 3.2), min(8.6vw, 170px));
   }
   .role {
-    margin-top: clamp(10px, 1.6svh, 28px);
+    margin-top: clamp(10px, calc(4svh - 15px), 30px);
   }
   .actions {
     margin-top: 16px;
@@ -568,7 +674,7 @@ input {
   }
   /* (room for the rail, which runs under the text, and for the caption below it) */
   .hero-copy {
-    padding-bottom: 124px;
+    padding-bottom: 108px;
   }
   .machine {
     display: flex;
@@ -593,11 +699,27 @@ input {
   }
   /* (in a small window the slider gives way) */
   .slot-model .fader {
+    flex-wrap: nowrap;
     min-width: 0;
   }
   .machine figcaption {
     /* it runs under the rail, from the left margin on */
-    margin: 14px 0 0 calc(-1 * (max(420px, 30.5vw) + clamp(36px, 3.6vw, 72px)));
+    margin: 14px 0 0 calc(-1 * (var(--copy) + var(--apart)));
+  }
+}
+@media (min-width: 1180px) and (max-height: 719px) {
+  /* a low window takes the name in two lines */
+  .hero {
+    padding-top: 12px;
+  }
+  .name {
+    font-size: 66px;
+  }
+  .name span:nth-child(-n + 2) {
+    display: inline;
+  }
+  .slot-model {
+    min-height: 500px;
   }
 }
 
@@ -618,6 +740,17 @@ input {
   color: var(--letters);
   text-wrap: balance;
 }
+/* (two lines at the most on a phone) */
+@media (max-width: 639px) {
+  .title {
+    font-size: clamp(2.1rem, 10.6vw, 2.75rem);
+  }
+}
+.title,
+.station-title,
+.part-title {
+  overflow-wrap: break-word;
+}
 .intro {
   max-width: 44rem;
   margin-top: 26px;
@@ -634,7 +767,7 @@ input {
 .links a {
   display: inline-flex;
   align-items: center;
-  min-height: 36px;
+  min-height: 44px;
 }
 .kind {
   font-size: 1.0625rem;
@@ -671,8 +804,9 @@ input {
   aspect-ratio: 1200 / 330;
 }
 /* (the same widths as SIZE in src/wall/rig.ts) */
-@container (width < 700px) {
+@container (width < 900px) {
   .slot-wide {
+    max-width: 560px;
     aspect-ratio: 360 / 420;
   }
 }
@@ -699,7 +833,9 @@ input {
 }
 html:not(.js) .still,
 .is-flat .still,
-.is-failed .still {
+.is-failed .still,
+/* (the 3D is a long time coming: a picture until it is there) */
+.is-late [data-rig]:not(.is-built) .still {
   display: block;
 }
 /* (the width of the window decides which picture it is, and so the shape of the slot) */
@@ -712,16 +848,10 @@ html:not(.js) .still,
   .is-flat .slot-m {
     aspect-ratio: 620 / 480;
   }
-  html:not(.js) .slot-wide,
-  .is-flat .slot-wide {
-    aspect-ratio: 1200 / 330;
-  }
 }
 @media (max-width: 639px) {
   html:not(.js) .slot-l,
-  .is-flat .slot-l,
-  html:not(.js) .slot-wide,
-  .is-flat .slot-wide {
+  .is-flat .slot-l {
     aspect-ratio: 360 / 420;
   }
   html:not(.js) .slot-m,
@@ -731,6 +861,20 @@ html:not(.js) .still,
   html:not(.js) .slot-model,
   .is-flat .slot-model {
     aspect-ratio: 360 / 670;
+  }
+}
+@media (max-width: 986px) {
+  html:not(.js) .slot-wide,
+  .is-flat .slot-wide {
+    max-width: 560px;
+    aspect-ratio: 360 / 420;
+  }
+}
+@media (min-width: 987px) {
+  html:not(.js) .slot-wide,
+  .is-flat .slot-wide {
+    max-width: none;
+    aspect-ratio: 1200 / 330;
   }
 }
 @media (max-width: 1179px) {
@@ -750,6 +894,7 @@ html:not(.js) .still,
 /* one project: its text beside its instrument */
 .station {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 32px var(--gap);
   margin-top: clamp(52px, 6vw, 104px);
 }
@@ -932,13 +1077,25 @@ html:not(.js) .still,
   margin-top: 6px;
   color: var(--ink-2);
 }
-@media (min-width: 1000px) {
+.path-note {
+  margin-top: 30px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+@media (min-width: 62.5em) {
   .path ol {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
   .path li {
     padding: 120px 0 0;
   }
+}
+/* (that is where its instrument stands, and there is no picture of it) */
+html:not(.js) .path li,
+.is-flat .path li,
+.path.is-failed li {
+  padding: 0;
 }
 
 /* concepts: one instrument for each part, and the terms next to it */
@@ -962,7 +1119,13 @@ html:not(.js) .still,
 }
 /* (these stand farther out, so their shadows are longer) */
 .part .figure figcaption {
-  margin-top: 40px;
+  margin-top: 56px;
+}
+.used {
+  color: var(--ink-2);
+}
+.used a {
+  font-weight: 600;
 }
 .terms {
   display: grid;
@@ -983,7 +1146,7 @@ html:not(.js) .still,
 @media (min-width: 1180px) {
   /* the words stand in the middle beside a taller instrument */
   .part {
-    grid-template: 1fr auto auto 1fr / repeat(2, minmax(0, 1fr));
+    grid-template: 1fr auto auto auto 1fr / repeat(2, minmax(0, 1fr));
     row-gap: 0;
   }
   .part > .part-title {
@@ -993,12 +1156,14 @@ html:not(.js) .still,
     grid-area: 3 / 2;
     margin-top: 24px;
   }
-  /* the instrument stays in view while its terms go by */
+  .part > .used {
+    grid-area: 4 / 2;
+    margin-top: 10px;
+  }
+  /* (nothing drawn in 3D may stick to the window: the canvas scrolls with the page) */
   .part > .figure {
     grid-area: 1 / 1 / -1 / 2;
-    position: sticky;
-    top: calc(var(--bar-h) + 24px);
-    align-self: start;
+    align-self: center;
   }
 }
 
@@ -1036,13 +1201,29 @@ html:not(.js) .still,
   display: grid;
   gap: 48px 36px;
 }
+/* (its name comes first for whoever listens to the page, and the instrument for whoever looks) */
+.lab {
+  display: grid;
+  align-content: start;
+}
+.lab > .figure {
+  order: -1;
+}
+/* (the shadow of a picture fades out before its lower edge) */
+.lab .still {
+  mask-image: linear-gradient(#000 92%, transparent);
+}
 .lab h4 {
   margin-top: 16px;
   font-size: 1.1875rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
+/* (high enough for a finger) */
 .lab h4 a {
+  display: inline-block;
+  margin-block: -11px;
+  padding-block: 11px;
   color: var(--ink);
 }
 .lab > p {
@@ -1066,7 +1247,6 @@ html:not(.js) .still,
   }
   /* one that is alone in its row has its text beside it */
   .lab:last-child:nth-child(odd) {
-    display: grid;
     grid-column: 1 / -1;
     grid-template: 1fr auto auto 1fr / subgrid;
     row-gap: 0;
@@ -1081,9 +1261,17 @@ html:not(.js) .still,
     grid-area: 3 / 2;
   }
 }
-@media (min-width: 1180px) {
+/* wide enough for three: the words of a group take the first cell, and its labs flow on from there */
+@media (min-width: 1280px) {
   .group {
-    grid-template-columns: minmax(0, 3fr) minmax(0, 8fr);
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 56px 40px;
+  }
+  .labs-list {
+    display: contents;
+  }
+  .lab:last-child:nth-child(odd) {
+    grid-column: span 2;
   }
 }
 
@@ -1147,12 +1335,30 @@ html:not(.js) .still,
 .answer-refusal {
   margin-top: 32px;
 }
+/* (they are scrolled into view when they arrive) */
+.answer,
+.answer-refusal {
+  scroll-margin-bottom: 24px;
+}
+/* only read when the search cannot work */
+.js .needs-js {
+  display: none;
+}
 
 /* contact */
 .contact {
   display: grid;
   /* the frame around the photo stands out over its box */
   gap: 60px var(--gap);
+}
+.contact > div {
+  min-width: 0;
+}
+/* (an address that is wider than a small window breaks) */
+.email .key {
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .contact p {
   max-width: 34rem;
@@ -1186,8 +1392,8 @@ html:not(.js) .still,
   position: relative;
   height: 76px;
 }
-html:not(.js) .closing,
-.is-flat .closing {
+html:not(.js) :is(.closing, .path-note, .if-solid),
+.is-flat :is(.closing, .path-note, .if-solid) {
   display: none;
 }
 @media (min-width: 860px) {
@@ -1206,11 +1412,58 @@ html:not(.js) .closing,
   color: var(--ink-2);
 }
 
+/* a visitor who chose the colors of everything: keys get an edge, and a fold keeps its sign */
+@media (forced-colors: active) {
+  .key {
+    border: 1px solid ButtonBorder;
+  }
+  .case summary::after {
+    background:
+      linear-gradient(CanvasText, CanvasText) center / 14px 2px no-repeat,
+      linear-gradient(CanvasText, CanvasText) center / 2px 14px no-repeat;
+    forced-color-adjust: none;
+  }
+  .case[open] summary::after {
+    background: linear-gradient(CanvasText, CanvasText) center / 14px 2px no-repeat;
+  }
+}
+
+/* on paper: dark ink whatever the lights, the headings as text, and a picture of each instrument */
 @media print {
   .bar,
   .sections,
   .wall,
-  .panel {
+  .panel,
+  .skip,
+  .closing,
+  .ask-form,
+  .ask-examples {
     display: none;
+  }
+  .page {
+    background: none !important;
+  }
+  :root:root,
+  .labs {
+    color-scheme: light;
+    --wall: #fff;
+    --letters: #1a1b1e;
+    --ink: #1a1b1e;
+    --ink-2: #3f4247;
+    --ink-3: #54585e;
+    --rule: rgba(26, 27, 30, 0.17);
+    --accent: #a52f17;
+  }
+  .is-solid [data-raise]:not(.is-plain) {
+    color: var(--letters);
+  }
+  .key,
+  .is-solid .key {
+    border: 1px solid;
+    background: none;
+    color: var(--ink);
+  }
+  .is-solid .still {
+    display: block;
   }
 }

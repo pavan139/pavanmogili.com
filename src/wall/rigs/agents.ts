@@ -49,17 +49,20 @@ const PLAY: readonly Ask[] = [
 ];
 type Verdict = 'open' | 'misfit' | 'spent' | 'replay';
 
-/** Seconds for each step of a request. */
-const READ = 0.7;
-const RIDE = 0.9;
-const PUSH = 1.2;
-const PAUSE = 0.25;
-const PRESS = 0.45;
-const TURN = 0.7;
-const HOLD = 2.8;
-const BACK = 0.5;
-const PULL = 0.9;
-const REST = 0.4;
+/**
+ * Seconds: the key slides out of a lock or into one, it rides to the other lock, the beam comes
+ * down as far as it takes, the plug turns (or leans on what holds it), a note goes up or down, and
+ * everything rests. Each step sets off while the one before it comes to rest.
+ */
+const SLIDE = 2.1;
+const RIDE = 1.3;
+const PRESS = 0.5;
+const TURN = 1.1;
+const LEAN = 0.6;
+const LIFT = 0.9;
+const HOLD = 2.6;
+/** this much of the turn has drawn the bolt out of the note */
+const FREE = 0.62;
 
 /** How far the plug turns, and how far it gets when something holds it. */
 const OPEN = 0.8;
@@ -164,6 +167,28 @@ function build(k: Kit): Rig {
   const pair = R - root(0) + (R - root(DEEPEST));
   /** With the key all the way in: is pin i of this lock off the shear line? */
   const off = (l: number, i: number) => Math.abs(lift(i, 0) + own(l, i) - R) > 0.5;
+  /** where the shoulder of the key waits, in front of the lock */
+  const home = d.blade + 6 * u;
+  /**
+   * How high the pins ride while the key slides, px by px. They are too heavy to follow every flank:
+   * each is carried at the average height of the edge around it, and the closer the key gets to its
+   * place, the less of the edge that is, until the pin stands in its cut.
+   */
+  const rides = KEY.map((_, i) => {
+    const wide = Math.round(d.pitch * 0.3);
+    const sharp = Array.from({ length: Math.ceil(home) + wide + 2 }, (_, n) => lift(i, n));
+    return Float32Array.from({ length: Math.ceil(home) + 2 }, (_, n) => {
+      const w = Math.min(n, wide);
+      let sum = 0;
+      for (let q = -w; q <= w; q++) sum += sharp[n + q]!;
+      return sum / (w * 2 + 1);
+    });
+  });
+  const ride = (i: number, out: number) => {
+    // (not `floor`: a key that is home can be a rounding error below 0)
+    const n = Math.trunc(out);
+    return mix(rides[i]![n]!, rides[i]![n + 1]!, out - n);
+  };
 
   // ------------------------------------------------------------------ the plate
   const top = d.roof + d.cap;
@@ -218,7 +243,8 @@ function build(k: Kit): Rig {
     // the rods the note slides on
     for (const e of [-1, 1]) {
       const x = mouth + card.x + e * card.w * 0.4;
-      const ends = [y + card.y - card.h / 2 - 7 * u, y + top - 2 * u] as const;
+      // (the upper ends stay behind the note however high it is)
+      const ends = [y + card.y - card.h / 2 - 7 * u, y + card.y + card.h / 2 - 14 * u] as const;
       s.rod([x, ends[0], guideZ], [x, ends[1], guideZ], 2.4 * u, M.rod);
       for (const at of ends) s.box(9 * u, 7 * u, 60 * u - base, M.black, { at: [x, at, (60 * u + base) / 2], bevel: u });
     }
@@ -393,7 +419,7 @@ function build(k: Kit): Rig {
     s.rod([x - width / 2 - 4 * u, y, z], [x + width / 2 + 4 * u, y, z], 3 * u, M.rod);
     for (const e of [-1, 1]) s.box(4 * u, h * 0.5, z + 5 * u - base, M.black, { at: [x + e * (width / 2 + 4 * u), y, (z + 5 * u + base) / 2], bevel: u });
     // (with less lacquer than other white parts: the counter has to stay red when it is painted)
-    return new Flips(k, 1, { w: width, h, px, time: 0.42, surf: { ...M.white, k: 0.3 } }).at(0, x, y, z);
+    return new Flips(k, 1, { w: width, h, px, surf: { ...M.white, k: 0.3 } }).at(0, x, y, z);
   };
   const says = bar(d.says);
   const count = bar(d.count);
@@ -403,16 +429,20 @@ function build(k: Kit): Rig {
   const used = new Set<number>();
   let left = USES;
   let step = 0;
+  /** the request, and the one before it: the key is still in that lock when a request begins */
   let ask: Ask = PLAY[0]!;
+  let last = ask;
   let verdict: Verdict = 'open';
-  /** the lock the key stood at before this request, and the seconds since the request began */
-  let from = 0;
+  /** seconds since the request began */
   let clock = 0;
   let told = false;
   /** what a click asked for. Number 0 is the next one that is free. */
   let queued: Ask | null = null;
-  /** when each step of this request ends */
-  const ends = { ride: 0, push: 0, press: 0, turn: 0, hold: 0, back: 0, pull: 0 };
+  /** The last click again, and the seconds since then: what was clicked gives a little at once. */
+  const tapped = { no: 0, lock: 0, ago: 9 };
+  const gives = (after: number) => tapped.ago > after && tapped.ago < after + 0.3;
+  /** when each step of this request sets off */
+  const at = { ride: 0, push: 0, press: 0, turn: 0, told: 0, rest: 0, drop: 0, back: 0, next: 0 };
 
   /** What the machine makes of a request: first the pins, then the counter, then the register. */
   function judge(q: Ask): Verdict {
@@ -427,23 +457,27 @@ function build(k: Kit): Rig {
       spent: 'This key has no uses left',
       replay: `Request ${ask.no} was already used`,
     })[verdict];
-  const showLeft = () => void count.show(0, `${left} ${left === 1 ? 'use' : 'uses'} left`).paint(0, HUE.red, told && verdict === 'spent' ? 1 : 0);
+  const showLeft = () => void count.show(0, `${left} ${left === 1 ? 'use' : 'uses'} left`);
 
   function begin(q: Ask): void {
-    from = ask.lock;
+    last = ask;
     ask = q;
     verdict = judge(q);
     clock = 0;
     told = false;
-    ends.ride = READ + (ask.lock === from ? 0 : RIDE);
-    ends.push = ends.ride + PUSH;
-    ends.press = ends.push + PAUSE + PRESS;
-    ends.turn = ends.press + TURN;
-    ends.hold = ends.turn + HOLD;
-    ends.back = ends.hold + BACK;
-    ends.pull = ends.back + PULL;
-    footX.to = tabX(q.no);
-    says.show(0, `Request ${q.no} for ${LOCKS[q.lock]!.name}`);
+    const open = verdict === 'open';
+    // (the tip of the blade is clear of the lock before the key is quite out)
+    at.ride = SLIDE - 0.25;
+    at.push = ask.lock === last.lock ? SLIDE : at.ride + RIDE - 0.15;
+    at.press = at.push + SLIDE - 0.15;
+    at.turn = at.press + (open ? PRESS : 0.1);
+    at.told = at.turn + (open ? TURN * FREE : LEAN);
+    at.rest = at.told + LIFT;
+    at.drop = at.rest + HOLD;
+    // the note is down before the bolt gets to it, and the plug has turned back before the key leaves
+    at.back = at.drop + 0.4;
+    at.next = open ? at.back + TURN : at.drop;
+    says.show(0, `Request ${q.no} for ${LOCKS[q.lock]!.name}`, 0.3);
     showLeft();
   }
   /** A new token: all of its uses are left, and every number is free. */
@@ -469,51 +503,57 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ moving it
-  /** where the shoulder of the key waits, in front of the lock */
-  const home = d.blade + 6 * u;
   let row = axis[0] as number;
   let out = home;
   let turn = 0;
-  let press = 0;
-  const footX = new Spring(tabX(1), tabX(1), 60, 0.95);
-  const cardUp = LOCKS.map(() => new Spring(0, 0, 90, 0.62));
-  const tabUp = digits.map(() => new Spring(0, 0, 140, 0.7));
-  /** a pin under the pointer is pushed up, as a pick would do it */
-  const picked = Array.from({ length: 2 * PINS }, () => new Spring(0, 0, 200, 0.6));
-  /** how red a pin or a tab is that stops the key */
+  let footX = tabX(ask.no);
+  /** how far the note of the lock that was asked for has come up, 0 to 1 */
+  let lifted = 0;
+  const press = new Spring(0);
+  const tabUp = digits.map(() => new Spring(0));
+  // what the pointer does: it draws a tab out, tries a note, and pushes a pin up as a pick would
+  const tabOut = digits.map(() => new Spring(0));
+  const tried = LOCKS.map(() => new Spring(0));
+  const picked = Array.from({ length: 2 * PINS }, () => new Spring(0));
+  /** how red a pin, a tab or the counter is that stops the key */
   const pinHot = new Float32Array(2 * PINS);
   const tabHot = new Float32Array(NUMBERS);
+  let leftHot = 0;
 
   function advance(dt: number, all: boolean): void {
     clock += dt;
-    // a click cuts the pause short, but the outcome is always seen
-    if (queued && clock > ends.turn + 0.6) clock = Math.max(clock, ends.hold - 0.3);
-    row = mix(axis[from]!, axis[ask.lock]!, ramp(READ, ends.ride, clock));
-    out = home * (1 - ramp(ends.ride, ends.push, clock) + ramp(ends.back, ends.pull, clock));
+    tapped.ago = all ? 9 : tapped.ago + dt;
+    // a click cuts the rest short, but the outcome is always seen
+    if (queued && clock > at.rest) clock = Math.max(clock, at.drop);
+    row = mix(axis[last.lock]!, axis[ask.lock]!, ramp(at.ride, at.ride + RIDE, clock));
+    out = home * (ramp(0, SLIDE, clock) - ramp(at.push, at.push + SLIDE, clock));
+    footX = mix(tabX(last.no), tabX(ask.no), ramp(0.35, 1.35, clock));
     // the beam comes down for a key that fits and has uses left, and stops on a tab that stands up
     const way = verdict === 'open' ? drop : verdict === 'replay' ? drop - tab.rise : 0;
-    press = way * (ramp(ends.push + PAUSE, ends.press, clock) - ramp(ends.back, ends.back + 0.45, clock));
-    if (verdict === 'open') turn = OPEN * (ramp(ends.press, ends.turn, clock) - ramp(ends.hold, ends.back, clock));
-    else turn = clock > ends.press && clock < ends.turn ? SLACK * Math.abs(Math.sin(((clock - ends.press) / TURN) * Math.PI * 2)) : 0;
+    press.to = clock > at.press && clock < at.next - 0.3 ? way : 0;
+    if (verdict === 'open') {
+      turn = OPEN * (ramp(at.turn, at.turn + TURN, clock) - ramp(at.back, at.back + TURN, clock));
+      lifted = ramp(at.told, at.rest, clock) - ramp(at.drop, at.drop + LIFT, clock);
+    } else {
+      turn = SLACK * (ramp(at.turn, at.told, clock) - ramp(at.rest - LEAN, at.rest, clock));
+      lifted = 0;
+    }
 
-    if (clock >= ends.turn && !told) {
+    if (clock >= at.told && !told) {
       told = true;
       says.show(0, outcome());
       if (verdict === 'open') left--;
       showLeft();
     }
-    const shown = told && clock < ends.hold;
-    const heat = (now: number, on: boolean) => (all ? Number(on) : ease(now, on ? 1 : 0, 9, dt));
-    for (let i = 0; i < PINS; i++) {
-      const j = ask.lock * PINS + i;
-      pinHot[j] = heat(pinHot[j]!, shown && off(ask.lock, i));
-    }
-    if (verdict === 'open' && clock > ends.back + 0.45) used.add(ask.no);
+    const shown = told && clock < at.drop;
+    const heat = (now: number, on: boolean) => (all ? Number(on) : ease(now, on ? 1 : 0, 6, dt));
+    for (let j = 0; j < 2 * PINS; j++) pinHot[j] = heat(pinHot[j]!, shown && Math.floor(j / PINS) === ask.lock && off(ask.lock, j % PINS));
     for (let n = 1; n <= NUMBERS; n++) {
       tabHot[n - 1] = heat(tabHot[n - 1]!, shown && verdict === 'replay' && n === ask.no);
-      tabUp[n - 1]!.to = used.has(n) ? tab.rise : 0;
+      tabUp[n - 1]!.to = (used.has(n) ? tab.rise : 0) - (tapped.no === n && gives(0) ? d.step : 0);
     }
-    if (clock > ends.pull + REST) follow();
+    leftHot = heat(leftHot, shown && verdict === 'spent');
+    if (clock > at.next) follow();
   }
 
   function draw(f: Frame, all: boolean): void {
@@ -527,6 +567,8 @@ function build(k: Kit): Rig {
       const y = axis[l]!;
       const inside = Math.abs(row - y) < 1;
       const phi = inside && out < 1 ? turn : 0;
+      // (nothing is picked in a plug that is about to turn)
+      const held = inside && verdict === 'open' && clock > at.press;
       const c = Math.cos(phi);
       const n = Math.sin(phi);
       plugs.pose(l, mouth, y, d.cut, phi, 0, 0);
@@ -536,8 +578,11 @@ function build(k: Kit): Rig {
         const j = l * PINS + i;
         const x = mouth + pinX(i);
         const v = picked[j]!;
-        v.to = p.over && phi === 0 && Math.abs(p.x - x) < d.pitch / 2 && p.y > y - R && p.y < y + top ? d.step : 0;
-        const tip = (inside ? lift(i, out) : d.rest) + (phi === 0 ? to(v) : 0);
+        const near = p.over && Math.abs(p.x - x) < d.pitch / 2 && p.y > y - R && p.y < y + top;
+        // (a click on a lock runs through its pins)
+        const wave = !tapped.no && tapped.lock === l && gives(i * 0.07);
+        v.to = (near || wave) && !held ? d.step : 0;
+        const tip = (inside ? ride(i, out) : d.rest) + to(v);
         // the key pin turns with the plug; the driver stays above the shear line
         const len = own(l, i);
         const mid = tip + len / 2;
@@ -552,29 +597,33 @@ function build(k: Kit): Rig {
       }
       // a note that is locked has only the play of its bolt
       const near = p.over && Math.abs(p.x - mouth - card.x) < card.w / 2 && Math.abs(p.y - y - card.y) < card.h / 2;
-      const free = l === ask.lock && verdict === 'open' && told && clock < ends.hold - 0.3;
-      cardUp[l]!.to = free ? 15 * u : near ? 1.5 * u : 0;
-      const up = to(cardUp[l]!);
+      const free = l === ask.lock ? lifted : 0;
+      tried[l]!.to = near && !free ? 1.5 * u : 0;
+      const up = free * 15 * u + to(tried[l]!);
       const name = names[l]!;
       notes.at(l, mouth + card.x, y + card.y + up, cardZ);
       nameInk.print(l, name, card.px, mouth + card.x - card.w * 0.39 + (name.w * card.px) / 2, y + card.y + card.h * 0.3 + up, cardZ + 3.3 * u);
     }
-    beam.position.y = beamY - press;
-    foot.position.set(to(footX), beamY - press, 0);
-    release.position.x = verdict === 'open' ? press * WEDGE : 0;
+    const down = to(press);
+    beam.position.y = beamY - down;
+    foot.position.set(footX, beamY - down, 0);
+    release.position.x = down * WEDGE;
     for (let i = 0; i < NUMBERS; i++) {
       const x = tabX(i + 1);
       const up = to(tabUp[i]!);
       const near = p.over && Math.abs(p.x - x) < tab.pitch / 2 && p.y < tab.top + up && p.y > tab.top - tab.h;
-      const z = (near ? 21 : 19) * u;
+      tabOut[i]!.to = near ? 2 * u : 0;
+      const z = 19 * u + to(tabOut[i]!);
       tabs.at(i, x, tab.top - tab.h / 2 + up, z).tint(i, HUE.red, tabHot[i]!);
       digitInk.print(i, digits[i]!, tab.px, x, tab.top - 13 * u + up, z + 4 * u + 0.3);
     }
     says.step(f.dt, all);
-    count.step(f.dt, all);
+    count.paint(0, HUE.red, leftHot).step(f.dt, all);
   }
 
+  // (the key is out of the lock at first, and sets off at once)
   begin(ask);
+  clock = at.push;
   let first = true;
   let settled = false;
   return {
@@ -590,7 +639,7 @@ function build(k: Kit): Rig {
       if (settled && !queued) return false;
       if (settled) follow();
       settled = true;
-      clock = ends.turn;
+      clock = at.rest;
       advance(0, true);
       draw(f, true);
       return false;
@@ -599,6 +648,7 @@ function build(k: Kit): Rig {
       const n = Math.round((x - tabX(1)) / tab.pitch) + 1;
       if (n >= 1 && n <= NUMBERS && y < beamY && y > stripY - tab.strip / 2) queued = { no: n, lock: 0 };
       else queued = { no: 0, lock: y < (x > mouth ? between : stripY) ? 1 : 0 };
+      Object.assign(tapped, queued, { ago: 0 });
     },
   };
 }

@@ -9,6 +9,7 @@
   Strict-Transport-Security: max-age=31536000; includeSubDomains
 
 /og.png
+  ! Cross-Origin-Resource-Policy
   Cross-Origin-Resource-Policy: cross-origin
 
 /assets/*

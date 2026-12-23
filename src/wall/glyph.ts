@@ -30,6 +30,9 @@ export interface Outline {
   holes: V2[][];
 }
 
+/** Is there an outline for it (or nothing to draw)? */
+export const known = (ch: string): boolean => !ch.trim() || !!F.glyphs[ch];
+
 const cache = new Map<string, Outline[]>();
 
 /** The outlines of one letter at 1 unit = 1 em, baseline at y = 0, starting at x = 0. */

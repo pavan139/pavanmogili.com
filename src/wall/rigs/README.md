@@ -23,10 +23,10 @@ export default { ...SIZE.m, build } satisfies RigModule;
 
 | Where | What |
 | --- | --- |
-| `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `dice`, and `seenAt`, `pointAt`, `eyeDistance` (where the eye is) |
+| `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `blend` (two colors), `dice`, and `seenAt`, `pointAt`, `eyeDistance` (where the eye is) |
 | `../build.ts` | `Builder`: slab, box, prism, lathe, cyl, rod, tube, ball, gear, screw, helix, letters, label |
 | `../parts.ts` | `Copies` and `Part`: at, lift, slide, pose, aim (a rod between two moving points), tint, stretch, print |
-| `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Cable` (its ends move), `hang` (a cable that does not move), `Flips` (bars that roll over to new text), `Track` (paths with round corners), `beat` (steps of a sequence that repeats) |
+| `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Flips` (bars that roll over to new text), `Track` (paths with round corners), `Round` (the clock of a story that repeats, which a click hurries), `falling` (a drop with one bounce) |
 | `../surf.ts` | `M` (surfaces) and `HUE` (colors) |
 
 `slab`, `prism`, `letters`, `cyl`, `gear` and `lathe` stand on z = 0 of where they are put; `box` and
@@ -55,6 +55,10 @@ Things to know:
   false. It is also the state the still pictures are taken in, so it has to explain itself.
 - **Returning false** from `update` puts the instrument to sleep until the page moves or `k.wake()` is
   called, and its clock stops. Do that when it is finished, not in a pause between two steps.
+- **Sound** needs nothing from you. `../ear.ts` watches how the solids move and works out which of
+  them have been set down, have touched something, stopped turning or turned by a tooth. The shape
+  and the material decide what that sounds like. A part that is only moved from here to there out of
+  sight should be hidden meanwhile, or it is heard to stop.
 - Coplanar faces flicker. Lift one of them by 0.5.
 
 Things that surprise:
@@ -65,7 +69,7 @@ Things that surprise:
 - `Flips` start blank. `flips.show(row, text).step(0, true)` puts the first text up at once. A bar
   that rolls over needs a fifth of its height free in front of it and behind it.
 - The housing of a `Dial` goes into `k.still`, and its needle covers the number it points at.
-- `Copies.print` turns a label only about x.
+- `Copies.print` never turns a label. `Copies.printFace` does, about x: for a side of a drum.
 - A `prism` with holes needs two bevels between one hole and the next, and between a hole and the
   outline. Closer than that, holes are filled in.
 - `lathe` rounds over steps of up to about 28 degrees. Steeper ones are hard edges.
@@ -86,9 +90,31 @@ one thing being followed (the request, the match, the fault). Never red for deco
 - Fill the slot from edge to edge. An empty plate with a small object in the middle looks unfinished.
 - Use depth: something at 10, something at 30, one thing at 60.
 - Everything is held by something: a rod, a rail, a bracket, a screw.
-- Movement is mechanical and unhurried: slide, turn, drop, latch. One thing moves at a time, and the
-  result stands still for two seconds or more before the next round.
 - What it shows is true. Numbers come from the data, the README or a computation in the rig.
+
+## How they move
+
+As if somebody took care not to make a noise. Everything gets going slowly, is never in a hurry, and
+is set down rather than dropped. Watching it should feel like listening to it, down to the smallest
+pin.
+
+- **No jolts.** Nothing starts or stops from one picture to the next. What moves, moves with `ramp`
+  or a `Spring`, never in proportion to the time, and never with `ease` (that is for light and color).
+- **Take the time.** A move of `d` px takes half a second at the least, and `d / 215` seconds if that
+  is more: the fastest moment of a `ramp` is 1.9 times its average, and 420 px a second is enough.
+  `Flips` turn in 0.6 seconds everywhere.
+- **Hand over.** The next movement sets off while the one before it comes to rest, so the eye is led
+  on. Nobody should have to wait, or be made to jump. The beat is even: steps of a kind take the
+  same time.
+- **Many things move as a wave.** Each sets off 0.03 to 0.09 seconds after its neighbor, and every one
+  of them takes its time.
+- **Touching is slow.** What meets something solid arrives at walking pace, leans on it, and does not
+  bounce. Balls roll to their places and nudge the ones that lie there. They do not rain.
+- **Nothing shakes, rattles, flickers or flashes.** A refusal is a part that comes up against a stop,
+  leans on it for a moment, and goes back as slowly as it came. Color and light fade.
+- **What goes back to the start** does so in sight, as slowly as everything else, or behind the wall.
+- The pointer and a press get the same treatment: the answer comes at once, and softly.
+- At the end of a round everything rests for two or three seconds.
 
 ## Looking at one
 
@@ -100,3 +126,8 @@ node bench/page.mjs out --rig plandesk --ahead 6                            # in
 
 The bench takes `night=1`, `small=1`, `calm=1`, `ex` and `ey` (where the eye is, from -0.5 to 0.5) and
 `px`, `py` (the pointer). See the top of `bench/bench.ts`.
+
+```sh
+node bench/motion.mjs plandesk          # every part that jerks, and what a step costs
+node bench/listen.mjs plandesk --out .  # how much of it is heard, how loud, and a recording
+```

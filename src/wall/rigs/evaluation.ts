@@ -5,15 +5,15 @@
  * holds the case, both as a field of pins that stand up or lie low. In the comparator two sets of
  * feelers rest on the two fields at once, so both patterns show again on its face, and the dial
  * shows how far they differ. A pair that agrees runs on to the release. One case in four carries
- * a planted fault, a red pin at the wrong height: the needle swings out, the gate drops in front
- * of the release, and the case is taken out to the tray before the gate goes up again.
+ * a planted fault, a red pin at the wrong height: the needle swings out, the gate comes down in
+ * front of the release, and the case is taken out to the tray before the gate goes up again.
  *
  * A click on a pin of a waiting case plants a fault there. A click anywhere else brings on the
  * next case. The patterns come from repeatable dice; the reading of the dial and the two counts
  * are worked out from them as the machine runs.
  */
 import { circle, rrect, type V2 } from '../build';
-import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Dial, Flips, lamps } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -25,18 +25,24 @@ const ROUND = 4;
 const FAULTY = 1;
 /** the dial goes this many pins to either side of zero */
 const RANGE = 2;
-/** pairs in view: leaving, in the comparator, waiting, next, and under the cover */
-const PAIRS = 5;
+/** pairs in view: leaving, in the comparator, waiting, and next */
+const PAIRS = 4;
 /** places in the tray for cases that were taken out; the last one is out of sight in the box */
 const TRAY = 3;
 
-/** Seconds from the moment a case is in the comparator until each thing starts. */
-const GOOD = { press: 0.3, lift: 0.95, move: 1.3, end: 2.3 };
-const BAD = { press: 0.3, swing: 0.62, drop: 1.15, lift: 3.9, eject: 4.2, open: 5.3, move: 6.1, end: 7.1 };
-/** Seconds that the head, the gate, and the way from the comparator to the release take. */
-const PRESS = 0.3;
-const FALL = 0.5;
-const LEAVE = 1.9;
+/**
+ * When each thing begins, in seconds from the moment the belts set off with a case. Before that,
+ * below zero, the head lifts off the case ahead of it, and if that one was wrong it is taken out
+ * and the gate opens again. The step of a case ends when the head is about to lift off it.
+ */
+const GOOD = { lift: -0.45, end: 2.5 };
+const BAD = { lift: -2.1, eject: -1.7, open: -0.8, swing: 1.95, drop: 2.55, end: 6.1 };
+const SINK = 0.38;
+const PRESS = 1.3;
+/** Seconds that each thing takes: the two belts, a tile of the stack, the head, the gate, the tray. */
+const TAKES = { feed: 1.25, leave: 2.15, sink: 1, head: 0.75, gate: 1.25, tray: 0.9 };
+/** The tiles of the stack set off one after the other, from the lowest up. */
+const WAVE = 0.11;
 
 interface Layout {
   /** thickness of plates and bars, 1 in the wide slot */
@@ -120,15 +126,11 @@ function caseOf(n: number): Case {
   return c;
 }
 
+/** Brings a length back into 0 to n, as a belt brings back its ribs. */
+const wrap = (x: number, n: number): number => x - Math.floor(x / n) * n;
+
 /** Pins that stand up in the case and not in the answer, less those that are missing. */
 const difference = (c: Case): number => c.got.reduce((sum, up, i) => sum + Number(up) - Number(c.answer[i]), 0);
-
-/** 0 to 1 as something heavy falls, with one small bounce at the end. */
-const falling = (k: number): number => {
-  if (k <= 0.72) return (Math.max(0, k) / 0.72) ** 2;
-  const u = clamp((k - 0.72) / 0.28);
-  return 1 - 0.12 * u * (1 - u);
-};
 
 function build(k: Kit): Rig {
   const L = k.small ? NARROW : WIDE;
@@ -280,7 +282,7 @@ function build(k: Kit): Rig {
   cable.aim(1, wheelX[0], wheelY + L.wheel, cableZ, wheelX[1], wheelY + L.wheel, cableZ);
 
   /** the flip bars: faults found, the state of the gate, cases passed */
-  const flips = new Flips(k, 3, { w: flipW, h: flipH, px: flipPx, time: 0.36 });
+  const flips = new Flips(k, 3, { w: flipW, h: flipH, px: flipPx });
   [feed, mid + stateX, towerX].forEach((x, i) => flips.at(i, x, flipY, front - flipH / 2 + 7 * u));
 
   // ------------------------------------------------------------------ the comparator
@@ -325,6 +327,13 @@ function build(k: Kit): Rig {
     for (const i of [-1, 1]) for (const j of [-1, 1]) b.cyl(3 * u, 38 * u, M.rod, { at: [i * (headW / 2 - 5 * u), j * (headH / 2 - 5 * u), -38 * u], segs: 10 });
   });
   const feelers = k.copies(PINS * 2, (b) => void b.cyl(L.pin, reach, M.turned, { at: [0, 0, -reach], segs: 16, bevel: 1.3 * u }));
+  /** where a feeler is held by a pin that stands up, and the px over which it comes to rest there */
+  const held = face + reach + high;
+  const soft = 5 * u;
+  const feelerZ = (headZ: number, up: boolean): number => {
+    const z = headZ + level;
+    return !up || z > held + soft ? z : held + Math.max(0, z - held + soft) ** 2 / (4 * soft);
+  };
 
   // ------------------------------------------------------------------ the cases
   const deep = high + 6 * u;
@@ -337,19 +346,23 @@ function build(k: Kit): Rig {
   /** the case shown by each pair and by each white tile, and how far its pins stand out just now */
   const pairs: Case[] = [];
   const shown: Case[] = [];
-  const stands = new Float32Array((PAIRS + TRAY) * PINS);
-  const lifted = new Float32Array(PAIRS);
+  const stands = Array.from({ length: (PAIRS + TRAY) * PINS }, () => new Spring(low));
+  const lifted = Array.from({ length: PAIRS }, () => new Spring(0, 0, 120));
   /** the white tile in each pair, and in each place of the tray, the newest first */
-  const inPair = [0, 1, 2, 3, 4];
-  const inTray = [5, 6, 7];
+  const inPair = [0, 1, 2, 3];
+  const inTray = [4, 5, 6];
 
-  function paint(t: number): void {
-    for (let i = 0; i < PINS; i++) tilePins.tint(t * PINS + i, HUE.red, shown[t]!.wrong === i ? 1 : 0);
+  /** A pin is as red as it is far from the height it should have. */
+  function paint(i: number): void {
+    const right = shown[Math.floor(i / PINS)]!.answer[i % PINS] ? high : low;
+    tilePins.tint(i, HUE.red, Math.abs(stands[i]!.x - right) / (high - low));
   }
   function put(t: number, c: Case): void {
     shown[t] = c;
-    for (let i = 0; i < PINS; i++) stands[t * PINS + i] = c.got[i] ? high : low;
-    paint(t);
+    for (let i = 0; i < PINS; i++) {
+      stands[t * PINS + i]!.set(c.got[i] ? high : low);
+      paint(t * PINS + i);
+    }
   }
   function load(n: number): void {
     const c = caseOf(n);
@@ -362,13 +375,14 @@ function build(k: Kit): Rig {
   }
   function layTile(t: number, x: number, y: number, z: number): void {
     tiles.at(t, x, y, z);
-    for (let i = 0; i < PINS; i++) tilePins.at(t * PINS + i, x + pinX(i), y + pinY(i), z + thick + stands[t * PINS + i]!);
+    for (let i = 0; i < PINS; i++) tilePins.at(t * PINS + i, x + pinX(i), y + pinY(i), z + thick + stands[t * PINS + i]!.x);
   }
 
   // the ribs of the belts: one belt feeds the comparator, the next carries on to the release
+  // (each has one rib more than there is room for, and that one is on its way back)
   const rib = k.small ? 11.75 : 17;
-  const ribs1 = Math.ceil((comp - belt0) / rib) - 1;
-  const ribs2 = Math.floor((tower0 + 10 - comp) / rib);
+  const ribs1 = Math.ceil((comp - belt0) / rib) + 1;
+  const ribs2 = Math.ceil((L.end - comp) / rib) + 1;
   // (with sloping sides: an upright one, seen edge-on, can draw a thin line on the tile above it)
   const ribL = half * 2 - 14 * u;
   const ribEnd: V2[] = [[-1.7 * u, 0], [1.7 * u, 0], [0.8 * u, 2 * u], [-0.8 * u, 2 * u]];
@@ -382,105 +396,136 @@ function build(k: Kit): Rig {
   let passed = now - found - 1;
   inTray.forEach((t, q) => put(t, caseOf(now - ROUND * (q + 1) + FAULTY)));
   for (let j = -1; j < PAIRS - 1; j++) load(now + j);
-  /** seconds since the case came in, since the last pair left, and since a case was taken out */
-  let clock = 0;
-  let gone = GOOD.end - GOOD.move;
-  let taken = 99;
-  /** a click makes the machine run faster until the next case is in */
+  /** seconds since the belts set off with the present case; in the first picture it has come in */
+  let clock = TAKES.feed;
+  /** a click makes the machine run faster, and skip its rest, until it moves on to the next case */
   let hurry = false;
+  let pace = 1;
+  /** how red the feeler on the wrong pin is, and how bright the lamp */
+  let red = 0;
+  let light = 0;
   let first = true;
   let settled = false;
 
   const current = (): Case => pairs[now % PAIRS]!;
+  const previous = (): Case => pairs[(now - 1) % PAIRS]!;
   const timing = (c: Case) => (c.wrong < 0 ? GOOD : BAD);
+  /** from when on everything stands still, until the head lifts */
+  const rests = (): number => (current().wrong < 0 ? PRESS + TAKES.head : BAD.drop + TAKES.gate);
 
   /** The faulty case goes to the tray, and the oldest tile there comes back into use. */
   function takeOut(): void {
-    current().out = true;
+    const q = (now - 1) % PAIRS;
+    pairs[q]!.out = true;
     const free = inTray.pop()!;
-    inTray.unshift(inPair[now % PAIRS]!);
-    inPair[now % PAIRS] = free;
-    taken = 0;
+    inTray.unshift(inPair[q]!);
+    inPair[q] = free;
   }
 
   /** The machine moves on by dt seconds. */
   function run(dt: number): void {
     const c = current();
-    const at = timing(c);
-    if (gone < LEAVE && gone + dt >= LEAVE && !pairs[(now - 1) % PAIRS]!.out) passed++;
-    gone = clock < at.move && clock + dt >= at.move ? 0 : gone + dt;
-    if (at === BAD && clock < BAD.swing && clock + dt >= BAD.swing) found++;
-    clock += dt;
-    taken += dt;
-    if (at === BAD && !c.out && clock >= BAD.eject) takeOut();
-    if (clock < at.end) return;
-    clock -= at.end;
+    const next = clock + dt;
+    if (clock < TAKES.leave && next >= TAKES.leave && !previous().out) passed++;
+    if (c.wrong >= 0 && clock < BAD.swing && next >= BAD.swing) found++;
+    if (previous().wrong >= 0 && !previous().out && next >= BAD.eject) takeOut();
+    clock = next;
+    const { lift, end } = timing(c);
+    if (clock < end) return;
+    clock += lift - end;
     now++;
     hurry = false;
     load(now + PAIRS - 2);
   }
 
+  /** The middle of a tile of the pair j: of the case (0), or of the answer above it (1). */
+  function tileY(j: number, above: 0 | 1): number {
+    const y = lane + (above - 0.5) * row;
+    if (j < 1) return y;
+    // the lower pair comes down into the lane, and the next one out of the cover, where its two
+    // tiles lay one on the other
+    const from = SINK + WAVE * ((j - 1) * 2 + above);
+    return mix(j === 1 ? y + stack : top - tile / 2 - 3, y + (j - 1) * stack, ramp(from, from + TAKES.sink, clock));
+  }
+
+  /** The pair that waits at this place of the magazine, if there is one. */
+  function pairAt(x: number, y: number): number | undefined {
+    if (Math.abs(x - feed) > tile / 2 || y > lid0) return undefined;
+    // (the one in the lane waits until the belts set off with it)
+    for (let j = clock < 0 ? 0 : 1; j < PAIRS - 1; j++) if (Math.abs(y - (tileY(j, 0) + tileY(j, 1)) / 2) < row) return j;
+    return undefined;
+  }
+
   /** The belts with the pairs on them, and the tray. With `all`, everything goes to its place at once. */
   function drawCases(f: Frame, all: boolean): void {
-    const at = timing(current());
-    for (let q = 0; q < stands.length; q++) stands[q] = ease(stands[q]!, shown[Math.floor(q / PINS)]!.got[q % PINS] ? high : low, all ? 1e4 : 14, f.dt);
-
-    const fed = ramp(at.move, at.end, clock);
-    const left = ramp(0, LEAVE, gone);
-    const drop = falling((clock - at.move - 0.42) / 0.55);
-    const hidden = top - tile / 2 - 3;
-    for (let j = -1; j < PAIRS - 1; j++) {
-      const q = (now + j) % PAIRS;
-      const over = f.pointer.over && (j === 1 || j === 2) && Math.abs(f.pointer.x - feed) < tile / 2 && Math.abs(f.pointer.y - lane - (j - 1) * stack) < row;
-      lifted[q] = ease(lifted[q]!, over ? 5 * u : 0, all ? 1e4 : 12, f.dt);
-      let x = feed;
-      let y = lane - row / 2;
-      let above = row;
-      if (j < 0 || (j === 0 && clock >= at.move)) x = mix(comp, L.end, left);
-      else if (j === 0) x = comp;
-      else if (j === 1) x = mix(feed, comp, fed);
-      else {
-        y = mix(j === 2 ? y + stack : hidden, y + (j - 2) * stack, drop);
-        // under the cover the two tiles of a pair lie one on the other
-        if (j === 3) above = Math.min(row, hidden - y);
-      }
-      // a pair is out of sight from the end of its way on (when the next one leaves, `left` starts over)
-      const z = j < 0 && (left >= 1 || clock >= at.move) ? -900 : belt + lifted[q]!;
-      layAnswer(q, x, y + above, z);
-      layTile(inPair[q]!, x, y, pairs[q]!.out ? -900 : z);
+    for (let i = 0; i < stands.length; i++) {
+      const pin = stands[i]!;
+      pin.to = shown[Math.floor(i / PINS)]!.got[i % PINS] ? high : low;
+      if (pin.still) continue;
+      if (all) pin.set(pin.to);
+      else pin.step(f.dt);
+      paint(i);
     }
 
-    // a case that is taken out pushes the ones before it toward the box
-    const pushed = ramp(0, 0.45, taken);
-    layTile(inTray[0]!, comp, mix(lane - row / 2, L.tray, falling((taken - 0.25) / 0.5)), mix(belt, floor, ramp(0.25, 0.5, taken)));
-    for (let q = 1; q < TRAY; q++) layTile(inTray[q]!, comp - L.shift * (q - 1 + pushed), L.tray, floor);
+    const fed = ramp(0, TAKES.feed, clock);
+    const left = ramp(0, TAKES.leave, clock);
+    const over = f.pointer.over ? pairAt(f.pointer.x, f.pointer.y) : undefined;
+    for (let j = -1; j < PAIRS - 1; j++) {
+      const q = (now + j) % PAIRS;
+      const up = lifted[q]!;
+      up.to = j === over ? 5 * u : 0;
+      if (all) up.set(up.to);
+      const x = j < 0 ? mix(comp, L.end, left) : j > 0 ? feed : mix(feed, comp, fed);
+      const z = j < 0 && left >= 1 ? -900 : belt + up.step(f.dt);
+      layAnswer(q, x, tileY(j, 1), z);
+      layTile(inPair[q]!, x, tileY(j, 0), pairs[q]!.out ? -900 : z);
+    }
 
-    // the belts run as far as the tiles do
-    const run1 = (fed * (comp - feed)) % rib;
-    const run2 = (left * (L.end - comp)) % rib;
-    for (let i = 0; i < ribs1; i++) ribs.at(i, comp - (ribs1 - i) * rib + run1, lane, belt);
-    for (let i = 0; i < ribs2; i++) ribs.at(ribs1 + i, comp + i * rib + run2, lane, belt);
+    // the cases in the tray move up toward the box, and the one that is taken out follows them
+    const { out } = previous();
+    const shifted = out ? ramp(BAD.eject, BAD.eject + TAKES.tray, clock) : 1;
+    const down = out ? ramp(BAD.eject + 0.25, BAD.eject + 0.35 + TAKES.tray, clock) : 1;
+    layTile(inTray[0]!, comp, mix(lane - row / 2, L.tray, down), mix(belt, floor, ramp(0.65, 1, down)));
+    for (let q = 1; q < TRAY; q++) layTile(inTray[q]!, comp - L.shift * (q - 1 + shifted), L.tray, floor);
+
+    // the ribs run on as far as the tiles do, and go back to the start of their belt behind the wall
+    const run1 = (now + fed) * (comp - feed);
+    const run2 = (now - ROUND * TRAY - FAULTY + left) * (L.end - comp);
+    for (let i = 0; i < ribs1; i++) {
+      const x = comp - ribs1 * rib + wrap(i * rib + run1, ribs1 * rib);
+      ribs.at(i, x, lane, x < belt0 ? -900 : belt);
+    }
+    for (let i = 0; i < ribs2; i++) {
+      const x = comp + wrap(i * rib + run2, ribs2 * rib);
+      ribs.at(ribs1 + i, x, lane, x > L.end ? -900 : belt);
+    }
   }
 
   /** The head with its feelers, the dial, the gate and what hangs on it. */
   function drawMachine(f: Frame, all: boolean): void {
     const c = current();
-    const bad = c.wrong >= 0;
-    const at = timing(c);
-    const headZ = pressed + stroke * (1 - ramp(at.press, at.press + PRESS, clock) + ramp(at.lift, at.lift + PRESS, clock));
+    const before = previous();
+    // the case before is under the head until the belts set off
+    const under = clock < 0 ? before : c;
+    const bad = under.wrong >= 0;
+    const { lift } = timing(before);
+    const headZ = pressed + stroke * (ramp(lift, lift + TAKES.head, clock) - ramp(PRESS, PRESS + TAKES.head, clock));
     head.position.set(comp, lane, headZ);
-    const seen = bad && clock > BAD.swing && clock < BAD.lift + PRESS;
+    const seen = bad && (clock < 0 ? clock < BAD.lift + TAKES.head / 2 : clock > BAD.swing);
+    red = all ? Number(seen) : ease(red, Number(seen), 5, f.dt);
     for (let i = 0; i < PINS; i++) {
       // the pins hold the feelers up while the head goes on down
-      feelers.at(i, comp + pinX(i), lane + row / 2 + pinY(i), Math.max(headZ + level, face + reach + (c.answer[i] ? high : low)));
-      feelers.at(PINS + i, comp + pinX(i), lane - row / 2 + pinY(i), Math.max(headZ + level, face + reach + (c.got[i] ? high : low)));
-      feelers.tint(PINS + i, HUE.red, seen && i === c.wrong ? 1 : 0);
+      feelers.at(i, comp + pinX(i), lane + row / 2 + pinY(i), feelerZ(headZ, under.answer[i]!));
+      feelers.at(PINS + i, comp + pinX(i), lane - row / 2 + pinY(i), feelerZ(headZ, under.got[i]!));
+      feelers.tint(PINS + i, HUE.red, i === under.wrong ? red : 0);
     }
     // the dial keeps its reading until the gate opens again
-    dial.show(0.5 + (bad && clock > BAD.swing && clock < BAD.open ? difference(c) : 0) / (RANGE * 2)).step(f.dt, all);
+    const read = bad && (clock < 0 ? clock < BAD.open : clock > BAD.swing);
+    dial.show(0.5 + (read ? difference(under) : 0) / (RANGE * 2)).step(f.dt, all);
 
     // the counterweight goes up by as much as the gate comes down
-    const down = bad ? falling((clock - BAD.drop) / FALL) - ramp(BAD.open, BAD.move, clock) : 0;
+    const opening = before.wrong < 0 ? 0 : 1 - ramp(BAD.open, BAD.open + TAKES.gate, clock);
+    const down = opening + (c.wrong < 0 ? 0 : ramp(BAD.drop, BAD.drop + TAKES.gate, clock));
     const gateY = shut + travel * (1 - down);
     const weightY = shaft0 + 5 * u + travel * down;
     gate.position.y = gateY;
@@ -489,8 +534,10 @@ function build(k: Kit): Rig {
     cable.aim(2, towerX, weightY + weightH, cableZ, towerX, wheelY, cableZ);
     for (let i = 0; i < 2; i++) wheels.pose(i, wheelX[i]!, wheelY, cableZ - 1.5 * u, 0, 0, (travel * down) / L.wheel);
 
-    const closed = bad && clock > BAD.drop && clock < BAD.open + 0.4;
-    lamp.glow(0, closed ? 1 : 0);
+    // (the bar has turned when the gate arrives)
+    const closed = down > 0.5;
+    light = all ? Number(closed) : ease(light, Number(closed), 5, f.dt);
+    lamp.glow(0, light);
     flips.show(0, String(found)).show(1, closed ? 'shut' : 'open').show(2, String(passed)).step(f.dt, all);
   }
 
@@ -500,10 +547,11 @@ function build(k: Kit): Rig {
         if (settled) return false;
         settled = true;
         // the next fault has been found, and the gate is shut
-        while (hurry || current().wrong < 0 || clock < BAD.drop + FALL || clock > BAD.lift) run(0.05);
+        while (hurry || current().wrong < 0 || clock < rests()) run(0.05);
       } else {
         settled = false;
-        run(f.dt * (hurry ? 3 : 1));
+        pace = ease(pace, hurry ? 2 : 1, 2.5, f.dt);
+        run(hurry && clock >= rests() ? timing(current()).end - clock : f.dt * pace);
       }
       const all = f.calm || first;
       first = false;
@@ -513,19 +561,17 @@ function build(k: Kit): Rig {
     },
     press(x, y) {
       settled = false;
-      const j = y < lane + row ? 1 : 2;
-      const dy = y - (lane + (j - 1) * stack);
-      if (Math.abs(x - feed) > tile / 2 || Math.abs(dy) > row || clock >= timing(current()).move) {
+      const j = pairAt(x, y);
+      if (j === undefined) {
         hurry = true;
         return;
       }
       // the pin nearest to the click; a second click on it takes the fault away again
       const column = clamp(Math.round((x - feed) / pitch + (SIDE - 1) / 2), 0, SIDE - 1);
-      const line = clamp(Math.round((SIDE - 1) / 2 - (dy + row / 2) / pitch), 0, SIDE - 1);
+      const line = clamp(Math.round((SIDE - 1) / 2 - (y - tileY(j, 0)) / pitch), 0, SIDE - 1);
       const pin = line * SIDE + column;
-      const q = (now + j) % PAIRS;
-      plant(pairs[q]!, pairs[q]!.wrong === pin ? -1 : pin);
-      paint(inPair[q]!);
+      const c = pairs[(now + j) % PAIRS]!;
+      plant(c, c.wrong === pin ? -1 : pin);
     },
   };
 }

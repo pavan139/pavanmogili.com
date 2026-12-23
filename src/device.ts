@@ -1,7 +1,7 @@
 /**
  * Decides, before anything 3D is fetched, whether this browser draws the page in 3D and how
  * finely. It needs WebGL 2 on graphics hardware. Without that, or without JavaScript, the page
- * is flat and shows a still picture of each instrument.
+ * is flat and shows still pictures of the instruments.
  *
  *   ?wall=low | mid | high   pin the quality (and accept a software renderer, for the tests)
  *   ?wall=off                the flat page
@@ -25,7 +25,7 @@ function graphics(): string | null {
     if (!gl) return null;
     const ext = gl.getExtension('WEBGL_debug_renderer_info');
     const name = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
-    // the solids need a float render target and at least the usual texture sizes
+    // the solids need a float render target
     const able = !!gl.getExtension('EXT_color_buffer_float') || !!gl.getExtension('EXT_color_buffer_half_float');
     // give the context back at once: browsers cap how many may live
     gl.getExtension('WEBGL_lose_context')?.loseContext();
@@ -50,6 +50,8 @@ function guess(name: string): Quality {
 export function device(): Device {
   const asked = new URLSearchParams(location.search).get('wall');
   if (asked === 'off') return { quality: null, pinned: true, why: 'asked' };
+  // colors the visitor has chosen for everything: a drawing would not follow them
+  if (matchMedia('(forced-colors: active)').matches) return { quality: null, pinned: false, why: 'forced-colors' };
   const name = graphics();
   if (name === null) return { quality: null, pinned: false, why: 'no-webgl2' };
   if (asked === 'low' || asked === 'mid' || asked === 'high') return { quality: asked, pinned: true, why: 'asked' };

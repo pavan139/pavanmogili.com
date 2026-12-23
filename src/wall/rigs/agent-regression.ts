@@ -12,19 +12,29 @@
  * print, and that they are equally long is the layout of the board, not a count for each type.
  */
 import { circle, rrect, sector } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { Round } from '../shared';
 import { HUE, M } from '../surf';
 
 const TYPES = 8;
 const COLUMNS = 16;
 
-/** Seconds: to push a row out, to roll over it, and for both; then the end of the run. */
-const PLANT = 0.44;
-const ROLL = 0.68;
-const TURN = PLANT + ROLL;
-const DRAW = TYPES * TURN + 0.25;
-const RESET = DRAW + 3.2;
-const END = RESET + 1.25;
+/**
+ * Seconds of a row's turn: the injector pushes, the pins come out from left to right, and the roller
+ * sets off over them. It has not come to rest yet when the next row's turn begins.
+ */
+const TURN = 1.34;
+const PUSH = 0.45;
+const OUT = { at: 0.17, each: 0.02, takes: 0.5 };
+const ROLL = { at: 0.76, takes: 1 };
+/** how long a pin takes to go in, and how much of that before the roller stands over it */
+const PRESS = { takes: 0.3, ahead: 0.72 };
+/** then the bolt draws back, the release is let down and rests, and everything goes back */
+const DRAW = TYPES * TURN + 0.45;
+const LOWER = DRAW + 0.4;
+const LANDED = LOWER + 1.3;
+const RESET = LANDED + 2.3;
+const END = RESET + 2.1;
 
 /** The board: its middle and size, and the way from pin to pin. */
 const BOARD = { x: -42, y: 7, w: 196, h: 184, dx: 11, dy: 22.5 };
@@ -56,13 +66,13 @@ const pinX = (column: number): number => BOARD.x + (column - (COLUMNS - 1) / 2) 
 const rowY = (row: number): number => BOARD.y + ((TYPES - 1) / 2 - row) * BOARD.dy;
 /** where the roller rests, on the left and on the right */
 const REST = [pinX(0) - ROLLER - 5, pinX(COLUMNS - 1) + ROLLER + 5] as const;
-
-/** 0 to 1 as something heavy falls, with one small bounce at the end. */
-const falling = (k: number): number => {
-  if (k <= 0.72) return (Math.max(0, k) / 0.72) ** 2;
-  const u = clamp((k - 0.72) / 0.28);
-  return 1 - 0.1 * u * (1 - u);
-};
+/** when in a row's turn the roller stands over each pin, counted from the side it sets off from */
+const MEETS = Array.from({ length: COLUMNS }, (_, c) => {
+  let t = ROLL.at;
+  while (mix(REST[0], REST[1], ramp(ROLL.at, ROLL.at + ROLL.takes, t)) < pinX(c)) t += 0.001;
+  return t;
+});
+const CAUGHT = MEETS[COLUMNS - 1]!;
 
 function build(k: Kit): Rig {
   const s = k.still;
@@ -138,80 +148,89 @@ function build(k: Kit): Rig {
   const digits = k.prints(30);
   const digit = Array.from({ length: 10 }, (_, q) => k.print(String(q), 17));
 
-  /** Each drum turns a tenth on while the one to its right goes from 9 to 0. */
-  function count(value: number): void {
-    let v = value;
-    for (let i = 0; i < 3; i++) {
-      const at = v % 10;
-      for (let q = 0; q < 10; q++) {
-        const turn = (((at - q + 15) % 10) - 5) * (Math.PI / 5);
-        if (Math.abs(turn) > 0.6) digits.at(i * 10 + q, 0, 0, -900, 0);
-        else digits.printFace(i * 10 + q, digit[q]!, 17, drumX(i), COUNTER.y, COUNTER.z, turn, COUNTER.r + 0.2);
-      }
-      v = Math.floor(v / 10) + clamp(at - 9);
+  /** Turns a drum of the counter, so that it shows this digit or stands between two of them. */
+  function turn(drum: number, at: number): void {
+    for (let q = 0; q < 10; q++) {
+      const a = (((at - q + 15) % 10) - 5) * (Math.PI / 5);
+      if (Math.abs(a) > 0.6) digits.at(drum * 10 + q, 0, 0, -900, 0);
+      else digits.printFace(drum * 10 + q, digit[q]!, 17, drumX(drum), COUNTER.y, COUNTER.z, a, COUNTER.r + 0.2);
     }
   }
 
   // ------------------------------------------------------------------ the run
-  // the first row has been planted when the first picture is drawn
-  let clock = PLANT;
-  let shown = 0;
-  let drawn = 0;
-  let lifted = 0;
-  let hurry = false;
+  const round = new Round(END);
+  // the first row has come out when the first picture is drawn
+  round.at = ROLL.at;
+  /** how far each drum has turned, in digits: ones, tens and hundreds */
+  const counted = [0, 1, 2].map(() => new Spring(0, 0, 80));
+  const lifted = new Spring(0);
   let settled = false;
 
-  function setPin(row: number, column: number, high: number): void {
-    const i = row * COLUMNS + column;
-    pins.at(i, pinX(column), rowY(row), FLUSH + high).tint(i, HUE.red, clamp(high / 4));
-  }
-  /** Sets the pins of a row this long after its turn began, and returns how many are caught. */
-  function drawRow(row: number, since: number, rollerX: number): number {
+  for (let r = 0; r < TYPES; r++) for (let c = 0; c < COLUMNS; c++) pins.at(r * COLUMNS + c, pinX(c), rowY(r), FLUSH);
+  /** Sets the pins of a row this long after its turn began, and says how many of them are caught. */
+  function setRow(row: number, since: number): number {
     let caught = 0;
-    const way = row % 2 ? -1 : 1;
     for (let c = 0; c < COLUMNS; c++) {
-      const ahead = (pinX(c) - rollerX) * way;
-      const out = HIGH * ramp(c * 0.014, c * 0.014 + 0.22, since);
-      // the roller holds down what is under it, and what it has passed drops in
-      const room = ahead >= ROLLER ? HIGH : ahead > 0 ? ROLLER - Math.sqrt(ROLLER ** 2 - ahead ** 2) : DEEP * clamp(-ahead / 6);
-      if (ahead <= 0) caught++;
-      setPin(row, c, Math.min(out, room));
+      const i = row * COLUMNS + c;
+      // every other row is rolled over from the right
+      const met = MEETS[row % 2 ? COLUMNS - 1 - c : c]!;
+      if (since >= met) caught++;
+      const from = OUT.at + c * OUT.each;
+      const out = ramp(from, from + OUT.takes, since);
+      // a pin gives way before the roller, which has it down when it stands over it
+      const last = met + PRESS.takes * (1 - PRESS.ahead);
+      const down = ramp(last - PRESS.takes, last, since);
+      // at the end they come back up, from one corner of the board to the other
+      const wave = RESET + 0.2 + (row + c) * 0.025;
+      const high = HIGH * out * (1 - down) + DEEP * (down - ramp(wave, wave + 0.6, round.at));
+      pins.lift(i, FLUSH + high);
+      pins.tint(i, HUE.red, clamp(high / 4));
     }
     return caught;
   }
-  for (let row = 0; row < TYPES; row++) for (let c = 0; c < COLUMNS; c++) setPin(row, c, 0);
 
   function draw(f: Frame, all: boolean): void {
-    const row = Math.min(TYPES - 1, Math.floor(clock / TURN));
-    const since = clock - row * TURN;
-    const from = row % 2;
-    const x = mix(REST[from]!, REST[1 - from]!, ramp(PLANT, TURN, since));
-    roller.position.x = x;
-    for (; drawn < row; drawn++) drawRow(drawn, TURN, REST[1 - (drawn % 2)]!);
-    const caught = row * COLUMNS + drawRow(row, since, x);
+    const { at } = round;
+    const n = clamp(Math.floor((at - ROLL.at) / TURN), 0, TYPES - 1);
+    roller.position.x = mix(REST[n % 2]!, REST[1 - (n % 2)]!, ramp(ROLL.at, ROLL.at + ROLL.takes, at - n * TURN));
 
-    const back = ramp(RESET, RESET + 0.75, clock);
-    if (back > 0) for (let r = 0; r < TYPES; r++) for (let c = 0; c < COLUMNS; c++) setPin(r, c, DEEP * (1 - back));
-    shown = all ? caught : clock < RESET ? ease(shown, caught, 18, f.dt) : TYPES * COLUMNS * (1 - back);
-    count(Math.abs(shown - caught) < 0.02 ? caught : shown);
-
-    const next = row < TYPES - 1 ? ramp(PLANT + 0.1, PLANT + 0.5, since) : -back * (TYPES - 1);
-    const y = rowY(row + next);
-    injector.position.y = plunger.position.y = y;
-    plunger.position.x = 5 * (ramp(0, 0.1, since) - ramp(PLANT - 0.12, PLANT, since)) * (row === TYPES - 1 && since > TURN ? 0 : 1);
-
+    const back = ramp(RESET, RESET + 1.1, at);
+    let caught = 0;
+    let pushed = 0;
+    let step = -back * (TYPES - 1);
     for (let r = 0; r < TYPES; r++) {
-      const done = ramp(r * TURN + TURN, r * TURN + TURN + 0.2, clock) - ramp(RESET + 0.95, RESET + 1.15, clock);
-      latches.pose(r, LATCH.x, rowY(r), 0, 0, 0, (-done * Math.PI) / 2);
+      const since = at - r * TURN;
+      caught += setRow(r, since);
+      // the plunger is out of the button again before the injector goes on to the next row
+      pushed += ramp(0, PUSH, since) - ramp(PUSH + 0.05, PUSH * 2 + 0.05, since);
+      if (r < TYPES - 1) step += ramp(TURN - 0.54, TURN, since);
+      const home = RESET + 1.35 + r * 0.03;
+      const aside = ramp(CAUGHT, CAUGHT + 0.5, since) - ramp(home, home + 0.5, at);
+      latches.pose(r, LATCH.x, rowY(r), 0, 0, 0, (-aside * Math.PI) / 2);
     }
-    const drawnBack = PULL * (ramp(DRAW, DRAW + 0.18, clock) - ramp(RESET + 0.75, RESET + 0.95, clock));
-    bar.position.x = -drawnBack;
-    springs.scale.x = (springEnd - BAR - 4.5 + drawnBack) / 9;
-    springs.position.x = BAR + 4.5 - drawnBack;
+    injector.position.y = plunger.position.y = rowY(step);
+    plunger.position.x = 5 * pushed;
 
-    tile.position.y = mix(TILE.up, TILE.down, falling((clock - DRAW - 0.1) / 0.5) - back);
-    const over = f.pointer.over && Math.abs(f.pointer.x - SHAFT.x) < TILE.w / 2 && Math.abs(f.pointer.y - tile.position.y) < TILE.h / 2;
-    tile.position.z = lifted = ease(lifted, over ? 5 : 0, all ? 1e4 : 12, f.dt);
+    counted.forEach((drum, i) => {
+      const digit = Math.floor(caught / 10 ** i);
+      drum.to = digit;
+      if (all) drum.set(digit);
+      // each drum turns back to 0 by itself: the way is shorter
+      turn(i, back > 0 ? (digit % 10) * (1 - back) : drum.step(f.dt));
+      if (back > 0) drum.set(0);
+    });
+
+    const drawn = PULL * (ramp(DRAW, DRAW + 0.55, at) - ramp(RESET + 1.1, RESET + 1.65, at));
+    bar.position.x = -drawn;
+    springs.scale.x = (springEnd - BAR - 4.5 + drawn) / 9;
+    springs.position.x = BAR + 4.5 - drawn;
+
+    // it goes up a little too far, and is set down on the bolt once that is back
+    const over = 3 * (ramp(RESET, RESET + 1.2, at) - ramp(RESET + 1.6, END, at));
+    tile.position.y = mix(TILE.up, TILE.down, ramp(LOWER, LANDED, at) - ramp(RESET, RESET + 1.2, at)) + over;
+    const under = f.pointer.over && Math.abs(f.pointer.x - SHAFT.x) < TILE.w / 2 && Math.abs(f.pointer.y - tile.position.y) < TILE.h / 2;
+    lifted.to = under ? 5 : 0;
+    tile.position.z = all ? lifted.set(lifted.to).x : lifted.step(f.dt);
     rope.aim(0, SHAFT.x, tile.position.y + TILE.h / 2, BASE + 9, SHAFT.x, 72, BASE + 9);
   }
 
@@ -220,26 +239,19 @@ function build(k: Kit): Rig {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock = DRAW + 1.5;
+        round.at = LANDED + 0.5;
         draw(f, true);
         return false;
       }
       settled = false;
-      const before = clock;
-      clock += f.dt * (hurry ? 3 : 1);
-      if (Math.floor(clock / TURN) !== Math.floor(before / TURN)) hurry = false;
-      if (clock >= END) {
-        clock -= END;
-        drawn = 0;
-        shown = 0;
-      }
+      round.step(f.dt);
       draw(f, false);
       return true;
     },
     press() {
-      // on to the next row, or to the next run
-      if (clock > DRAW + 0.6 && clock < RESET) clock = RESET;
-      else hurry = true;
+      // faster through the run, or on to the next one
+      if (round.at > LANDED && round.at < RESET) round.at = RESET;
+      else round.press(0);
     },
   };
 }

@@ -5,7 +5,8 @@
  * down on each tile, and the sign in it says what the token stands for. The numbers of a shape set
  * two calipers on the rulers of the screen: where the shape begins, and how far it reaches. A low
  * ridge in the pins follows the jaws. Once an instruction is complete, the pins of the shape come
- * forward, row by row, in its color. There is one pin for each pixel of the 32 by 32 image.
+ * forward in its color, row by row and in each row from the left. There is one pin for each pixel
+ * of the 32 by 32 image.
  *
  * The program and the rules are the project's (its scene.py): a shape has a kind, a color, x, y,
  * width and height, in pixels from the upper left corner; a pixel belongs to an ellipse when its
@@ -69,19 +70,27 @@ const hingeY = (u: number) => (up(u) + Math.sin(around(u))) * T;
 const hingeZ = (u: number) => AXLE + Math.cos(around(u)) * T;
 
 // ------------------------------------------------------------------ time, in seconds
-/** for the chain to bring a tile, for the head to come down on it, and until the next one */
-const BRING = 0.24;
-const TOUCH = 0.1;
-const NEXT = 0.18;
-/** from the last number of a shape to its first row, from row to row, and for the pins to settle */
-const AFTER = 0.25;
-const ROW = 0.075;
-const SETTLE = 0.6;
+/**
+ * The beat: the chain brings a tile, the head sets off a little before it is there, has read it a
+ * little after, and is on its way up when the chain brings the next one.
+ */
+const BRING = 0.44;
+const EARLY = 0.22;
+const TOUCH = 0.12;
+const NEXT = 0.24;
+/** from the last number of a shape to its first row, from row to row, and until the next tile */
+const AFTER = 0.3;
+const ROW = 0.07;
+const SETTLE = 0.3;
+/** a pin sets off this much of a row later than the one to its left */
+const LAG = 0.2;
 /** from row to row as the image goes back */
-const BACK = 0.02;
+const BACK = 0.03;
 /** before the first token, and at the end */
-const REST = 0.9;
-const HOLD = 2.8;
+const REST = 0.6;
+const HOLD = 2.9;
+/** how fast the pins follow, per second */
+const FOLLOW = 10;
 
 interface Tile {
   word: string;
@@ -142,38 +151,44 @@ function build(k: Kit): Rig {
     b.prism(rrect(102, 27, 3), 9, M.black, { bevel: 1, holes: [rrect(74, T + 0.6, 1, 0, 1.4)] });
     b.prism(rrect(102, 26, 3), 18, M.black, { at: [0, -24.5, 0], bevel: 1, holes: [rrect(64, 16.4, 1.5)] });
   });
-  const sign = new Flips(k, 1, { w: 61.5, h: 14.4, px: 12, time: 0.16 }, head);
+  const sign = new Flips(k, 1, { w: 61.5, h: 14.4, px: 12 }, head);
   sign.at(0, 0, -24.5, 9.8).show(0, 'start').step(0, true);
 
   // ------------------------------------------------------------------ the state of it
   const program = [...PROGRAM];
   const number = (i: number) => Number(program[i]);
 
-  /** how far out each pin is, its speed, and how far out it belongs */
+  /** how far out each pin is, its speed, the place it is pulled toward, and how far out it belongs */
   const out = new Float32Array(SIDE * SIDE);
   const speed = new Float32Array(SIDE * SIDE);
+  const aim = new Float32Array(SIDE * SIDE);
   const want = new Float32Array(SIDE * SIDE);
   /** the color a pin belongs in, and the one it has; 0 is the white of an empty image */
   const color = new Int32Array(SIDE * SIDE);
   const has = new Int32Array(SIDE * SIDE);
 
   /** the jaws, in pixels: where the shape begins and ends across, and down */
-  const left = new Spring(0, 0, 160, 1);
-  const right = new Spring(0, 0, 160, 1);
-  const top = new Spring(0, 0, 160, 1);
-  const bottom = new Spring(0, 0, 160, 1);
+  const left = new Spring(0);
+  const right = new Spring(0);
+  const top = new Spring(0);
+  const bottom = new Spring(0);
   /** how far the ridges of the two calipers are up, and their height in each column and row */
-  const ridgeX = new Spring(0, 0, 200, 1);
-  const ridgeY = new Spring(0, 0, 200, 1);
+  const ridgeX = new Spring(0);
+  const ridgeY = new Spring(0);
   const inColumn = new Float32Array(SIDE);
   const inRow = new Float32Array(SIDE);
   /** how far the head is off the tiles */
-  const lift = new Spring(2.5, 2.5, 900, 0.9);
+  const lift = new Spring(2.5, 2.5, 150);
   const springs = [left, right, top, bottom, ridgeX, ridgeY, lift];
 
-  /** the place of the chain, in tiles that have passed the head; where its move began, and the token it brings */
+  /**
+   * the place of the chain, in tiles that have passed the head, and how many go by in a second;
+   * where its move began, how fast it was then, and the token it brings
+   */
   let tape = 0;
+  let pace = 0;
   let from = 0;
+  let carried = 0;
   let token = 0;
   /** seconds since the chain set off for this token, and whether the head has read it */
   let into = -REST;
@@ -182,17 +197,19 @@ function build(k: Kit): Rig {
   let shape = 0;
   let since = 0;
   let sent = 0;
-  /** rows of the last image that have gone back */
+  /** rows of the last image that have gone back, and for how long they have been going */
   let cleared = SIDE;
+  let wiped = 0;
 
   // ------------------------------------------------------------------ reading
   function go(to: number): void {
     from = tape;
+    carried = pace;
     token = to;
     into = 0;
     heard = false;
     if (token % PROGRAM.length) return;
-    shape = cleared = ridgeX.to = ridgeY.to = 0;
+    shape = cleared = wiped = ridgeX.to = ridgeY.to = 0;
   }
 
   /** What a token does once the head has read it. */
@@ -215,18 +232,20 @@ function build(k: Kit): Rig {
     since = sent = 0;
   }
 
-  /** Sends out the rows of the shape, up to this many. */
-  function send(count: number): void {
+  /** Sends out the pins of the shape whose turn has come after this many rows. */
+  function send(rows: number): void {
     const round = program[shape] === 'ELLIPSE';
     const w = number(shape + 4);
     const h = number(shape + 5);
-    for (; sent < Math.min(count, h); sent++) {
-      for (let c = 0; c < w; c++) {
+    if (sent >= h + w * LAG) return;
+    sent = rows;
+    for (let r = 0; r < h; r++) {
+      for (let c = 0; c < w && r + c * LAG < rows; c++) {
         const dx = (c + 0.5) / (w / 2) - 1;
-        const dy = (sent + 0.5) / (h / 2) - 1;
+        const dy = (r + 0.5) / (h / 2) - 1;
         const inside = 1 - dx * dx - dy * dy;
         if (round && inside < 0) continue;
-        const p = (number(shape + 3) + sent) * SIDE + number(shape + 2) + c;
+        const p = (number(shape + 3) + r) * SIDE + number(shape + 2) + c;
         want[p] = round ? RIM + (DOME - RIM) * Math.sqrt(inside) : FLAT;
         color[p] = COLORS[program[shape + 1]!]!;
       }
@@ -236,7 +255,7 @@ function build(k: Kit): Rig {
   /** Seconds until the next token. A complete shape comes out first, and a finished image is held. */
   function stay(i: number): number {
     if (i === LAST) return HOLD;
-    return i && i % FIELDS.length === 0 ? AFTER + number(i) * ROW + SETTLE : NEXT;
+    return i && i % FIELDS.length === 0 ? AFTER + (number(i) + number(i - 1) * LAG) * ROW + SETTLE : NEXT;
   }
 
   function advance(dt: number): void {
@@ -244,15 +263,21 @@ function build(k: Kit): Rig {
     const i = token % PROGRAM.length;
     // (a longer way takes more time, but less for each tile)
     const travel = BRING * Math.sqrt(token - from);
-    tape = travel ? mix(from, token, ramp(0, travel, into)) : token;
+    const q = travel ? clamp(into / travel) : 1;
+    // it comes to rest at the token, whatever speed it had when it was sent there
+    const now = mix(from, token, ramp(0, 1, q)) + carried * travel * q * (1 - q) ** 3 * (1 + 3 * q);
+    // (a paused page is drawn as well, and no time goes by in it)
+    if (dt) pace = (now - tape) / dt;
+    tape = now;
     const there = into - travel;
-    lift.to = there > 0 && there < TOUCH + 0.08 ? 0 : 2.5;
+    lift.to = there > -EARLY && there < TOUCH + 0.04 ? 0 : 2.5;
     if (!heard && there > TOUCH) {
       heard = true;
       read(i);
     }
     // the last image goes back from the top down
-    for (; !i && cleared < Math.min(SIDE, into / BACK); cleared++) for (const a of [want, color]) a.fill(0, cleared * SIDE, (cleared + 1) * SIDE);
+    wiped += dt;
+    for (; cleared < Math.min(SIDE, wiped / BACK); cleared++) for (const a of [want, color]) a.fill(0, cleared * SIDE, (cleared + 1) * SIDE);
     if (shape) {
       since += dt;
       if (since > AFTER) ridgeX.to = ridgeY.to = 0;
@@ -268,11 +293,12 @@ function build(k: Kit): Rig {
     color.fill(0);
     for (let i = 0; i <= LAST; i++) {
       read(i);
-      if (shape) send(SIDE);
+      if (shape) send(Infinity);
     }
     ridgeX.to = ridgeY.to = 0;
     for (const q of springs) q.set(q.to);
     tape = from = token;
+    pace = 0;
     heard = true;
   }
 
@@ -302,6 +328,9 @@ function build(k: Kit): Rig {
     }
 
     const under = pointAt(f.pointer.x, f.pointer.y, FACE, f.eye);
+    // (each pin does what a Spring does)
+    const h = f.dt / 2;
+    const near = 1 - Math.exp(-FOLLOW * h);
     for (let p = 0; p < SIDE * SIDE; p++) {
       const c = p % SIDE;
       const r = Math.floor(p / SIDE);
@@ -309,13 +338,16 @@ function build(k: Kit): Rig {
       if (all || out[p]! < 1) has[p] = color[p]!;
       let to = has[p] === color[p] ? want[p]! : 0;
       if (all) {
-        out[p] = to;
+        out[p] = aim[p] = to;
         speed[p] = 0;
       } else {
         to += Math.max(inColumn[c]!, inRow[r]!);
         if (f.pointer.over) to += BUMP * Math.exp(-((X0 + (c + 0.5) * P - under.x) ** 2 + (Y0 - (r + 0.5) * P - under.y) ** 2) / 260);
-        speed[p]! += (220 * (to - out[p]!) - 25 * speed[p]!) * f.dt;
-        out[p]! += speed[p]! * f.dt;
+        for (let q = 0; q < 2; q++) {
+          aim[p]! += (to - aim[p]!) * near;
+          speed[p]! += (FOLLOW * FOLLOW * (aim[p]! - out[p]!) - 2 * FOLLOW * speed[p]!) * h;
+          out[p]! += speed[p]! * h;
+        }
       }
       pins.lift(p, FACE - PIN + out[p]!);
       pins.tint(p, has[p]!, has[p] ? clamp(out[p]! / 7) : 0);

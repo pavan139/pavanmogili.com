@@ -102,7 +102,7 @@ function build(k: Kit): Rig {
   s.in({ at: [LOCK.x, CARD.y, CARD.z] }, (b) => card(b, 'note b'));
 
   // ------------------------------------------------------------------ the counter and its bolt
-  const count = new Flips(k, 1, { w: 90, h: 20, px: 13, time: 0.25 });
+  const count = new Flips(k, 1, { w: 90, h: 20, px: 13 });
   count.at(0, -125, 101, 24).show(0, LEFT[1]!).step(0, true);
   for (const d of [-1, 1]) s.slab(6, 14, 22, M.black, { at: [-125 + d * 49, 101, PLATE], r: 1.5 });
   s.slab(26, 13, 19, M.black, { at: [-LOCK.x, 79.5, PLATE], r: 2 });
@@ -177,6 +177,11 @@ function build(k: Kit): Rig {
     yield* rounds();
   }
 
+  /** after less motion had put the key back in the middle */
+  function* resumed(): Generator<Move> {
+    yield* home();
+    yield* rounds();
+  }
   let story = rounds();
   let move: Move = { s: 0 };
   let t = 0;
@@ -245,6 +250,11 @@ function build(k: Kit): Rig {
         draw(f, true);
         return false;
       }
+      if (calm) {
+        story = resumed();
+        move = { s: 0 };
+        t = 0;
+      }
       calm = false;
       advance(f.dt);
       draw(f, false);
@@ -295,6 +305,7 @@ function shell(b: Builder, bolted: boolean): void {
  * has its groove on one side, and there is a notch in the rim for the bolt.
  */
 function rotor(b: Builder, side: -1 | 1): void {
+  b.teeth = WHEEL.teeth;
   b.prism(gearOutline(WHEEL.teeth, WHEEL.r), 5, DARK, { at: [0, 0, PLATE + 2.6], bevel: 0.5, crease: 26, holes: [circle(33)] });
   const R = 36;
   const a0 = QUARTER + Math.asin(6 / R);

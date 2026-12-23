@@ -126,8 +126,8 @@ async function build(k: Kit): Promise<Rig> {
         { x: 56, y: -k.h / 2 + 21, w: 180, px: 13 },
         { x: 415, y: -k.h / 2 + 21, w: 322, px: 13 },
       ];
-  const flips = bars.map((bar) => new Flips(k, 1, { w: bar.w, h: barH, px: bar.px, time: 0.3 }).at(0, bar.x, bar.y, deck + barH * 0.3));
-  const skyline = `${n} passages from ${readmes} READMEs, each as tall as it is long`;
+  const flips = bars.map((bar) => new Flips(k, 1, { w: bar.w, h: barH, px: bar.px }).at(0, bar.x, bar.y, deck + barH * 0.3));
+  const skyline = `${n} passages from ${readmes} READMEs. The longer the passage, the taller its tile.`;
   const examples = ask.examples.map((text) => `Example: ${text}`);
   if (!small) {
     s.label('README', 12, { at: [-90, bars[1]!.y - 4, deck], ink: 'light' });

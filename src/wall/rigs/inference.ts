@@ -259,11 +259,11 @@ async function build(k: Kit): Promise<Rig> {
     s.label('Larger', 11, { at: [pressX - half + 6, crownTop - 16, front], ink: 'light' });
     s.label('model', 11, { at: [pressX - half + 6, crownTop - 29, front], ink: 'light' });
     s.label(params.toLocaleString('en-US'), 11, { at: [pressX + half - 6, crownTop - 33, front], ink: 'light', align: 'right' });
-    s.label('parameters', 11, { at: [pressX + half - 6, crownTop - 46, front], ink: 'light', weight: 500, align: 'right' });
+    s.label('weights', 11, { at: [pressX + half - 6, crownTop - 46, front], ink: 'light', weight: 500, align: 'right' });
   } else {
     s.label('Larger model', 14, { at: [pressX - half + 13, gear.y + 14, front], ink: 'light', weight: 700 });
     s.label(params.toLocaleString('en-US'), 14, { at: [pressX + half - 13, gear.y + 14, front], ink: 'light', weight: 700, align: 'right' });
-    s.label('parameters', 12, { at: [pressX + half - 13, gear.y - 3, front], ink: 'light', weight: 500, align: 'right' });
+    s.label('weights', 12, { at: [pressX + half - 13, gear.y - 3, front], ink: 'light', weight: 500, align: 'right' });
   }
 
   // the bed: two solid ends, and between them four chutes from the nests down to the tape
@@ -301,7 +301,7 @@ async function build(k: Kit): Promise<Rig> {
   const barX = small ? boardX : boardX + boardW / 2 - 26 - bar.w / 2;
   const barY = (i: number) => top - fit(20, 24) - bar.h / 2 - i * fit(66, 46);
   const foot = barY(2) - bar.h / 2 - fit(20, 6);
-  const bars = new Flips(k, 3, { ...bar, time: 0.45 });
+  const bars = new Flips(k, 3, { ...bar });
   const wells: V2[][] = [];
   ['Accepted', 'Tokens', 'Passes'].forEach((name, i) => {
     // each bar turns in a well in the plate
@@ -638,8 +638,8 @@ async function build(k: Kit): Promise<Rig> {
       // a draft that is tipped out goes down into the bin at the end, and its seat comes back empty
       const out = i >= step.accepted && i < step.drafted.length;
       const back = sank[i] ? 1 - ramp(0, GO, t) : 0;
-      const tilt = out ? tip * (0.66 + 0.2 * leaving) : back * 0.86;
-      const sunk = (out ? leaving * leaving : back) * fit(86, 65);
+      const tilt = back * 0.86 + (out ? tip * (0.66 + 0.2 * leaving) : 0);
+      const sunk = (back + (out ? leaving * leaving : 0)) * fit(86, 65);
       seats.pose(i, nestX(i), armY - sunk, armZ, -tilt, 0, 0);
       if (i >= step.drafted.length) {
         hide(i);
@@ -680,7 +680,7 @@ async function build(k: Kit): Promise<Rig> {
       else if (t < at.rest) put(OWN + i, nestX(w), tapeY + fall(raised + pane / 2 - tapeY, t - leaves), mid);
       else {
         carry(OWN + i, nestX(0) + (i - moved) * pitch);
-        tint(OWN + i, HUE.red, 1 - ramp(at.clear, at.clear + 0.5, t));
+        tint(OWN + i, HUE.red, 1 - ramp(at.clear, at.clear + 0.18, t));
       }
     }
     if (early) {

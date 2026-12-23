@@ -1,11 +1,11 @@
 /**
  * Count Lineages: the 1,151 entries of an LLM leaderboard, sorted by model family.
  *
- * Each ball in the tray is one entry. They lie mixed until the comb goes over them. In front of
- * it balls change places, always within a row, so that every row is a lane of its own. Behind it
- * the 332 entries of the largest family lie on the left, the 187 without a family label on the
- * right, and the 632 of the other 126 families between them. Then the comb goes back and mixes
- * them again.
+ * Each ball in the tray is one entry. They lie mixed until the comb goes over them. Ahead of it
+ * they are sorted, each within its row: the 332 entries of the largest family glide to the left
+ * over the others and are set down side by side, while the others roll to the right to make room.
+ * Then the 187 without a family label glide to the right end, and the 632 of the other 126
+ * families close up in the middle. After a rest the comb goes back and mixes them again.
  *
  * The caliper under the tray measures what that changes. With every entry counted on its own the
  * standard error is 1.0 on its scale. With the families taken into account it is 1.4 to 2.0
@@ -15,7 +15,7 @@
  */
 import { gearOutline, rrect, soften, type V2, type V3 } from '../build';
 import type { Copies } from '../parts';
-import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, dice, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { Grain, M, type Surf } from '../surf';
 
@@ -28,21 +28,37 @@ const GROUPS = [
 /** The standard error with families, as a multiple of the one without: from, to. */
 const ERROR = [1.4, 2.0] as const;
 
-/** Seconds that the comb needs for each group, and how much faster it goes back. */
-const SWEEP = [3.7, 1.5, 0.6] as const;
-const BACK = 2;
-/** Seconds that the balls lie still, mixed and then sorted. */
+/**
+ * Seconds. Sorting is told as one story, and mixing is the same one backward and BACK times as
+ * fast. The comb waits until the first balls are down, then it travels at an even speed, and it
+ * takes SOFT seconds to gather it and to come to rest.
+ */
+const LEAVE = 1.7;
+const SWEEP = 5;
+const SOFT = 1;
+const BACK = 1.4;
+/** For how long the balls lie still, mixed and then sorted. */
 const MIXED = 0.3;
-const SORTED = 3;
-/** Seconds that the caliper takes to open or shut, and how long before the comb stops or leaves it begins. */
-const OPENING = 0.95;
-const AHEAD = 0.4;
+const SORTED = 2.4;
+/** How long the caliper takes to open, and how long before the comb stops it begins. */
+const OPENING = 2.8;
+const AHEAD = 1.4;
 
-/** A ball rises, crosses and comes down. All of it takes this long, and more for every place it crosses. */
-const LIFT = 0.24;
-const FLIGHT = [0.45, 0.022] as const;
-/** How high they cross, in radii: the ball that comes in passes over the one that leaves. */
+/** How long a ball takes to rise or to come down, and how much of that is straight up or down. */
+const LIFT = 0.6;
+const CLEAR = 0.15;
+/** How high they glide, in radii: the red ones over the ones with no label. */
 const LANES = [4.4, 2.2] as const;
+/** The rows begin one after another, from the top down: from the first to the last. */
+const WAVE = 0.55;
+/** How long the balls on the floor take to roll on by one place, and how long before it is needed it is free. */
+const ROLL = 0.7;
+const FREE = 0.2;
+/** The ones with no label rise so long before the comb is past the red ones, and the first is down after AIR. */
+const EARLY = 0.8;
+const AIR = 1.45;
+/** What has to go far takes longer: px per second. */
+const GLIDE = 180;
 
 const FLOOR: Surf = { c: 0x17181a, r: 0.75, m: 0 };
 /** Ground steel for the carriages, and a darker one for the comb, which has to stand out from white balls. */
@@ -59,13 +75,12 @@ interface Spot {
   group: number;
 }
 
-/** One ball going from one place in its row to another. */
+/** One ball gliding over the others in its row: how far, how high, when it sets off and when it is down again. */
 interface Flight {
-  from: number;
-  to: number;
-  start: number;
-  time: number;
+  far: number;
   high: number;
+  start: number;
+  end: number;
 }
 
 interface Ball {
@@ -75,9 +90,22 @@ interface Ball {
   /** where it lies while they are mixed */
   x: number;
   y: number;
-  flights: Flight[];
+  row: number;
+  /** (those that only roll have none) */
+  flight: Flight | null;
+  /** it rolls to the right for the red balls of its row from this one on, and to the left for so many gaps */
+  reds: number;
+  gaps: number;
   /** how far the pointer has raised it */
-  up: number;
+  up: Spring;
+}
+
+/** When the balls on the floor of a row have rolled on by one place. */
+interface Lane {
+  /** to the right, for each red ball that is set down */
+  right: number[];
+  /** to the left, for each gap that one with no label has left */
+  left: number[];
 }
 
 /**
@@ -101,99 +129,80 @@ function pack(rows: number, cols: number, pitch: number, midY: number): Spot[] {
   return spots;
 }
 
-/** Where a ball is along its flight, and how high over its place, `t` seconds after it started. */
-const along = (q: Flight, t: number) => mix(q.from, q.to, ramp(LIFT * 0.7, q.time - LIFT * 0.7, t));
-const height = (q: Flight, t: number) => q.high * Math.min(ramp(0, LIFT, t), ramp(0, LIFT, q.time - t));
+/** How far to the side a ball has come at second `t`, and how high it is over the floor. */
+const along = (q: Flight, t: number) => q.far * ramp(q.start + CLEAR, q.end - CLEAR, t);
+const height = (q: Flight, t: number) => q.high * Math.min(ramp(q.start, q.start + LIFT, t), 1 - ramp(q.end - LIFT, q.end, t));
 
 /**
- * Mixes the balls, row by row, and works out how to sort them again: from left to right, every
- * place with a ball of another group gets one of the right group from further along the row,
- * which leaves its own place to the ball that was in the way. They land shortly before the comb
- * arrives, `due` seconds after it left, and set out early enough to cross without touching
- * another ball. Returns the balls, and how long after the first of them the comb can leave.
+ * Mixes the balls, row by row, and works out how to sort them again. `due` is the second at which
+ * the comb gets to a place: what belongs there has to lie there by then.
+ *
+ * The red balls of a row rise together and are set down one after another, in the order in which
+ * they lay, so none of them gets in the way of another. For each of them the others roll to the
+ * right by one place, and that closes the gap it left as well. The ones with no label do the same
+ * in the other direction, and the white ones roll back toward the comb.
  */
-function plan(spots: readonly Spot[], pitch: number, due: (x: number) => number): { balls: Ball[]; leave: number } {
-  const roll = dice(45);
+function plan(spots: readonly Spot[], pitch: number, due: (x: number) => number): { balls: Ball[]; lanes: Lane[] } {
+  const roll = dice(57);
   const count = GROUPS.map(() => 0);
   const balls: Ball[] = [];
-  let begin = 0;
-  let late = 0;
-  const lanes: Spot[][] = [];
-  for (const p of spots) (lanes[p.row] ??= []).push(p);
-  lanes.forEach((lane, row) => {
+  const places: Spot[][] = [];
+  for (const p of spots) (places[p.row] ??= []).push(p);
+  const lanes = places.map((lane, row): Lane => {
     const groups = lane.map((p) => p.group);
     for (let i = groups.length - 1; i > 0; i--) {
       const j = Math.floor(roll() * (i + 1));
       [groups[i], groups[j]] = [groups[j]!, groups[i]!];
     }
-    const now = lane.map(({ x, y }, j): Ball => ({ group: groups[j]!, i: count[groups[j]!]!++, x, y, flights: [], up: 0 }));
-    balls.push(...now);
+    const start = (WAVE * row) / (places.length - 1);
+    const at = (place: number) => due(lane[place]!.x) - WAVE + start;
+    // (neighboring rows glide at different heights)
+    const high = (radii: number) => ((radii + (row % 2)) * pitch) / 2;
+    const red = groups.filter((g) => g === 0).length;
+    // (with no white ball to the right of it, one with no label stays on the floor)
+    const last = groups.lastIndexOf(1);
+    const dark = groups.filter((g, place) => g === 2 && place < last).length;
+    const floor = lane.length - red - dark;
+    const rise = at(red) - EARLY;
     const flown: Flight[] = [];
-    // (neighboring rows cross at different heights)
-    const [over, under] = LANES.map((l) => ((l + (row % 2)) * pitch) / 2);
-    lane.forEach((spot, i) => {
-      const out = now[i]!;
-      if (out.group === spot.group) return;
-      const fit = lane.flatMap((p, q) => (q > i && now[q]!.group === spot.group && p.group !== spot.group ? q : []));
-      // the nearest that lies where the other ball belongs; or else the farthest, so that one has time to fly again
-      const j = fit.find((q) => lane[q]!.group === out.group) ?? fit.at(-1)!;
-      const into = now[j]!;
-      const near = spot.x;
-      const far = lane[j]!.x;
-      const time = FLIGHT[0] + (FLIGHT[1] * (far - near)) / pitch;
-      const free = Math.max(...[...into.flights, ...out.flights].map(landing));
-      const start = Math.max(free, due(near) - time - roll() * 0.3);
-      const a: Flight = { from: far, to: near, start, time, high: over! };
-      const b: Flight = { from: near, to: far, start, time, high: under! };
-      // if another ball is in the way: a little sooner, and only if there is no room, later
-      let step = -0.03;
-      while (flown.some((q) => touch(a, q, pitch * 0.92) || touch(b, q, pitch * 0.92))) {
-        if (a.start + step < free) step = 0.03;
-        a.start = b.start = a.start + step;
+    const gaps: number[] = [];
+    // how many of each kind lie to the left of this one
+    let reds = 0;
+    let darks = 0;
+    let others = 0;
+    groups.forEach((group, place) => {
+      const { x, y } = lane[place]!;
+      let flight: Flight | null = null;
+      if (group === 0 && place > reds) flight = { far: (reds - place) * pitch, high: high(LANES[0]), start, end: at(reds) };
+      if (group === 2 && place < last) {
+        // they come down in an even beat from the right end on, the last one when the comb gets there
+        const far = (floor - others) * pitch;
+        const end = mix(at(red + floor), rise + AIR, dark > 1 ? darks / (dark - 1) : 0);
+        flight = { far, high: high(LANES[1]), start: rise, end: Math.max(end, rise + CLEAR * 2 + far / GLIDE) };
+        flown.push(flight);
+        gaps.push(at(red + others));
       }
-      into.flights.push(a);
-      out.flights.push(b);
-      flown.push(a, b);
-      begin = Math.min(begin, a.start);
-      late = Math.max(late, landing(a) - due(near));
-      now[i] = into;
-      now[j] = out;
+      balls.push({ group, i: count[group]!++, x, y, row, flight, reds: group ? reds : red, gaps: group && !flight ? darks : 0, up: new Spring(0, 0, 90) });
+      if (group === 0) reds++;
+      else if (flight) darks++;
+      else others++;
     });
+    return {
+      right: Array.from({ length: red }, (_, k) => at(k) - FREE),
+      // a gap closes when the comb gets to it, or sooner if a ball is to be set down at the right end
+      left: gaps.map((t, k) => Math.min(flown[dark - 1 - k]!.end, Math.max(t, rise + AIR)) - FREE),
+    };
   });
-  // the first of them sets out at second 0
-  for (const b of balls) for (const q of b.flights) q.start -= begin;
-  return { balls, leave: late - begin };
-}
-const landing = (q: Flight) => q.start + q.time;
-/** Whether two balls of a row come closer than this while both are in the air. */
-function touch(a: Flight, b: Flight, d: number): boolean {
-  const end = Math.min(landing(a), landing(b));
-  for (let t = Math.max(a.start, b.start); t < end; t += 0.02) {
-    const x = along(a, t - a.start) - along(b, t - b.start);
-    const z = height(a, t - a.start) - height(b, t - b.start);
-    if (x * x + z * z < d * d) return true;
-  }
-  return false;
+  return { balls, lanes };
 }
 
-/** Passes through these points, [second, place], starting and stopping gently and never turning back. */
-function glide(p: readonly V2[]): (t: number) => number {
-  const slope = p.map(([t, x], i) => {
-    const a = p[i - 1];
-    const b = p[i + 1];
-    if (!a || !b) return 0;
-    const u = (x - a[1]) / (t - a[0]);
-    const v = (b[1] - x) / (b[0] - t);
-    return (2 * u * v) / (u + v);
-  });
-  return (t) => {
-    let i = 0;
-    while (i < p.length - 2 && t > p[i + 1]![0]) i++;
-    const h = p[i + 1]![0] - p[i]![0];
-    const k = clamp((t - p[i]![0]) / h);
-    return mix(p[i]![1], p[i + 1]![1], k * k * (3 - 2 * k)) + h * k * (1 - k) * ((1 - k) * slope[i]! - k * slope[i + 1]!);
-  };
-}
+/** How far the comb has come, 0 to 1, `t` seconds after it set off. */
+const glide = (t: number) => (gathered(t) - gathered(t - SWEEP)) / SWEEP;
+/** The seconds it would have needed for the same way at full speed (the area under a `ramp` of SOFT seconds). */
+const gathered = (t: number) => {
+  const k = clamp(t / SOFT);
+  return SOFT * k ** 4 * (k * (k - 3) + 2.5) + Math.max(0, t - SOFT);
+};
 
 /** Keeps the half of each ball that faces the viewer: the rest is never seen, and there are many. */
 function halve(balls: Copies): Copies {
@@ -264,9 +273,10 @@ function caliper(k: Kit, top: number, h: number): (open: number, dt: number, all
   };
   s.prism(blade(-1), face + 3 - deck, M.steelY, { at: [left + jaw, y, deck], bevel: small ? 1.2 : 2 });
 
-  s.label('Standard error', small ? 13 : 15, { at: [small ? 2 : 24, y - (small ? 37 : 46), deck], ink: 'light' });
+  const what = small ? ['Standard error of', 'item-rest correlations'] : ['Standard error of item-rest correlations'];
   const than = small ? ['compared with counting', 'every entry on its own'] : ['compared with counting every entry on its own'];
-  than.forEach((line, i) => s.label(line, small ? 11.5 : 13, { at: [small ? 2 : 24, y - (small ? 52 + i * 15 : 65), deck], ink: 'light', weight: 500 }));
+  what.forEach((line, i) => s.label(line, small ? 12 : 14, { at: [small ? 2 : 24, y - (small ? 32 + i * 13.5 : 46), deck], ink: 'light' }));
+  than.forEach((line, i) => s.label(line, small ? 11 : 13, { at: [small ? 2 : 24, y - (small ? 60.5 + i * 13.5 : 65), deck], ink: 'light', weight: 500 }));
 
   /** A carriage to the left (-1) or to the right (1) of the window. */
   const carriage = (d: 1 | -1, w: number) => {
@@ -284,11 +294,12 @@ function caliper(k: Kit, top: number, h: number): (open: number, dt: number, all
   };
   const lower = carriage(-1, wide[0]);
   const upper = carriage(1, wide[1]);
-  const counters = new Flips(k, 2, { w: small ? 25 : 37.5, h: small ? 15.5 : 20, px: small ? 11.5 : 15, time: 0.4 });
+  const counters = new Flips(k, 2, { w: small ? 25 : 37.5, h: small ? 15.5 : 20, px: small ? 11.5 : 15 });
   // the roller that a thumb turns runs along the lower edge of the beam
   const rr = small ? 8 : 13;
   const roller = k.part((b) => {
-    b.prism(gearOutline(32, rr), small ? 6 : 9, M.steel, { bevel: 0.4 });
+    b.teeth = 32;
+    b.prism(gearOutline(b.teeth, rr), small ? 6 : 9, M.steel, { bevel: 0.4 });
     b.cyl(rr * 0.62, small ? 7 : 10.5, M.turned, { segs: 20 });
   });
   // (shut, the tape is hidden under the lips)
@@ -305,7 +316,8 @@ function caliper(k: Kit, top: number, h: number): (open: number, dt: number, all
     upper.position.set(b, y, 0);
     counters.at(0, a - (lip + wide[0]) / 2, y, front - (small ? 9.5 : 12.5));
     counters.at(1, b + (lip + wide[1]) / 2, y, front - (small ? 9.5 : 12.5));
-    if (apart !== open > 0.6) {
+    // the counters turn when the carriages have all but arrived
+    if (apart ? open < 0.06 : open > 0.94) {
       apart = !apart;
       count();
     }
@@ -431,14 +443,11 @@ function build(k: Kit): Rig {
   );
 
   // ------------------------------------------------------------------ the balls, and the way of the comb
-  const way: V2[] = [[0, -fieldW / 2 - reach]];
-  SWEEP.forEach((sec, i) => way.push([way[i]![0] + sec, i < 2 ? ends[i]! - reach : fieldW / 2 + half + 2]));
-  const combAt = glide(way);
-  const sweep = way[3]![0];
-  /** how many seconds after it left the tips of the comb get to this place */
+  const combAt = (t: number) => mix(-fieldW / 2 - reach, fieldW / 2 + half + 2, glide(t - LEAVE));
+  /** the second at which the tips of the comb get to this place */
   const reached = (x: number): number => {
-    let a = 0;
-    let b = sweep;
+    let a = LEAVE;
+    let b = LEAVE + SWEEP + SOFT;
     for (let i = 0; i < 16; i++) {
       const m = (a + b) / 2;
       if (combAt(m) + reach < x) a = m;
@@ -446,64 +455,67 @@ function build(k: Kit): Rig {
     }
     return a;
   };
-  const { balls, leave } = plan(spots, pitch, (x) => reached(x - r - 4));
-  const whole = leave + sweep;
+  const { balls, lanes } = plan(spots, pitch, (x) => reached(x - r - 4));
+  const whole = LEAVE + SWEEP + SOFT - AHEAD + OPENING;
   const sets = GROUPS.map((g) => halve(k.copies(g.n, (b) => void b.ball(r, g.surf, { segs: 12 }))));
 
   const measure = caliper(k, bottom - (small ? 9 : 12), bottom - (small ? 9 : 12) + top);
   /** how far the pointer reaches */
   const push = small ? 40 : 60;
-  /** how far they are sorted, in seconds of the sweep; its speed; which way it goes, or for how long it has not */
+  /** the second of the story it has come to, and how fast it goes on */
   let now = 0;
-  let speed = 0;
+  const pace = new Spring(0, 0, 40);
+  /** which way it goes, or for how long it has not */
   let going: 1 | 0 | -1 = 0;
   let still = 0;
-  /** how far the caliper is open, 0 to 1 */
-  let open = 0;
 
   function draw(f: Frame, all: boolean): void {
-    comb.position.x = combAt(now - leave);
+    comb.position.x = combAt(now);
     pinion.rotation.z = (comb.position.x + pinionX) / gear + Math.PI / teeth;
     for (const b of balls) {
+      const { right, left } = lanes[b.row]!;
       let x = b.x;
       let z = rest;
-      for (const q of b.flights) {
-        const t = now - q.start;
-        if (t <= 0) break;
-        x = t < q.time ? along(q, t) : q.to;
-        z = rest + (t < q.time ? height(q, t) : 0);
+      for (let k = b.reds; k < right.length; k++) x += pitch * ramp(right[k]! - ROLL, right[k]!, now);
+      for (let k = 0; k < b.gaps; k++) x -= pitch * ramp(left[k]! - ROLL, left[k]!, now);
+      if (b.flight) {
+        x += along(b.flight, now);
+        z += height(b.flight, now);
       }
       // the pointer raises those near it, but not into the comb
       const d = f.pointer.over ? Math.hypot(x - f.pointer.x, b.y - f.pointer.y) / push : 1;
-      const room = clamp((Math.abs(x - comb.position.x) - reach - r) / (r * 4));
-      b.up = all ? 0 : ease(b.up, d < 1 ? r * 3 * room * (1 - d * d) ** 2 : 0, 11, f.dt);
-      sets[b.group]!.at(b.i, x, b.y, z + b.up);
+      b.up.to = d < 1 ? r * 3 * (1 - d * d) ** 2 : 0;
+      if (all) b.up.set(0);
+      const room = ramp(0, r * 10, Math.abs(x - comb.position.x) - reach - r);
+      sets[b.group]!.at(b.i, x, b.y, z + b.up.step(f.dt) * room);
     }
-    // it opens as the comb arrives, and shuts before the balls are mixed again
-    const sorted = going >= 0 && now > whole - AHEAD && still < SORTED - AHEAD;
-    open = clamp(open + (all ? 1 : f.dt / OPENING) * (sorted ? 1 : -1));
-    measure(ramp(0, 1, open), f.dt, all);
+    measure(ramp(whole - OPENING, whole, now), f.dt, all);
+  }
+
+  /** Sorts them or mixes them, whichever comes next; on the way, it turns round. */
+  function press(): void {
+    const rested = !going;
+    going = going > 0 || (rested && now > 0) ? -1 : 1;
+    pace.to = going > 0 ? 1 : -BACK;
+    // (at either end of the story everything gets going slowly by itself)
+    if (rested) pace.set(pace.to);
   }
 
   return {
     update(f) {
       if (f.calm) {
         now = whole;
-        going = speed = still = 0;
+        going = still = 0;
         draw(f, true);
         return false;
       }
-      if (!going && (still += f.dt) > (now > 0 ? SORTED : MIXED)) going = now > 0 ? -1 : 1;
-      speed = ease(speed, going > 0 ? 1 : going * BACK, 7, f.dt);
-      now = clamp(now + speed * f.dt, 0, whole);
-      if ((going > 0 && now >= whole) || (going < 0 && now <= 0)) going = speed = still = 0;
+      if (!going && (still += f.dt) > (now > 0 ? SORTED : MIXED)) press();
+      if (going) now = clamp(now + pace.step(f.dt) * f.dt, 0, whole);
+      if ((going > 0 && now >= whole) || (going < 0 && now <= 0)) going = still = 0;
       draw(f, false);
       return true;
     },
-    /** Sorts them or mixes them, whichever comes next; on the way, it turns round. */
-    press() {
-      going = going > 0 || (!going && now > 0) ? -1 : 1;
-    },
+    press,
   };
 }
 

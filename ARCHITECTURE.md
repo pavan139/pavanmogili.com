@@ -80,7 +80,8 @@ would break up into dots.
   frame. A finished instrument sleeps until the pointer or the page moves. With nothing moving, no
   frames are drawn at all.
 - The canvas is the size of the window plus a margin. It travels with the page while it scrolls,
-  so text and solids never part.
+  so text and solids never part. For the same reason nothing that is drawn in 3D may stick to the
+  window: it would trail behind its text.
 - An ordinary screen gets a picture finer than it can show, which helps thin edges and small print.
   Drawing is capped at a number of pixels for each quality. `pace.ts` lowers the resolution when
   frames run late and gives it back when there is room. A phone that saves power draws 30 frames a

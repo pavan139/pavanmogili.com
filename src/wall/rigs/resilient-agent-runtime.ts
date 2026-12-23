@@ -14,8 +14,8 @@
  */
 import type { V2 } from '../build';
 import { rrect } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips } from '../shared';
+import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { Flips, Round } from '../shared';
 import { M } from '../surf';
 
 const CREDIT = 7;
@@ -24,20 +24,26 @@ const CUT = [5, 12, 8, 3, 10] as const;
 const PITCH = 10;
 
 /** Seconds from the start of a round: when the two deliveries leave, and when all goes back. */
-const SEND = [0.5, 5.5] as const;
-const RESET = 13.4;
-const END = 14;
-/** Seconds after a delivery left: it is under the pins, they are down on it, they are up again. */
-const RIDE = 1.45;
-const READ = RIDE + 0.45;
+const SEND = [0.4, 7.6] as const;
+const RESET = 17.3;
+const END = 18.5;
+/** seconds a delivery takes to come up onto the rail, and to go down from it */
+const RISE = 1.1;
+/** Seconds after a delivery left: it is under the pins, they are down on it, they let go of it. */
+const RIDE = 1.9;
+const READ = RIDE + 0.7;
 /** (the second time they stay down longer, so that there is time to see that they fit) */
-const FREE = [READ + 0.75, READ + 1.7] as const;
+const FREE = [READ + 0.9, READ + 1.8] as const;
+/** seconds the lever takes to lock the pins */
+const LOCK = 0.6;
 /** When the two receipts leave. The first gets as far as the trapdoor, the second gets home. */
-const REPLY = [SEND[0] + FREE[0] + 0.2, SEND[1] + FREE[1] + 0.2] as const;
-const HALFWAY = 0.85;
-const HOME = 1.4;
+const REPLY = [SEND[0] + FREE[0] + 0.5, SEND[1] + FREE[1] + 0.5] as const;
+const HALFWAY = 1.2;
+const HOME = 1.9;
 const TRAP = REPLY[0] + HALFWAY;
-const CLEAR = REPLY[1] + HOME + 0.05;
+/** when the first one lies in the tray */
+const LOST = TRAP + 1.4;
+const CLEAR = REPLY[1] + HOME - 0.1;
 /** The state for a still picture: the second delivery is under the pins, and they fit. */
 const TELLING = SEND[1] + READ + 0.7;
 
@@ -168,103 +174,95 @@ function build(k: Kit): Rig {
   );
 
   // ------------------------------------------------------------------ what the two boxes count
-  const counts = new Flips(k, 2, { w: 48, h: 42, px: 30, time: 0.42 });
+  const counts = new Flips(k, 2, { w: 48, h: 42, px: 30 });
   counts.at(0, OUT.x, DRUM, 21).at(1, IN.x, DRUM, 21);
-  const verdict = new Flips(k, 1, { w: 58, h: 17, px: 11.5, time: 0.3 });
+  const verdict = new Flips(k, 1, { w: 58, h: 17, px: 11.5 });
   verdict.at(0, IN.x, LOW + 11, 57);
   s.box(70, 23, 7, M.ink, { at: [IN.x, LOW + 11, FRONT + 2.5], bevel: 1 });
   for (const d of [-1, 1]) s.box(3.2, 21, 20, M.steelY, { at: [IN.x + d * 32, LOW + 11, 57], bevel: 0.9 });
 
   // ------------------------------------------------------------------ every part at second c
-  const lift = new Spring(0, 0, 150, 0.6);
-  const dip = new Spring(0, 0, 150, 0.6);
+  const lift = new Spring(0);
+  const dip = new Spring(0);
   /** z of a receipt: it comes from behind the wall just before it leaves the inbox */
-  const out = (since: number, c: number) => mix(Z.away, Z.receipt, ramp(-0.5, -0.1, since) * ramp(RESET + 0.45, RESET, c));
+  const out = (since: number, c: number) => mix(Z.away, Z.receipt, ramp(-0.9, -0.1, since) * ramp(RESET + 1, RESET, c));
   function pose(c: number): void {
-    const second = c >= SEND[1] - 0.8;
+    const second = c >= SEND[1] - RISE - 0.1;
     const t = c - SEND[second ? 1 : 0];
     const free = FREE[second ? 1 : 0];
 
     // the outbox keeps the message until a receipt is home
-    const gone = ramp(CLEAR, CLEAR + 0.4, c) * ramp(END - 0.05, END - 0.5, c);
+    const gone = ramp(CLEAR, CLEAR + 0.9, c) * ramp(END, END - 1, c);
     message(KEPT, OUT.x, DECK - 40 * gone + lift.x * (1 - gone), Z.kept);
     // a copy comes up behind it, rides across, and goes down into the inbox once it is read. Then it
-    // is taken back behind the wall: 0 is out of sight, 1 at the bottom of a box, 2 on the rail
-    const done = free + 0.7;
-    const since = t > done ? (second ? c - END + 0.75 : 0) : second && t < 0 ? t + 0.8 : done - t;
-    const level = 2 * clamp(since / 0.7);
-    message(COPY, t > done ? OUT.x : mix(OUT.x, IN.x, ramp(0, RIDE, t)), DECK - 40 * ramp(2, 1, level), mix(Z.away, Z.copy, ramp(0, 1, level)));
+    // is taken back behind the wall: 0 is out of sight there, 1 is up on the rail
+    const done = free + RISE;
+    const since = t > done ? (second ? c - RESET : 0) : second && t < 0 ? t + RISE + 0.1 : done - t;
+    const level = clamp(since / RISE);
+    message(COPY, t > done ? OUT.x : mix(OUT.x, IN.x, ramp(0, RIDE, t)), DECK - 40 * ramp(1, 0.32, level), mix(Z.away, Z.copy, ramp(0, 0.5, level)));
 
     // the pins: loose the first time, locked from then on
-    const down = ramp(RIDE + 0.05, READ, t) * ramp(free, free - 0.4, t);
+    const down = ramp(RIDE - 0.15, READ, t) * ramp(free + 0.5, free - 0.3, t);
     const y = mix(HEAD.up, HEAD.down, down) - dip.x * (1 - down);
     head.position.set(IN.x, y, 14);
     const locked = SEND[0] + READ;
-    const fall = ramp(RESET, RESET + 0.3, c);
     for (let i = 0; i < CUT.length; i++) {
       const edge = DECK + BODY + CUT[i]!;
       // how far this pin is pushed up when the head is all the way down
       const full = edge - (HEAD.down - HEAD.reach);
-      const up = c < locked ? clamp(edge - (y - HEAD.reach), 0, full) : full * (1 - fall);
+      const loose = RESET + LOCK * 0.6 + i * 0.05;
+      const up = c < locked ? clamp(edge - (y - HEAD.reach), 0, full) : full * ramp(loose + 0.6, loose, c);
       pins.at(i, IN.x + (i - (CUT.length - 1) / 2) * PITCH, y - HEAD.reach + up, 11.5);
     }
-    lever.rotation.z = (Math.PI / 2) * ramp(locked, locked + 0.2, c) * ramp(RESET, RESET - 0.2, c);
+    lever.rotation.z = (Math.PI / 2) * ramp(locked, locked + LOCK, c) * ramp(RESET + LOCK, RESET, c);
 
-    // the first receipt falls through the trapdoor, the second gets home
+    // the first receipt sinks through the trapdoor, the second gets home
     const first = c - REPLY[0];
     const last = c - REPLY[1];
-    const drop = clamp((c - TRAP - 0.05) / 0.36);
-    receipt(0, mix(IN.x, GAP.x, ramp(0, HALFWAY, first)), mix(LOW, FLOOR, drop * drop), out(first, c));
+    const sunk = (LOW - FLOOR) * ramp(TRAP, LOST, c);
+    receipt(0, mix(IN.x, GAP.x, ramp(0, HALFWAY, first)), LOW - sunk, out(first, c));
     receipt(1, mix(IN.x, OUT.x, ramp(0, HOME, last)), LOW, out(last, c));
-    const open = ramp(TRAP, TRAP + 0.16, c) * ramp(TRAP + 1.2, TRAP + 0.85, c) * (Math.PI / 2);
+    // The flaps give way under it. Its foot is 15.5 px from their hinges, and its round ends need a
+    // little more room the deeper it is. They close behind it while it is set down in the tray
+    const open = Math.min(Math.PI / 2, Math.atan2(sunk, 15.5 - 0.35 * sunk)) * ramp(LOST + 0.6, LOST - 0.35, c);
     flaps.pose(0, g0, LOW - 2.2, Z.receipt + 6.5, 0, 0, -open);
     flaps.pose(1, g1, LOW - 2.2, Z.receipt + 6.5, 0, Math.PI, open);
 
     const over = c > RESET;
-    counts.show(0, over || c < SEND[0] + 0.2 ? '0' : c < SEND[1] + 0.2 ? '1' : '2');
-    counts.show(1, over || c < locked + 0.2 ? '0' : String(CREDIT));
+    counts.show(0, over || c < SEND[0] + 0.3 ? '0' : c < SEND[1] + 0.3 ? '1' : '2');
+    counts.show(1, over || c < locked + 0.4 ? '0' : String(CREDIT));
     verdict.show(0, t < READ || t > free + 1 ? '' : second ? 'match' : 'new');
   }
   pose(0);
   counts.step(0, true);
 
-  let clock = 0;
-  /** a click hurries the clock through the rest of the round; it gathers speed and slows down again */
-  let hurry = false;
-  let pace = 1;
+  const clock = new Round(END);
   let settled = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock = TELLING;
-        pose(clock);
+        clock.at = TELLING;
+        pose(clock.at);
         counts.step(0, true);
         verdict.step(0, true);
         return false;
       }
       settled = false;
-      pace = ease(pace, hurry ? 3 : 1, 9, f.dt);
-      const dt = f.dt * pace;
-      clock += dt;
-      if (clock >= END) {
-        clock -= END;
-        hurry = false;
-      }
+      const dt = clock.step(f.dt);
       const { x, over } = f.pointer;
       lift.to = over && x < x0 ? 4 : 0;
       dip.to = over && x > x1 ? 3 : 0;
       lift.step(f.dt);
       dip.step(f.dt);
-      pose(clock);
+      pose(clock.at);
       counts.step(dt);
       verdict.step(dt);
       return true;
     },
     press() {
-      if (clock < SEND[0]) clock = SEND[0];
-      else hurry = true;
+      clock.press(SEND[0]);
     },
   };
 }

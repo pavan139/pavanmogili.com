@@ -11,8 +11,8 @@
  * It shows how publishing works in the README, not the data of a recorded run.
  */
 import { circle, slot, type Builder } from '../build';
-import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule } from '../rig';
-import { Flips, plate } from '../shared';
+import { SIZE, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { Flips, Round, plate } from '../shared';
 import { M, type Surf } from '../surf';
 
 /** The batch, in the order it arrives: does the row fit the schema? */
@@ -34,22 +34,28 @@ const STROKE = X.table - X.staged;
 const Y = { hood: 110, gauge: 87, floor: -75 };
 const TEETH = Y.gauge - CELL.h / 2;
 
-/** seconds: a row that fits, and one that does not */
-const DROP = 0.95;
-const REJECT = 1.9;
-const REST = 0.5;
+/** Seconds from one row to the next. One that does not fit takes two of these beats. */
+const BEAT = 1.3;
+/** Seconds after a row set off: it was on the gauge and goes on, and it lies on the carriage. */
+const FITS = 0.75;
+const DOWN = FITS + 1.3;
+/** or the pusher moves it aside, and is back */
+const ASIDE_AT = [0.95, 1.95, 2.9] as const;
 /** when each row starts, and when the batch is complete */
 const starts: number[] = [];
-let sum = REST;
+let sum = 0.3;
 for (const fits of BATCH) {
   starts.push(sum);
-  sum += fits ? DROP : REJECT;
+  sum += fits ? BEAT : 2 * BEAT;
 }
-const COMPLETE = sum;
-const PUBLISH = COMPLETE + 0.35;
-const LOCKED = PUBLISH + 1.25;
-const RESET = LOCKED + 3.3;
-const CYCLE = RESET + 2;
+const COMPLETE = sum - BEAT + DOWN;
+const PUBLISH = COMPLETE + 0.05;
+const LOCKED = PUBLISH + 1.6;
+/** from here on all is at rest, until the carriage goes back and the rows make room for new ones */
+const SETTLED = LOCKED + 1.1;
+const RESET = SETTLED + 2.2;
+const ROOM = RESET + 1.1;
+const CYCLE = ROOM + 1.7;
 
 /** The cells are matte, so that a dark one stays dark, and the red one red, wherever the lamp is. */
 const matte = (surf: Surf): Surf => ({ ...surf, r: 0.92, k: 0 });
@@ -58,8 +64,9 @@ const RED = matte(M.red);
 
 /** where a row lies on the carriage, counted from the bottom */
 const layer = (n: number): number => Y.floor + n * ROW.pitch;
-/** from here on up a row in the table is behind the header */
-const behind = layer(GOOD + PUBLISHED);
+/** the topmost row in the table, and from where on up a row is behind the header */
+const top = GOOD + PUBLISHED - 1;
+const behind = layer(top + 1);
 
 function cells(b: Builder, middle: 'number' | 'wrong'): void {
   const z = rowTop;
@@ -168,30 +175,20 @@ function build(k: Kit): Rig {
     b.slab(8, stack + 1, 5, M.steelY, { at: [x, Y.floor + ((GOOD - 1) * ROW.pitch) / 2, rowTop + 1.5], r: 1.5 });
     for (let n = 0; n < GOOD; n++) b.screw(x, layer(n), rowTop + 6.5, 1.8, M.black);
   });
-  const version = new Flips(k, 1, { w: 98, h: 22, px: 14, time: 0.4 });
+  const version = new Flips(k, 1, { w: 98, h: 22, px: 14 });
   version.at(0, 121, 81, 30);
 
   // ------------------------------------------------------------------ playing it
-  let clock = 0;
-  /** a click hurries the batch into the table, or starts the next one */
-  let rush = false;
+  const clock = new Round(CYCLE);
   /** which copies are the rows of the batch, from the bottom up, and those published before */
   const inTable = Array.from({ length: GOOD + PUBLISHED }, (_, i) => i);
   /** which copies are the row that breaks the schema, and those set aside before */
   const inRack = Array.from({ length: 1 + ASIDE }, (_, i) => i);
   /** how far each row stands out under the pointer: first those that fit, then the others */
-  const out = Array.from({ length: inTable.length + inRack.length }, () => 0);
-
-  /** A row falls the last part of its way, and settles on the one below it. */
-  function fall(from: number, to: number, time: number): number {
-    const share = clamp(time / 0.42);
-    const after = Math.max(0, time - 0.42);
-    return mix(from, to, share * share) + 2.4 * Math.exp(-13 * after) * Math.abs(Math.sin(24 * after));
-  }
+  const out = Array.from({ length: inTable.length + inRack.length }, () => new Spring(0));
 
   /** Every row stays where it is, and those that went out of sight come in again as new ones. */
   function startOver(): void {
-    clock -= CYCLE;
     for (let i = 0; i < PUBLISHED; i++) inTable.push(inTable.shift()!);
     inRack.unshift(inRack.pop()!);
   }
@@ -199,76 +196,81 @@ function build(k: Kit): Rig {
   /** A row that has come to rest, and is not locked, stands out a little under the pointer. */
   function touch(f: Frame, row: number, x: number, y: number, free: boolean): number {
     const over = free && f.pointer.over && Math.abs(f.pointer.x - x) < ROW.w / 2 && Math.abs(f.pointer.y - y) < ROW.h / 2;
-    out[row] = ease(out[row]!, over ? 5 : 0, 12, f.dt);
-    return out[row]!;
+    const lift = out[row]!;
+    lift.to = over ? 5 : 0;
+    return f.calm ? lift.set(lift.to).x : lift.step(f.dt);
   }
 
-  function draw(f: Frame, all: boolean): void {
-    const t = clock;
-    const go = ramp(PUBLISH, LOCKED, t);
-    const back = ramp(RESET, RESET + 1, t);
-    // When the carriage is back, everything makes room for the next batch: in the table the rows
-    // move up behind the header, and in the rack down behind its front. Rows that nobody can see,
-    // there or in the hood, are left out.
-    const shift = ramp(RESET + 1, CYCLE - 0.1, t);
+  /**
+   * When the lock is open, everything makes room for the next batch: in the table the rows move up
+   * behind the header, and in the rack down behind its front. This is how far (0 to 1) the row has
+   * come that sets off after so many others.
+   */
+  const room = (after: number, t: number) => ramp(ROOM + after * 0.05, ROOM + after * 0.05 + 1.3, t);
 
+  function draw(f: Frame, dt: number, all: boolean): void {
+    const t = clock.at;
+    const go = ramp(PUBLISH, LOCKED, t);
+    const back = ramp(RESET, RESET + 1.4, t);
+
+    // Rows that nobody can see, in the hood, behind the header or in the front of the rack, are left out
     let n = 0;
     BATCH.forEach((fits, i) => {
       const since = t - starts[i]!;
-      const down = mix(Y.hood, Y.gauge, ramp(0, 0.3, since));
+      const checked = mix(Y.hood, Y.gauge, ramp(0, 0.7, since));
       if (fits) {
         const row = inTable[n]!;
         const x = X.staged + go * STROKE;
-        const y = (since < 0.4 ? down : fall(Y.gauge, layer(n), since - 0.4)) + shift * stack;
-        rows.at(row, x, y, touch(f, row, x, y, since > DROP && t < PUBLISH), since > 0 && (go < 1 || y < behind) ? 1 : 0);
+        const y = mix(checked, layer(n), ramp(FITS, DOWN, since)) + room(top - n, t) * stack;
+        rows.at(row, x, y, touch(f, row, x, y, since > DOWN && t < PUBLISH), since > 0 && (go < 1 || y < behind) ? 1 : 0);
         n++;
       } else {
         const row = inRack[0]!;
-        const aside = ramp(0.8, 1.45, since);
-        const y = down - shift * ROW.pitch;
-        wrong.at(row, mix(X.staged, X.aside, aside), y, touch(f, rows.max + row, X.aside, y, aside === 1), since > 0 && y > rackY[3] ? 1 : 0);
-        const home = ramp(1.5, REJECT + 0.1, since);
+        const aside = ramp(ASIDE_AT[0], ASIDE_AT[1], since);
+        const y = checked - room(ASIDE, t) * ROW.pitch;
+        wrong.at(row, mix(X.staged, X.aside, aside), y, touch(f, rows.max + row, X.aside, y, aside === 1 && t < RESET), since > 0 && y > rackY[3] ? 1 : 0);
+        const home = ramp(ASIDE_AT[1] - 0.05, ASIDE_AT[2], since);
         pusher.position.set(mix(X.staged, X.aside, aside - home) + ROW.w / 2 + 8, Y.gauge, 0);
       }
     });
     for (let i = 0; i < PUBLISHED; i++) {
       const row = inTable[GOOD + i]!;
-      const y = layer(GOOD + i) + shift * stack;
-      rows.at(row, X.table, y, touch(f, row, X.table, y, true), y < behind ? 1 : 0);
+      const y = layer(GOOD + i) + room(top - GOOD - i, t) * stack;
+      rows.at(row, X.table, y, touch(f, row, X.table, y, t < RESET), y < behind ? 1 : 0);
     }
     for (let i = 1; i <= ASIDE; i++) {
       const row = inRack[i]!;
-      const y = rackY[i]! - shift * ROW.pitch;
-      wrong.at(row, X.aside, y, touch(f, rows.max + row, X.aside, y, true), y > rackY[3] ? 1 : 0);
+      const y = rackY[i]! - room(ASIDE - i, t) * ROW.pitch;
+      wrong.at(row, X.aside, y, touch(f, rows.max + row, X.aside, y, t < RESET), y > rackY[3] ? 1 : 0);
     }
 
     carriage.position.x = (go - back) * STROKE;
     stage.position.x = carriage.position.x / 2;
-    const shut = ramp(LOCKED - 0.1, LOCKED + 0.15, t) - ramp(RESET + 0.8, RESET + 1, t);
-    lock.position.x = 10 - shut * 10;
-    version.show(0, t > LOCKED - 0.2 && t < RESET + 1 ? 'new version' : 'old version');
-    version.step(f.dt, all);
+    lock.position.x = 10 - 10 * ramp(LOCKED - 0.05, LOCKED + 0.55, t) * ramp(ROOM + 0.1, ROOM - 0.5, t);
+    // (readers see the new rows once they are locked, and not before)
+    version.show(0, t > LOCKED + 0.45 && t < ROOM + 0.2 ? 'new version' : 'old version');
+    version.step(dt, all);
   }
 
   let fresh = true;
   return {
     update(f) {
       if (f.calm) {
-        clock = LOCKED + 1;
-        draw(f, true);
+        clock.at = SETTLED;
+        draw(f, 0, true);
         return false;
       }
-      const before = clock;
-      clock += f.dt * (rush ? 3 : 1);
-      if (rush && before < LOCKED && clock >= LOCKED) rush = false;
-      if (clock >= CYCLE) startOver();
-      draw(f, fresh);
+      const round = clock.n;
+      const dt = clock.step(f.dt);
+      if (clock.n > round) startOver();
+      draw(f, dt, fresh);
       fresh = false;
       return true;
     },
     press() {
-      if (clock > LOCKED) clock = Math.max(clock, RESET);
-      else rush = true;
+      // (while all is at rest there is nothing to hurry, and so the next batch comes at once)
+      if (clock.at > SETTLED && clock.at < RESET) clock.at = RESET;
+      else clock.press(starts[0]!);
     },
   };
 }

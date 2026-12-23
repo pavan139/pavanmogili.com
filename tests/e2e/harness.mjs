@@ -37,10 +37,10 @@ export async function startHarness({ root = 'dist', mode = 'pages' } = {}) {
 
 /**
  * A page with every problem recorded in `problems`. Options: viewport, mobile (touch,
- * isMobile, DPR 3 unless dpr given), js, reducedMotion, init (scripts run before any page
- * script), dpr.
+ * isMobile, DPR 3 unless dpr given), js, reducedMotion, forcedColors, init (scripts run before
+ * any page script), dpr, type (the default size of the browser's text in px, 16 unless given).
  */
-export async function openPage(h, { viewport = { width: 1440, height: 900 }, mobile = false, js = true, reducedMotion = 'no-preference', init = [], dpr } = {}) {
+export async function openPage(h, { viewport = { width: 1440, height: 900 }, mobile = false, js = true, reducedMotion = 'no-preference', forcedColors = 'none', init = [], dpr, type } = {}) {
   const ctx = await h.browser.newContext({
     viewport,
     deviceScaleFactor: dpr ?? (mobile ? 3 : 1),
@@ -48,6 +48,7 @@ export async function openPage(h, { viewport = { width: 1440, height: 900 }, mob
     hasTouch: mobile,
     javaScriptEnabled: js,
     reducedMotion,
+    forcedColors,
   });
   const origin = new URL(h.base).origin;
   const problems = [];
@@ -60,6 +61,7 @@ export async function openPage(h, { viewport = { width: 1440, height: 900 }, mob
   ctx.setDefaultTimeout(60000);
   ctx.setDefaultNavigationTimeout(120000);
   const page = await ctx.newPage();
+  if (type) await (await ctx.newCDPSession(page)).send('Page.setFontSizes', { fontSizes: { standard: type, fixed: Math.round(type * 0.8) } });
   page.on('console', (m) => {
     const type = m.type();
     if ((type === 'error' || type === 'warning') && !NOISE.test(m.text())) problems.push(`console ${type}: ${m.text()}`);
@@ -111,10 +113,19 @@ export async function frames(page, n = 2) {
 /** Does something while the wall goes on without drawing: a frame takes half a second in software. */
 export async function undrawn(page, fn) {
   await page.evaluate(() => (window.wall.draw = () => {}));
-  const r = await fn();
-  await page.evaluate(() => delete window.wall.draw);
-  return r;
+  try {
+    return await fn();
+  } finally {
+    await page.evaluate(() => delete window.wall.draw);
+  }
 }
+
+/** Lets the wall do its work this many times, whether it draws anything or not. */
+export const ticks = (page, n = 3) =>
+  page.evaluate(async (left) => {
+    window.wall.wake();
+    while (left--) await new Promise(requestAnimationFrame);
+  }, n);
 
 /**
  * Everything stands out of the wall at once, and a quarter of the pixels is drawn. (Whatever
@@ -123,7 +134,11 @@ export async function undrawn(page, fn) {
 export async function hurry(page) {
   await page.evaluate(() => {
     const { wall } = window;
-    for (const s of wall.slots) s.rise.set(1);
+    for (const s of wall.slots) {
+      s.rise.set(1);
+      // (one that is built already is only scaled while it rises)
+      if (s.kit) s.kit.root.scale.z = s.kit.scale;
+    }
     for (const r of wall.raised) r.settle();
     wall.pace.scale = 0.5;
     wall.stale = true;
@@ -163,6 +178,43 @@ export async function bring(page, name, ahead = 0) {
   await frames(page, 1);
   return state;
 }
+
+/** On paper: what of the page is missing, or too light to be read, and what should not be there. */
+export const printed = (page) =>
+  page.evaluate(() => {
+    const wrong = [];
+    const light = (color) => {
+      const [r, g, b, a = 1] = color.match(/[\d.]+/g).map(Number);
+      return a < 0.9 || r + g + b > 330;
+    };
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, main p, main dt, main dd, main summary, .actions a, .profiles a, .email a')) {
+      const s = getComputedStyle(el);
+      // (some of it belongs to the page in 3D, and some to a case that is closed)
+      if (!el.getBoundingClientRect().width || !el.textContent.trim()) continue;
+      if (light(s.color)) wrong.push(`${el.tagName} "${el.textContent.trim().slice(0, 40)}" is ${s.color}`);
+    }
+    for (const sel of ['h1', '.role', '.hero .key', '#work-title', '.email a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
+    for (const sel of ['.bar', '.wall', '.skip', '.ask-form']) if (document.querySelector(sel).getBoundingClientRect().width) wrong.push(`${sel} is printed`);
+    const stills = [...document.querySelectorAll('.still')];
+    const none = stills.filter((el) => !el.getBoundingClientRect().width).length;
+    if (none) wrong.push(`${none} of ${stills.length} still pictures are missing`);
+    return wrong;
+  });
+
+/** Where every solid part of an instrument is, in one string: the same one if nothing has moved. */
+export const pose = (page, name) =>
+  page.evaluate((n) => {
+    const { kit } = window.wall.slots.find((q) => q.name === n);
+    let hash = 0;
+    const take = (list) => {
+      for (const v of list) hash = (Math.imul(hash, 31) + Math.round(v * 1000)) | 0;
+    };
+    for (const s of kit.solids) {
+      take([...s.position, s.rotation.x, s.rotation.y, s.rotation.z, s.visible, s.shown]);
+      for (const row of [s.x, s.y, s.z]) take(row);
+    }
+    return `${kit.solids.length} parts, ${hash}`;
+  }, name);
 
 // -----------------------------------------------------------------------------------------
 // PNG decoding (8-bit RGB or RGBA, not interlaced: what Chrome writes)

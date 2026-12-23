@@ -10,7 +10,7 @@
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
-import { bring, decodePng, diffFraction, drawn, frames, hurry, imageStats, openPage, OUT, rigs, SLOW, startHarness, undrawn } from './harness.mjs';
+import { bring, decodePng, diffFraction, drawn, frames, hurry, imageStats, openPage, OUT, pose, printed, rigs, SLOW, startHarness, ticks, undrawn } from './harness.mjs';
 
 const SCREENS = `${OUT}/screens`;
 mkdirSync(SCREENS, { recursive: true });
@@ -86,6 +86,33 @@ for (const [label, opts, which, atLeast] of [
       assert.ok(caption.top >= panel.bottom, `they end ${panel.bottom - caption.top}px too low`);
     });
 
+    it('keeps every instrument and heading at its place in the text', async () => {
+      const off = () =>
+        page.evaluate(() => {
+          const box = document.querySelector('main').getBoundingClientRect();
+          const gaps = [
+            ...window.wall.slots.filter((s) => s.w).map((s) => [s.name, s.y, s.el]),
+            ...window.wall.raised.map((r) => [r.el.textContent, r.top, r.el]),
+          ].map(([name, y, el]) => [name, y - (el.getBoundingClientRect().top - box.top)]);
+          return { n: gaps.length, wrong: gaps.filter(([, d]) => Math.abs(d) > 1).map(([name, d]) => `${name} is ${d.toFixed(1)}px off`) };
+        });
+      const height = await page.evaluate(() => document.documentElement.scrollHeight);
+      await undrawn(page, async () => {
+        for (let y = 0; y < height; y += opts.viewport.height) {
+          await page.evaluate((top) => scrollTo({ top, behavior: 'instant' }), y);
+          await ticks(page);
+          const { n, wrong } = await off();
+          assert.ok(n >= 30, `${n} of them are compared`);
+          assert.deepEqual(wrong, [], `at ${y}px`);
+        }
+        // opening a saved case moves everything below it
+        await page.evaluate(() => (document.querySelector('#plandesk-demo details:last-of-type').open = true));
+        await ticks(page);
+        assert.deepEqual((await off()).wrong, [], 'after a case was opened');
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      });
+    });
+
     it('builds and draws every instrument', async () => {
       await hurry(page);
       const names = await rigs(page, which);
@@ -137,6 +164,9 @@ for (const [label, opts, which, atLeast] of [
   });
 }
 
+/** Waits until the page draws nothing more. */
+const rest = (page) => page.waitForFunction(() => !window.wall.running, null, { timeout: SLOW, polling: 100 });
+
 describe('the controls', () => {
   it('pause the language model, change its term and set its temperature, by keyboard', async () => {
     const p = await open({ viewport: { width: 1280, height: 800 } });
@@ -158,28 +188,56 @@ describe('the controls', () => {
     await clean(p);
   });
 
+  it('hold the language model where it is, also when the window changes', async () => {
+    const p = await open({ viewport: { width: 1280, height: 800 } });
+    const { page } = p;
+    await bring(page, 'model', 3);
+    const pause = page.locator('[data-model-pause]');
+    await pause.click();
+    await rest(page);
+    const still = async (when) => {
+      const was = await pose(page, 'model');
+      await page.evaluate(() => window.wall.skip('model', 3));
+      assert.equal(await pose(page, 'model'), was, `it went on ${when}`);
+      assert.equal(await pause.textContent(), 'Resume', when);
+    };
+    await still('after Pause');
+    // in another width it is built again
+    await page.setViewportSize({ width: 1180, height: 800 });
+    await frames(page, 2);
+    await bring(page, 'model');
+    await rest(page);
+    await still('in a narrower window');
+    const was = await pose(page, 'model');
+    await pause.click();
+    assert.equal(await pause.textContent(), 'Pause');
+    await page.evaluate(() => window.wall.skip('model', 3));
+    assert.notEqual(await pose(page, 'model'), was, 'it goes on when it is told to');
+    await clean(p);
+  });
+
   it('switch the lights of the whole wall', async () => {
     const p = await open({ viewport: { width: 900, height: 700 } });
     const { page } = p;
     const light = async () => imageStats(await picture(page, 'body')).mean;
     const day = await light();
-    await page.getByRole('button', { name: 'Night', exact: true }).click();
+    await page.getByRole('button', { name: 'Night colors' }).click();
     await frames(page, 3);
     const night = await light();
     assert.ok(day > 170 && night < 90, `day ${day.toFixed(0)}, night ${night.toFixed(0)}`);
+    // on paper there is no wall: the words that were drawn as solids are printed
+    await page.emulateMedia({ media: 'print' });
+    assert.deepEqual(await printed(page), []);
     await clean(p);
   });
 });
-
-/** Waits until the page draws nothing more. */
-const rest = (page) => page.waitForFunction(() => !window.wall.running, null, { timeout: SLOW, polling: 100 });
 
 describe('less motion', () => {
   it('is one press away, and so is all of it again', async () => {
     const p = await open({ viewport: { width: 900, height: 700 } });
     const { page } = p;
     await bring(page, 'model', 2);
-    await page.getByRole('button', { name: 'Still', exact: true }).click();
+    await page.getByRole('button', { name: 'Pause all motion' }).click();
     await rest(page);
     assert.equal(await page.locator('[data-model-pause]').isVisible(), false, 'there is nothing left to pause');
     // the keys still work: the next definition, finished
@@ -189,7 +247,7 @@ describe('less motion', () => {
     await frames(page);
     await rest(page);
     assert.ok(diffFraction(first, await words()) > 0.01, 'the next term is on the rail');
-    await page.getByRole('button', { name: 'Motion', exact: true }).click();
+    await page.getByRole('button', { name: 'Play all motion' }).click();
     const from = await page.evaluate(() => window.wall.frames);
     await page.waitForFunction((n) => window.wall.frames > n + 8, from, { timeout: SLOW, polling: 100 });
     await clean(p);
@@ -212,6 +270,41 @@ describe('less motion', () => {
   });
 });
 
+describe('sound', () => {
+  it('is off until somebody asks for it, and goes when it is told to', async () => {
+    const count = () => {
+      window.heard = { contexts: 0, struck: 0, audio: null };
+      window.AudioContext = class extends window.AudioContext {
+        constructor(...a) {
+          super(...a);
+          window.heard.contexts++;
+          window.heard.audio = this;
+        }
+      };
+      const { start } = AudioBufferSourceNode.prototype;
+      AudioBufferSourceNode.prototype.start = function (...a) {
+        if (!this.loop) window.heard.struck++;
+        return start.apply(this, a);
+      };
+    };
+    const p = await openPage(h, { viewport: { width: 900, height: 700 }, init: [count] });
+    const { page } = p;
+    await page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
+    await drawn(page);
+    await bring(page, 'model', 2);
+    assert.equal(await page.evaluate(() => window.heard.contexts), 0, 'nothing is made before the click');
+    await page.getByRole('button', { name: 'Turn sound on' }).click();
+    // the press itself is heard first, and then the instrument in the window
+    await page.waitForFunction(() => window.heard.struck > 4 && window.heard.audio.state === 'running', null, { timeout: SLOW, polling: 100 });
+    await page.getByRole('button', { name: 'Mute all sound' }).click();
+    await page.waitForFunction(() => window.heard.audio.state === 'suspended', null, { timeout: SLOW, polling: 100 });
+    const struck = await page.evaluate(() => window.heard.struck);
+    await frames(page, 6);
+    assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [1, struck]);
+    await clean(p);
+  });
+});
+
 describe('when the graphics fail', () => {
   it('goes back to the flat page, with its words and pictures', async () => {
     const p = await open({ viewport: { width: 1280, height: 800 } });
@@ -226,6 +319,7 @@ describe('when the graphics fail', () => {
     }));
     assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(28, 29, 32)', still: true });
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false, 'nothing is left that could stand still');
+    assert.equal(await page.locator('[data-sound]').isVisible(), false, 'or be heard');
     await clean(p);
   });
 
@@ -243,6 +337,7 @@ describe('when the graphics fail', () => {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.flat), 'shader-refused');
     assert.equal(await page.locator('[data-rig="model"] .still').isVisible(), true);
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false);
+    assert.equal(await page.locator('[data-sound]').isVisible(), false);
     // (the console says why, and that is all that went wrong)
     const problems = (await p.collect()).filter((s) => !/\[wall\] no shader|program not valid/.test(s));
     await p.close();

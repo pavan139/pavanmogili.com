@@ -2,7 +2,7 @@
  * Decides how finely the wall is drawn, from how long its frames take.
  *
  * It draws fewer pixels when frames run late and gives them back when there is room. Two cases
- * look like a slow machine and are not one: a phone that saves power draws 30 frames a second
+ * look like a slow machine and are not one: a screen that saves power shows 30 frames a second
  * whatever is asked of it, and a tab that comes back from the background reports one long gap.
  * And some machines cannot do this at any resolution: they get the page with still pictures.
  */
@@ -28,13 +28,21 @@ export class Pace {
   private period = 1000 / 60;
   private readonly times: number[] = [];
   private gaps = 0;
-  /** where the present way down began: the scale, and the time of a frame there */
-  private top: { scale: number; ms: number } | null = null;
+  /** the present way down, step by step: the scale, and the time of a frame there */
+  private way: { scale: number; ms: number }[] = [];
   /** windows in time since the last change, and how many it takes to try more pixels */
   private good = 0;
   private wait = 8;
   /** the scale before the present try, or 0 */
   private from = 0;
+
+  /**
+   * Pixels to draw for each px of a canvas: as many as the screen can show, within the budget,
+   * and of those the share this machine turned out to manage.
+   */
+  ratio(wanted: number, width: number, height: number, budget: number): number {
+    return Math.min(wanted, Math.sqrt(budget / (width * height))) * this.scale;
+  }
 
   /** Takes the time between two frames, in ms. */
   frame(ms: number): Verdict {
@@ -50,7 +58,7 @@ export class Pace {
   }
 
   private onTime(now: number): Verdict {
-    this.top = null;
+    this.way = [];
     if (now < this.period * 0.8) this.period = Math.max(1000 / 60, now);
     if (++this.good > 3) this.from = 0;
     if (this.scale === 1 || this.good < this.wait) return 'keep';
@@ -66,18 +74,19 @@ export class Pace {
       this.wait = Math.min(this.wait * 2, 500);
       return this.to(scale);
     }
-    this.top ??= { scale: this.scale, ms: now };
-    const { scale, ms } = this.top;
-    const least = this.scale <= LEAST;
-    if ((least || this.scale < scale * DOWN) && now > ms * 0.9) {
-      // far fewer pixels made no difference, so the time goes elsewhere
-      if (now > LONG) return 'stop';
-      this.period = now;
-      this.top = null;
-      return this.to(scale);
-    }
-    if (least) return now > LONG ? 'stop' : 'keep';
-    return this.to(Math.max(LEAST, this.scale * DOWN));
+    if (this.way.at(-1)?.scale === this.scale) this.way.pop();
+    this.way.push({ scale: this.scale, ms: now });
+    const before = this.way.at(-3);
+    const vain = !!before && now > before.ms * 0.9;
+    if (!vain && this.scale > LEAST) return this.to(Math.max(LEAST, this.scale * DOWN));
+    // Two steps down made no difference, or there is none left: something other than the pixels
+    // sets the pace. The finest picture that was as fast as this one will do.
+    if (now > LONG) return 'stop';
+    const { scale } = this.way.find((w) => w.ms < now * 1.1)!;
+    if (scale === this.scale) return 'keep';
+    this.period = now;
+    this.way = [];
+    return this.to(scale);
   }
 
   private to(scale: number): Verdict {

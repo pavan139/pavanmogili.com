@@ -16,7 +16,7 @@
  * A click makes the other lookup, or the one whose half of the plates was clicked.
  */
 import { circle } from '../build';
-import { SIZE, ease, type Frame, type Kit, mix, type Rig, type RigModule, Spring } from '../rig';
+import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Dial, Flips, plate } from '../shared';
 import { Grain, HUE, M, type Surf } from '../surf';
 
@@ -58,35 +58,24 @@ const BED = 6;
 const STEP = 11;
 const topOf = (record: number): number => BED + STEP * (record + 1);
 
-/** the slides, in days per second, and days per second squared */
-const PACE = { top: 19, gain: 42 };
-/** seconds the ring takes to lift or land, and an answer stands */
-const LAND = 0.4;
+/** Seconds: the slide runs from one date to the other, */
+const RUN = 2.6;
+/** but the ring has to be off its plate; it lands while the slide comes to rest, and is down soon after */
+const LIFT = 0.35;
+const NEAR = 0.2;
+const LAND = 0.65;
+/** an answer stands */
 const HOLD = 3.1;
+/** a bar takes to roll over (see Flips) */
+const ROLL = 0.6;
+/** The date things are known by, when the slide is this many seconds along its run. */
+const knownAt = (along: number): number => mix(LOOKUPS[0].known, LOOKUPS[1].known, ramp(0, RUN, along));
 
 const LINE: Surf = { c: 0xa7a9ad, r: 0.9, m: 0 };
 const PRINT: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
 const KNURL: Surf = { ...M.steel, g: Grain.knurl };
 /** (enamel mirrors the lamp once it is painted red, and red has to stay red) */
 const MATTE: Surf = { ...M.white, k: 0, r: 0.92 };
-
-/** A slide on a screw, by date. It gathers speed, holds it, and slows down to stop on its date. */
-interface Slide {
-  at: number;
-  to: number;
-  speed: number;
-}
-function drive(s: Slide, dt: number): boolean {
-  const gap = s.to - s.at;
-  if (Math.abs(gap) < 0.02) {
-    s.at = s.to;
-    s.speed = 0;
-    return false;
-  }
-  s.speed = Math.min(s.speed + PACE.gain * dt, PACE.top, Math.sqrt(2 * PACE.gain * Math.abs(gap)));
-  s.at += Math.sign(gap) * Math.min(Math.abs(gap), s.speed * dt);
-  return true;
-}
 
 function build(k: Kit): Rig {
   const s = k.still;
@@ -136,7 +125,7 @@ function build(k: Kit): Rig {
   const names = new Flips(k, RECORDS.length, { w: 52, h: keyH, px: 12.6, surf: MATTE, bevel: 1.6 });
   const keys = RECORDS.map((r, i) => {
     names.show(i, `${r.owner} ${r.id}`);
-    return { x: 6, y: [17, top - 13][i]!, out: new Spring(0, 0, 150, 0.7), lit: 0, bright: 0 };
+    return { x: 6, y: [17, top - 13][i]!, out: new Spring(0), lit: 0, bright: 0 };
   });
 
   // ------------------------------------------------------------------ the cross slide
@@ -185,15 +174,13 @@ function build(k: Kit): Rig {
     b.box(3, 26, 3, M.red, { at: [0, 0, 2.4], bevel: 0 });
     b.cyl(5.5, 22, M.rod, { at: [0, 0, 3], segs: 20, bevel: 0 });
   });
-  const ringUp = topOf(RECORDS.length - 1) + 1;
+  const ringUp = topOf(RECORDS.length - 1) + 5;
 
   // ------------------------------------------------------------------ the dials and the answer
-  const known: Slide = { at: LOOKUPS[0].known, to: LOOKUPS[0].known, speed: 0 };
-
   const panel = 127;
   s.label('Owner of Atlas', 12, { at: [panel, 95.5, BED], ink: 'light', align: 'center', weight: 600 });
   const drum = { y: 71, z: BED + 16 };
-  const answer = new Flips(k, 1, { w: 88, h: 26, px: 17, time: 0.42 });
+  const answer = new Flips(k, 1, { w: 88, h: 26, px: 17 });
   answer.at(0, panel, drum.y, drum.z);
   s.rod([panel - 49, drum.y, drum.z], [panel + 49, drum.y, drum.z], 3, M.rod);
   for (const x of [-1, 1]) s.box(5, 15, drum.z + 4, M.steel, { at: [panel + x * 48.5, drum.y, (drum.z + 4) / 2] });
@@ -201,10 +188,10 @@ function build(k: Kit): Rig {
   const face = BED + 7;
   const r = 29;
   const dials = [
-    { name: 'known', x: 103.5, y: 18, date: () => known.at, span: SPAN.known, weeks: upWeeks, marks: asked },
+    { name: 'known', x: 103.5, y: 18, date: knownAt, span: SPAN.known, weeks: upWeeks, marks: asked },
     { name: 'applied', x: 103.5, y: -60, date: () => APPLIED, span: SPAN.applied, weeks: acrossWeeks, marks: [APPLIED] },
-  ].map((d) => ({ ...d, shown: -1, lift: 0 }));
-  const dates = new Flips(k, 2, { w: 40, h: 17, px: 11.5, time: 0.2 });
+  ].map((d) => ({ ...d, shown: -1, lift: new Spring(0.5) }));
+  const dates = new Flips(k, 2, { w: 40, h: 17, px: 11.5 });
   dials.forEach((d, i) => {
     s.lathe([[r + 2.6, 0], [r + 2.6, face + 2.5], [r, face + 2.5], [r - 0.6, face]], M.turned, { at: [d.x, d.y, 0], bevel: 0.9 });
     s.cyl(r, face, M.white, { at: [d.x, d.y, 0], bevel: 0 });
@@ -225,25 +212,30 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ looking something up
   let which = 0;
-  /** `read`: the ring is down on a record; `lift`, `run` and `land` lead to the next one */
-  let step: 'read' | 'lift' | 'run' | 'land' = 'read';
+  /** `read`: the ring is down on a record; `run`: it is up, on its way to the next date; `land` */
+  let step: 'read' | 'run' | 'land' = 'read';
   let clock = 0;
-  /** (the first answer stands for a second only, so that something soon starts to move) */
-  let hold = 1;
+  /** (the first answer stands for a moment only, so that something soon starts to move) */
+  let hold = 0.8;
   /** the record that holds at the two dates */
   let holds: number = LOOKUPS[which]!.finds;
-  const down = new Spring(topOf(holds), topOf(holds), 190, 0.85);
+  const down = new Spring(topOf(holds));
+  /**
+   * How far along its run the slide is, in seconds, and how these seconds go by: forward to the
+   * later date, back to the earlier one. They turn round slowly, so a slide that is sent back
+   * halfway does as well.
+   */
+  let along = 0;
+  const pace = new Spring(0);
+  const goal = () => (which ? RUN : 0);
 
   function go(lookup: number, stay = HOLD): void {
     which = lookup;
-    known.to = LOOKUPS[which]!.known;
-    known.speed = 0;
+    pace.to = which ? 1 : -1;
     holds = LOOKUPS[which]!.finds;
     hold = stay;
-    if (step !== 'run') {
-      step = 'lift';
-      clock = 0;
-    }
+    step = 'run';
+    clock = 0;
   }
   const next = (stay = HOLD) => go((which + 1) % LOOKUPS.length, stay);
   function read(): void {
@@ -254,12 +246,11 @@ function build(k: Kit): Rig {
 
   function advance(dt: number): void {
     clock += dt;
+    along = clamp(along + pace.step(dt) * dt, 0, RUN);
     if (step === 'read') {
       if (clock > hold) next();
-    } else if (step === 'lift') {
-      if (clock > LAND) step = 'run';
     } else if (step === 'run') {
-      if (drive(known, dt)) return;
+      if (clock < LIFT || Math.abs(goal() - along) > NEAR) return;
       step = 'land';
       clock = 0;
     } else if (clock > LAND) read();
@@ -269,10 +260,10 @@ function build(k: Kit): Rig {
     const dt = f.dt;
     const to = (v: Spring) => (all ? v.set(v.to).x : v.step(dt));
     const toward = (x: number, goal: number, rate: number) => (all ? goal : ease(x, goal, rate, dt));
-    const y = upAt(known.at);
+    const y = upAt(knownAt(along));
     level.position.y = y;
     head.position.set(x, y, 0);
-    down.to = step === 'read' || step === 'land' ? topOf(holds) + 0.5 : ringUp;
+    down.to = step === 'run' ? ringUp : topOf(holds) + 0.5;
     ring.position.set(x, y, to(down));
     screws.pose(0, -170, drives.across.y, screwZ, (x / lead) * Math.PI * 2, 0, 0);
     screws.pose(1, drives.up.x, -112, screwZ, (y / lead) * Math.PI * 2, 0, Math.PI / 2);
@@ -283,7 +274,7 @@ function build(k: Kit): Rig {
       q.out.to = on ? 1 : over ? 0.3 : 0;
       const out = to(q.out);
       names.at(i, q.x, q.y, topOf(i) + 3 + out * 3 - keyH / 2);
-      q.lit = toward(q.lit, on ? 1 : 0, 45);
+      q.lit = toward(q.lit, on ? 1 : 0, 8);
       names.paint(i, HUE.red, q.lit);
       q.bright = toward(q.bright, on ? 0 : 0.36, 9);
       plates.tint(i, HUE.gray, q.bright);
@@ -292,12 +283,11 @@ function build(k: Kit): Rig {
     answer.step(dt, all);
 
     dials.forEach((d, i) => {
-      const at = d.date();
       const over = f.pointer.over && Math.hypot(f.pointer.x - d.x, f.pointer.y - d.y) < r;
-      d.lift = toward(d.lift, over ? 2.5 : 0.5, 14);
-      knobs.pose(i, d.x, d.y, face + d.lift, 0, 0, Dial.angle((at - d.span[0]) / (d.span[1] - d.span[0])));
-      // (while a dial turns, its date goes by in weeks)
-      const shown = APPLIED + Math.round((at - APPLIED) / 7) * 7;
+      d.lift.to = over ? 2.5 : 0.5;
+      knobs.pose(i, d.x, d.y, face + to(d.lift), 0, 0, Dial.angle((d.date(along) - d.span[0]) / (d.span[1] - d.span[0])));
+      // (while a dial turns, its date goes by in weeks, and each is right when it has rolled up)
+      const shown = APPLIED + Math.round((d.date(along + pace.x * ROLL) - APPLIED) / 7) * 7;
       if (shown === d.shown) return;
       d.shown = shown;
       dates.show(i, dateText(shown));
@@ -317,7 +307,7 @@ function build(k: Kit): Rig {
           settled = true;
           go(LOOKUPS.length - 1);
         }
-        known.at = known.to;
+        along = goal();
         read();
         draw(f, true);
         return false;

@@ -238,7 +238,7 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
   try {
     content = await import(pathToFileURL(resolve(root, 'src/content.ts')).href);
   } catch (e) {
-    warn('content', `could not import src/content.ts (${e.message.split('\n')[0]}); skipping the checks against it`);
+    err('content', `could not import src/content.ts (${e.message.split('\n')[0]}), so nothing could be checked against it`);
   }
 
   const files = walk(DIST);
@@ -448,6 +448,20 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
   for (const m of noComments.matchAll(/\shref\s*=\s*"#([^"]*)"/g)) {
     const id = decodeURIComponent(m[1]);
     if (id && !ids.has(id)) err('anchor', `href="#${id}" has no element with id="${id}" (no-JS visitors and crawlers land nowhere)`);
+  }
+
+  // The solid headings are made from outlines of the letters. One letter without an outline, and the
+  // whole heading stays flat
+  const outlines = resolve(root, 'src/generated/glyphs.json');
+  if (existsSync(outlines)) {
+    const { glyphs } = JSON.parse(readFileSync(outlines, 'utf8'));
+    const raised = [...noComments.matchAll(/<([a-z]\w*)\b[^>]*\sdata-raise\b[^>]*>([\s\S]*?)<\/\1>/gi)];
+    if (!raised.length) err('outline', 'no heading is marked with data-raise');
+    for (const m of raised) {
+      const text = visibleRuns(m[2]).join(' ');
+      const missing = [...new Set(text)].filter((ch) => ch.trim() && !glyphs[ch]);
+      if (missing.length) err('outline', `"${text}" has letters without an outline: ${missing.join(' ')} (scripts/glyphs.py makes them)`);
+    }
   }
 
   // Document basics

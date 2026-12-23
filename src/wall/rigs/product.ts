@@ -29,18 +29,21 @@ const WAITING = Array.from({ length: REQUESTS + 1 }, (_, n) => `${n} waiting`);
 /** the fields of keys on the assistant, as the model on the first screen has them */
 const LAYERS = 4;
 
-/** seconds: between two requests, before the switch closes, and before it opens again */
-const GAP = 0.55;
-const THINK = 1.5;
-const REST = 2.4;
+/** seconds: between two requests, from the last of them until the switch closes, and before it opens again */
+const GAP = 0.65;
+const THINK = 2.4;
+const REST = 2.3;
 /** after a click the instrument leaves the switch alone for this long */
 const VISITOR = 7;
 /** how far the blade stands open, and how far it answers to the pointer, in radians */
 const OPEN = 0.92;
 const LIFT = 0.055;
-/** px a second, and a second squared */
-const SPEED = 430;
-const PUSH = 1500;
+/** px a second squared: how hard a bead brakes when the visitor opens the switch under it */
+const HALT = 1200;
+/** over the last px to its place a bead covers this share of the rest per second */
+const SETTLE = 6;
+/** z of where the way of the beads begins and ends: behind the wall */
+const UNDER = -60;
 
 const HOLLOW: Surf = { c: 0x0b0c0e, r: 0.9, m: 0 };
 /** what the switch is mounted on, and the sockets are made of: a hard black plastic */
@@ -58,6 +61,10 @@ const WIDE = {
   bead: 9.5,
   cable: 5,
   way: 48,
+  /** the beads, in px a second and a second squared, and the carriage, in px a second on average */
+  speed: 176,
+  push: 400,
+  ride: 125,
   hub: { x: -260, y: 0, w: 100, h: 464, d: 62 },
   /** the switch: its base, half the distance between the legs of the blade, hinge and jaws */
   base: { x: -125, y: -40, w: 152, h: 332, t: 18 },
@@ -79,6 +86,9 @@ const NARROW: typeof WIDE = {
   bead: 6.6,
   cable: 3.6,
   way: 34,
+  speed: 150,
+  push: 300,
+  ride: 110,
   hub: { x: -99, y: 123, w: 162, h: 72, d: 44 },
   base: { x: -104, y: -50, w: 106, h: 176, t: 12 },
   leg: 26,
@@ -207,7 +217,7 @@ function build(k: Kit): Rig {
   const bar = small ? { w: 74, h: 17, y: -121 } : { w: 100, h: 24, y: -170 };
   s.prism(rrect(base.w, base.h, small ? 6 : 8), base.t, RESIN, { at: [base.x, base.y, 0], bevel: small ? 1.6 : 2.4, round: 2, holes: [rrect(bar.w + 6, bar.h + 6, 2, 0, bar.y - base.y)] });
   s.box(bar.w + 8, bar.h + 8, 1, HOLLOW, { at: [base.x, bar.y, 0.5], bevel: 0 });
-  const queue = new Flips(k, 1, { w: bar.w, h: bar.h, px: small ? 12 : 15, time: 0.2 });
+  const queue = new Flips(k, 1, { w: bar.w, h: bar.h, px: small ? 12 : 15 });
   queue.at(0, base.x, bar.y, base.t - bar.h / 2 + (small ? 3 : 5)).show(0, WAITING[0]!).step(0, true);
   const foot = small ? 7.5 : 10;
   for (const i of [-1, 1]) for (const j of [-1, 1]) s.screw(base.x + i * (base.w / 2 - foot), base.y + j * (base.h / 2 - foot), base.t, small ? 3 : 4.4, M.steel);
@@ -256,8 +266,9 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the cable
   const [fx, fy] = g.feed as [number, number];
-  const feed = new Track(small ? [[fx, fy, way], [left, tip, way]] : [[fx, fy, way], [left, fy, way], [left, tip, way]], g.bend);
-  s.tube(clip(feed, 0, feed.length - (end - tip)), g.cable, M.rubber, { radial: 12 });
+  // (the beads come onto it behind the wall, where nobody sees it)
+  const feed = new Track([[fx, fy, UNDER], [fx, fy, way], ...(small ? [] : [[left, fy, way] as V3]), [left, tip, way]], g.bend);
+  s.tube(clip(feed, way - UNDER, feed.length - (end - tip)), g.cable, M.rubber, { radial: 12 });
   const over = new Track([[right, tip, way], [right, g.hook, way], [g.fall, g.hook, way], [g.fall, g.hook - g.bend * 1.5, way]], g.bend);
   s.tube(clip(over, end - tip, over.length), g.cable, M.rubber, { radial: 12 });
   s.box(6 * u, 5 * u, way - 2, M.black, { at: [(right + g.fall) / 2, g.hook, (way - 2) / 2] });
@@ -275,12 +286,12 @@ function build(k: Kit): Rig {
   s.rod([g.rods[0]!, -railY, railZ], [g.rods[0]!, railY, railZ], 4 * u, M.rod, { segs: 14 });
   for (const j of [-1, 1]) s.box(g.rods[1]! - g.rods[0]! + 26 * u, 12 * u, railZ * 2 - 4, M.black, { at: [railX, j * railY, railZ - 2], bevel: 1.4 });
   // (two steep threads: one turn carries the plug this far, so that the screw need not spin fast)
-  const lead = small ? 36 : 42;
+  const thread = small ? 36 : 42;
   const screw = k.part(
     (b) =>
       b.in({ at: [0, -railY, 0], rot: [-Math.PI / 2, 0, 0] }, (q) => {
         q.cyl(3.8 * u, railY * 2, M.steel, { segs: 12 });
-        for (const phase of [0, Math.PI]) q.helix(3.8 * u, 1.3 * u, railY * 2, (railY * 2) / lead, M.steel, { radial: 5, step: 20, phase });
+        for (const phase of [0, Math.PI]) q.helix(3.8 * u, 1.3 * u, railY * 2, (railY * 2) / thread, M.steel, { radial: 5, step: 20, phase });
       }),
     { at: [g.rods[1]!, 0, railZ] },
   );
@@ -297,22 +308,29 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the requests
   const beads = k.copies(REQUESTS, (b) => void b.ball(bead, M.white, { segs: 26 }));
-  /** along the whole way: where the blade begins, where it ends, and where the app has it */
+  /** from the tail of the plug on: through it into the socket, and in there down behind the wall */
+  const inside = new Track([[0, 0, way], [plug.w + g.socket.w / 2, 0, way], [plug.w + g.socket.w / 2, 0, UNDER]], g.bend);
+  /** along the whole way: where the blade begins, where it ends, where the plug begins, and where the app has it */
   const cut = feed.length;
   const join = cut + legs.length;
-  const far = join + over.length + loop.length + plug.w;
+  const tail = join + over.length + loop.length;
+  const far = tail + plug.w;
   const gate = cut - (end - tip) - bead - 1;
-  /** how far each request has come (less than nothing: it has not been made), and how fast it is */
+  /** Beads that touch are this far apart. One that rolls up to them nudges them on by this much. */
+  const apart = bead * 2 + 1;
+  const nudge = bead * 0.4;
+  /** the next one sets off when the one in front of it has this much of a lead */
+  const lead = apart + g.speed * (GAP - g.speed / g.push / 2);
+  /** how far each request has come (less than nothing: there is none), how fast it is, and seconds since it was thought of */
   const pos = new Float32Array(REQUESTS).fill(-1);
   const speed = new Float32Array(REQUESTS);
-  /** seconds since a request last went over the gap */
-  let since = 9;
+  const age = new Float32Array(REQUESTS).fill(9);
 
   function place(i: number, p: number, angle: number): void {
-    if (p < 0) return void beads.at(i, fx, fy, way, 0);
+    if (p < 0) return void beads.at(i, 0, 0, -900);
     if (p < cut) {
       const a = feed.at(p);
-      beads.at(i, a.x, a.y, way);
+      beads.at(i, a.x, a.y, a.z);
     } else if (p < join) {
       // (a bead on the blade goes with it)
       const a = legs.at(p - cut);
@@ -320,9 +338,12 @@ function build(k: Kit): Rig {
     } else if (p < join + over.length) {
       const a = over.at(p - join);
       beads.at(i, a.x, a.y, way);
-    } else {
+    } else if (p < tail) {
       loop.at(p - join - over.length);
       beads.at(i, loop.x, loop.y, way);
+    } else {
+      const a = inside.at(p - tail);
+      beads.at(i, stem.position.x + a.x, stem.position.y + a.y, a.z);
     }
   }
 
@@ -331,6 +352,8 @@ function build(k: Kit): Rig {
   let t = 0;
   let at = 0;
   let from = app.y[0]!;
+  /** seconds since the carriage set off from there */
+  let rode = 9;
   let want = 0;
   let closed = false;
   /** seconds since the visitor threw the switch */
@@ -338,8 +361,8 @@ function build(k: Kit): Rig {
   let asked = 0;
   /** an app is still at work on what it was sent */
   let busy = false;
-  const swing = new Spring(OPEN, OPEN, 95, 0.82);
-  const slide = new Spring(0, 0, 150, 0.9);
+  const swing = new Spring(OPEN, OPEN, 45);
+  const slide = new Spring(0);
   /** marks made in each app */
   const done = [0, 0, 0];
 
@@ -348,7 +371,7 @@ function build(k: Kit): Rig {
     t = 0;
   }
   /** seconds the plug takes from one app to the other */
-  const trip = () => Math.abs(app.y[at]! - from) / 150;
+  const trip = () => Math.abs(app.y[at]! - from) / g.ride;
   const running = () => pos.some((p) => p > gate + 1);
   const waiting = () => pos.some((p) => p >= 0);
 
@@ -356,20 +379,24 @@ function build(k: Kit): Rig {
   function advance(dt: number): void {
     t += dt;
     idle += dt;
+    rode += dt;
     const free = idle > VISITOR;
     // the visitor wants another app: what is past the gap goes through first, then the switch opens
     if (want !== at && step !== 'travel' && step !== 'plug out') {
       closed = running();
-      if (!closed && swing.x > OPEN * 0.8) next('plug out');
+      if (!closed && swing.x > OPEN * 0.7) next('plug out');
     }
     switch (step) {
       case 'plug in':
-        slide.to = t > 0.45 ? 1 : 0;
-        if (t > 1.1) next(waiting() ? 'wait' : 'ask');
+        slide.to = 1;
+        if (slide.x > 0.9) next(waiting() ? 'wait' : 'ask');
         break;
       case 'ask':
-        if (asked < REQUESTS && t > asked * GAP) pos[asked++] = 0;
-        if (asked === REQUESTS && t > REQUESTS * GAP) next('wait');
+        if (t > asked * GAP) {
+          pos[asked] = speed[asked] = age[asked] = 0;
+          asked++;
+        }
+        if (asked === REQUESTS) next('wait');
         break;
       case 'wait':
         if (!closed && t > THINK && free) closed = true;
@@ -382,49 +409,58 @@ function build(k: Kit): Rig {
       case 'rest':
         asked = 0;
         if (closed && t > REST && idle > REST) closed = false;
-        if (!closed && t > REST && swing.x > OPEN * 0.9) {
+        if (!closed && t > REST && swing.x > OPEN * 0.7) {
           want = (at + 1) % app.y.length;
           next('plug out');
         }
         break;
       case 'plug out':
         slide.to = 0;
-        if (t > 0.5) {
+        // (its pins are clear of the guide by the time the carriage has got going)
+        if (slide.x < 0.08) {
           from = app.y[at]!;
+          rode = 0;
           at = want;
           done[at] = 0;
           next('travel');
         }
         break;
       case 'travel':
-        if (t > 0.3 + trip()) next('plug in');
+        // (and it sets out for the socket while the carriage comes to rest in front of it)
+        if (rode > trip() - 0.28) next('plug in');
     }
   }
 
-  /** Each request stops at the gap, and behind the one in front of it. */
+  /** The highest speed at which a bead still comes to rest within `d` px. It brakes evenly, and glides into its place. */
+  const brake = (d: number): number => (d < glide ? Math.max(0, d) * SETTLE : Math.sqrt(2 * g.push * (d - glide / 2)));
+  const glide = g.push / SETTLE ** 2;
+
+  /** Each request rolls up to the gap and nudges those that lie there. Once it is closed they go on, one after the other. */
   function flow(dt: number): void {
-    const shut = closed && swing.x < LIFT * 1.5;
+    const shut = closed && swing.x < 0.02;
     // (only the app the plug is in, and is to stay in, gets anything)
-    const open = shut && slide.x > 0.97 && want === at && since > GAP;
-    since += dt;
+    const open = shut && slide.x > 0.97 && want === at;
     let ahead = Infinity;
+    let line = 0;
     for (let i = 0; i < REQUESTS; i++) {
       const p = pos[i]!;
       if (p < 0) continue;
-      const here = p <= gate + 1;
-      let stop = here && !open ? gate : Infinity;
-      if (p > gate + 1 && p < join && !shut) stop = p;
-      stop = Math.min(stop, ahead - bead * 2 - 1);
-      const v = Math.min(SPEED, speed[i]! + PUSH * dt, Math.sqrt(2 * PUSH * Math.max(0, stop - p)));
-      speed[i] = v;
-      const q = Math.min(p + v * dt, Math.max(p, stop));
-      if (here && q > gate + 1) since = 0;
-      pos[i] = ahead = q;
-      if (q >= far) {
-        pos[i] = -1;
-        speed[i] = 0;
-        done[at] = Math.min(REQUESTS, done[at]! + 1);
+      const v = speed[i]!;
+      let stop = ahead - apart;
+      if (p <= gate + 1) {
+        // its place in the line leaves room for the nudges of those that are still to come
+        if (!open || ahead - p < lead) stop = gate - line * apart - (REQUESTS - 1 - line) * nudge;
+      } else if (!shut && p < join) {
+        // On a blade that opens it rolls out and goes up with it. One that is about to leave it does so.
+        if (p + (v * v) / HALT / 2 < (p < cut ? cut : join)) stop = p;
       }
+      speed[i] = Math.max(v - HALT * dt, Math.min(g.speed, v + g.push * dt, brake(stop - p)));
+      const q = p + speed[i]! * dt;
+      if (p < far && q >= far) done[at] = Math.min(REQUESTS, done[at]! + 1);
+      pos[i] = q < tail + inside.length ? q : -1;
+      for (let j = i; j > 0 && pos[j - 1]! >= 0 && pos[j - 1]! < pos[j]! + apart; j--) pos[j - 1] = pos[j]! + apart;
+      ahead = q;
+      line++;
     }
   }
 
@@ -435,30 +471,40 @@ function build(k: Kit): Rig {
     at = want;
     from = app.y[at]!;
     for (let i = 0; i < done.length; i++) done[i] = i === at ? (closed ? 1 : 0) : i < at ? REQUESTS : 0;
+    step = closed ? 'run' : 'wait';
+    t = 0;
+    asked = REQUESTS;
+    speed.fill(0);
+    age.fill(9);
     pos[0] = closed ? -1 : gate;
-    pos[1] = closed ? join + over.length + loop.length * 0.34 : gate - bead * 2 - 1;
-    pos[2] = closed ? cut + legs.length * 0.2 : gate - bead * 4 - 2;
+    pos[1] = closed ? join + over.length + loop.length * 0.34 : gate - apart;
+    pos[2] = closed ? cut + legs.length * 0.2 : gate - apart * 2;
   }
 
   function draw(f: Frame, all: boolean): void {
     const { pointer: p, dt } = f;
     const near = p.over && Math.abs(p.x - base.x) < base.w / 2 && Math.abs(p.y - base.y) < base.h / 2;
-    swing.to = closed ? (near ? LIFT : 0) : OPEN - (near ? LIFT * 1.5 : 0);
+    // (it lies all the way down when there is a request to carry)
+    swing.to = closed ? (near && !waiting() ? LIFT : 0) : OPEN - (near ? LIFT * 1.5 : 0);
     const angle = Math.max(0, all ? swing.x : swing.step(dt));
     blade.rotation.x = angle;
-    const y = step === 'travel' ? mix(from, app.y[at]!, ramp(0, trip(), t - 0.15)) : app.y[at]!;
+    const y = mix(from, app.y[at]!, ramp(0, trip(), rode));
     const x = plug.tail + plug.go * (all ? slide.x : slide.step(dt));
     cart.position.set(railX, y, 0);
     stem.position.set(x, y, way);
-    screw.rotation.y = (-y / lead) * Math.PI * 2;
+    screw.rotation.y = (-y / thread) * Math.PI * 2;
     loop.to(x, y);
     for (let i = 0; i < REQUESTS; i++) place(i, pos[i]!, angle);
     busy = false;
     for (let i = 0; i < marks.length; i++) busy = marks[i]!(done[i]!, dt, all) || busy;
+    // (a request is counted while it rolls into its place, so that the number is there when it is)
     let waits = 0;
-    for (let i = 0; i < REQUESTS; i++) if (pos[i]! >= 0 && pos[i]! <= gate + 1) waits++;
+    for (let i = 0; i < REQUESTS; i++) {
+      age[i]! += dt;
+      if (pos[i]! > gate - bead * 5 && pos[i]! <= gate + 1) waits++;
+    }
     queue.show(0, WAITING[waits]!).step(dt, all);
-    keys(step === 'ask' ? t : 9);
+    keys(age);
   }
 
   let calm = false;
@@ -508,9 +554,10 @@ function gland(b: Builder, r: number, len: number): void {
 
 /**
  * The assistant: a housing with four fields of keys, as many as the model on the first screen has
- * layers. Returns what moves them: a request runs through all four before it comes out.
+ * layers. Returns what moves them: a request runs through all four before it comes out. It wants
+ * to know how old each of them is, in seconds.
  */
-function assistant(k: Kit, g: typeof WIDE): (t: number) => void {
+function assistant(k: Kit, g: typeof WIDE): (age: Float32Array) => void {
   const { hub } = g;
   const small = k.small;
   const s = k.still;
@@ -541,13 +588,13 @@ function assistant(k: Kit, g: typeof WIDE): (t: number) => void {
     for (let r = 0; r < rows; r++)
       for (let c = 0; c <= r; c++, i++) {
         keys.at(i, hub.x + x - size / 2 + (c + 0.5) * pitch, hub.y + y + size / 2 - (r + 0.5) * pitch, rest);
-        delay[i] = l * 0.1 + (c / rows) * 0.08;
+        delay[i] = l * 0.16 + (c / rows) * 0.24;
       }
   }
-  return (t) => {
+  return (age) => {
     for (let i = 0; i < keys.max; i++) {
       let up = 0;
-      for (let n = 0; n < REQUESTS; n++) up += bump((t + 0.35 - n * GAP - delay[i]!) / 0.34);
+      for (let n = 0; n < REQUESTS; n++) up += bump((age[n]! - delay[i]!) / 0.6);
       keys.lift(i, rest + up * gain[i]! * (small ? 6 : 9));
     }
   };
@@ -600,7 +647,13 @@ function socket(b: Builder, g: typeof WIDE): void {
 /** Shows how much an app has done: `n` marks out of REQUESTS. Says whether it is still at work. */
 type Marks = (n: number, dt: number, all: boolean) => boolean;
 
-/** Marks that take half a second each to come or to go. `show` draws one, 0 to 1. */
+/** seconds a mark takes to come or to go, and how much of one has gone when the next one follows it */
+const MARK = 0.8;
+const NEXT = 0.15;
+/** seconds the pen takes along a line, and back to the beginning of the next one */
+const PEN = 0.65;
+
+/** Marks that turn over one after the other. `show` draws one, 0 to 1. */
 function counted(show: (j: number, v: number) => void): Marks {
   const v = new Float32Array(REQUESTS);
   for (let j = 0; j < REQUESTS; j++) show(j, 0);
@@ -609,9 +662,11 @@ function counted(show: (j: number, v: number) => void): Marks {
     for (let j = 0; j < REQUESTS; j++) {
       const to = j < n ? 1 : 0;
       if (v[j] === to) continue;
-      v[j] = all ? to : clamp(v[j]! + (to ? dt : -dt) / 0.5);
-      show(j, v[j]!);
       busy = true;
+      if (all) v[j] = to;
+      else if (to) v[j] = clamp(v[j]! + dt / MARK);
+      else if (j === n || v[j - 1]! < 1 - NEXT) v[j] = clamp(v[j]! - dt / MARK);
+      show(j, ramp(0, 1, v[j]!));
     }
     return busy;
   };
@@ -659,7 +714,7 @@ function calendar(k: Kit, g: typeof WIDE): Marks {
     if (j >= 0) light?.printFace(j, p, 11.5, x, y, lift, turn - Math.PI, tile.t / 2 + 0.2);
   };
   for (let i = 0; i < DAYS; i++) place(i, 0);
-  return counted((j, v) => place(booked[j]! - 1, ramp(0, 1, v) * Math.PI, j));
+  return counted((j, v) => place(booked[j]! - 1, v * Math.PI, j));
 }
 
 /** A sheet on a clipboard, with a box to tick for each line. */
@@ -698,7 +753,7 @@ function list(k: Kit, g: typeof WIDE): Marks {
     flaps.pose(r, x0 + box.x, y0 + rowY(r), d - box.t / 2 + Math.abs(Math.sin(turn)) * box.a * 0.45, turn, 0, 0);
   };
   place(3, 0);
-  return counted((j, v) => place(j, ramp(0, 1, v) * Math.PI));
+  return counted((j, v) => place(j, v * Math.PI));
 }
 
 /** An open book, and a pen on a gantry that writes a line in it. */
@@ -709,7 +764,7 @@ function journal(k: Kit, g: typeof WIDE): Marks {
   const s = k.still;
   const u = small ? 0.62 : 1;
   const page = { w: w / 2 - 9 * u, h: h - 18 * u };
-  const lines = [0.78, 0.84, 0.52].map((l) => l * (page.w - 16 * u));
+  const lines = Float32Array.of(0.78, 0.84, 0.52).map((l) => l * (page.w - 16 * u));
   const lineY = (j: number) => y0 + (small ? 14 : 20) - j * (small ? 14 : 21);
   const lineX = x0 + 11 * u;
   s.in({ at: [x0, y0, 0] }, (b) => {
@@ -743,44 +798,50 @@ function journal(k: Kit, g: typeof WIDE): Marks {
     b.rod(along(15), along(52), 3.8 * u, M.ink, { segs: 16 });
     b.rod(along(50), along(54), 3 * u, M.rod, { segs: 14 });
   });
-  /** how much of each line is written, and where the pen is */
-  const v = new Float32Array(REQUESTS);
-  let x = 0;
-  let y = lineY(0);
-  let up = 4;
-  const show = (j: number, from: number): void => {
-    const a = lines[j]! * from;
-    const b = lines[j]! * (from > 0 ? 1 : v[j]!);
-    // (a line that is not there yet waits under the page, where its last pixel cannot be seen)
-    ink.at(j, lineX + (a + b) / 2, lineY(j), b - a > 1 ? d - 1 : 1).stretch(j, Math.max(0, b - a - 1));
-  };
+  /** how far each line is written, and how far it has been taken back again, 0 to 1 */
+  const written = new Float32Array(REQUESTS);
+  const back = new Float32Array(REQUESTS);
+  /** the pen: the line it is at, how far it has come to the beginning of that, and from where */
+  let row = 0;
+  let come = 1;
+  let fromX = 0;
+  let fromY = lineY(0);
+  let x = fromX;
+  let y = fromY;
+  const up = new Spring(4, 4, 180);
   return (n, dt, all) => {
     let busy = false;
     for (let j = 0; j < REQUESTS; j++) {
-      if (all) v[j] = j < n ? 1 : 0;
-      else if (j >= n && v[j]! > 0) {
-        // (an old line is wiped from its beginning)
-        v[j] = Math.max(0, v[j]! - dt / 0.5);
+      if (all) {
+        written[j] = j < n ? 1 : 0;
+        back[j] = 0;
+      } else if (back[j] || (j >= n && written[j])) {
+        if (j === n || !written[j - 1] || back[j - 1]! > NEXT) back[j]! += dt / MARK;
+        if (back[j]! >= 1) written[j] = back[j] = 0;
         busy = true;
       }
-      show(j, j >= n && v[j]! > 0 ? 1 - v[j]! : 0);
+      const len = lines[j]! * ramp(0, 1, written[j]!) * (1 - ramp(0, 1, back[j]!));
+      // (it comes up out of the paper under the nib, and goes back into it)
+      ink.at(j, lineX + len / 2, lineY(j), mix(d - 8, d - 1, ramp(0, 10, len))).stretch(j, Math.max(0, len - 1));
     }
-    // the pen goes to where the next line begins, and the line grows behind it
-    let j = 0;
-    while (j < n && v[j]! >= 1) j++;
-    const row = Math.min(j, REQUESTS - 1);
-    const toX = j === REQUESTS ? lines[row]! : j < n ? lines[row]! * v[row]! : 0;
-    const writing = j < n && Math.abs(toX - x) < 1 && Math.abs(lineY(row) - y) < 1;
-    const q = all ? 1 : 1 - Math.exp(-dt * 10);
-    if (writing) {
-      v[row] = Math.min(1, v[row]! + dt / 0.6);
-      x = lines[row]! * v[row]!;
-    } else x = mix(x, toX, q);
-    y = mix(y, lineY(row), q);
-    up = mix(up, writing ? 0 : 4, q);
+    // the pen goes to where the next line begins and is set down, and the line grows behind it
+    let next = 0;
+    while (next < n && written[next] === 1) next++;
+    const due = next < n && !back[next];
+    if (row !== Math.min(next, REQUESTS - 1)) {
+      row = Math.min(next, REQUESTS - 1);
+      come = 0;
+      fromX = x;
+      fromY = y;
+    }
+    come = all ? 1 : Math.min(1, come + dt / PEN);
+    up.to = due && come > 0.5 ? 0 : 4;
+    if (due && come === 1 && up.x < 1) written[row] = Math.min(1, written[row]! + dt / PEN);
+    x = mix(fromX, 0, ramp(0, 1, come)) + (back[row] ? 0 : lines[row]! * ramp(0, 1, written[row]!));
+    y = mix(fromY, lineY(row), ramp(0, 1, come));
     gantry.position.set(lineX + x + 10 * u, y0, d + 8);
-    pen.position.set(lineX + x, y, d + up);
-    return busy || j < n;
+    pen.position.set(lineX + x, y, d + (all ? up.set(up.to).x : up.step(dt)));
+    return busy || next < n;
   };
 }
 

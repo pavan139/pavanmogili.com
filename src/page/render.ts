@@ -17,20 +17,22 @@ import {
   instruments,
   labGroups,
   labsIntro,
-  layers,
   lineages,
   model,
   path,
+  pathNote,
   person,
   plandesk,
   site,
   toggles,
   turtledove,
+  usedIn,
   type Failure,
   type Instrument,
   type Lab,
   type LabGroup,
 } from '../content';
+import corpus from '../generated/corpus.json';
 import lm from '../generated/site-lm.json';
 import plandeskCases from './plandesk-replay.json';
 
@@ -125,13 +127,16 @@ export function renderMeta(): string {
 const raise = (depth: number) => `data-raise="${depth}"`;
 
 type SlotSize = 'model' | 'l' | 'm' | 's' | 'wide';
-/** The slot sizes in page.css, and of the still picture for each. The larger ones have a second picture for phones. */
-const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: readonly [w: number, h: number]]> = {
-  model: [1040, 900, [360, 670]],
-  l: [760, 560, [360, 420]],
-  m: [620, 480, [360, 320]],
+/**
+ * The slot sizes in page.css, and of the still picture for each. The larger ones have a second
+ * picture for phones; `below` is the width of the window from which it is the first.
+ */
+const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: { w: number; h: number; below: number }]> = {
+  model: [1040, 900, { w: 360, h: 670, below: 640 }],
+  l: [760, 560, { w: 360, h: 420, below: 640 }],
+  m: [620, 480, { w: 360, h: 320, below: 640 }],
   s: [360, 240],
-  wide: [1200, 330, [360, 420]],
+  wide: [1200, 330, { w: 360, h: 420, below: 987 }],
 };
 
 /**
@@ -141,7 +146,7 @@ const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: readonly [
 function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
   const [w, h, phone] = STILL[size];
   const img = `<img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">`;
-  const still = phone ? `<picture><source media="(max-width: 639px)" srcset="./stills/${rig}-phone.webp" width="${phone[0]}" height="${phone[1]}">${img}</picture>` : img;
+  const still = phone ? `<picture><source media="(max-width: ${phone.below - 1}px)" srcset="./stills/${rig}-phone.webp" width="${phone.w}" height="${phone.h}">${img}</picture>` : img;
   // (drawn or photographed, it is the same instrument: its description belongs to the slot)
   return `<div class="slot slot-${size}" data-rig="${rig}">
       ${still}${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
@@ -150,9 +155,10 @@ function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
 
 function instrument(id: keyof typeof instruments, size: SlotSize, inside = ''): string {
   const it: Instrument = instruments[id];
+  const fill = (s: string) => s.replace('{passages}', String(corpus.passages.length));
   return `<figure class="figure">
-    ${slot(id, size, it.alt, inside)}
-    <figcaption>${esc(it.caption)}</figcaption>
+    ${slot(id, size, fill(it.alt), inside)}
+    <figcaption>${esc(fill(it.caption))}</figcaption>
   </figure>`;
 }
 
@@ -175,8 +181,9 @@ function bar(): string {
   return `<header class="bar" data-bar>
   <a class="bar-name" href="#main">${esc(person.name)}</a>
   <div class="bar-tools">
-    <button class="bar-button bar-motion" type="button" data-motion-switch title="Stops or starts all motion on the page" hidden>Still</button>
-    <button class="bar-button bar-lights" type="button" data-lights hidden>Night</button>
+    <button class="bar-button bar-sound" type="button" data-sound aria-label="Turn sound on" hidden>Sound</button>
+    <button class="bar-button bar-motion" type="button" data-motion-switch aria-label="Pause all motion" hidden>Pause</button>
+    <button class="bar-button bar-lights" type="button" data-lights aria-label="Night colors" hidden>Night</button>
     ${emailLink('Email', ' class="bar-link"')}
   </div>
 </header>
@@ -195,7 +202,8 @@ function hero(): string {
       <div class="panel" data-panel hidden>
         <button class="key" type="button" data-key data-model-pause>${esc(model.pause)}</button>
         <button class="key" type="button" data-key data-model-next>${esc(model.next)}</button>
-        <div class="fader"><label for="model-heat">${esc(model.temperature)}</label> <input id="model-heat" type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output for="model-heat" data-model-heat-value>0</output></div>
+        <div class="fader"><label for="model-heat">${esc(model.temperature)}</label> <input id="model-heat" type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output for="model-heat" aria-live="off" data-model-heat-value>0</output></div>
+        <p class="visually-hidden" role="status" data-model-status></p>
       </div>`;
   return `<section class="hero" data-band aria-labelledby="name">
     <div class="hero-copy">
@@ -203,11 +211,11 @@ function hero(): string {
       <p class="role">${esc(person.role)}</p>
       <p class="job">${esc(person.jobTitle)} at ${esc(person.employer)}</p>
       <p class="lede">${esc(person.summary)} ${esc(person.lede)}</p>
-      <p class="open">${esc(person.openTo)}</p>
       <ul class="actions" aria-label="Featured work">
         <li><a class="key key-ink" data-key="ink" href="#work">Selected work</a></li>
         <li><a class="key" data-key href="#plandesk-demo">PlanDesk example</a></li>
       </ul>
+      <p class="open">${esc(person.openTo)}</p>
       <ul class="profiles" aria-label="Contact and profiles">
         <li>${emailLink(contact.emailCta)}</li>
         <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
@@ -216,7 +224,7 @@ function hero(): string {
     </div>
     <figure class="machine">
       ${slot('model', 'model', model.alt, controls)}
-      <figcaption>${esc(caption)} ${esc(model.heat)}</figcaption>
+      <figcaption>${esc(caption)}</figcaption>
     </figure>
   </section>`;
 }
@@ -241,7 +249,7 @@ function plandeskReplay(): string {
         </div>`;
         })
         .join('');
-      return `<details class="case" name="plandesk-cases" id="plandesk-${esc(item.id)}"${index === 0 ? ' open' : ''}>
+      return `<details class="case" id="plandesk-${esc(item.id)}"${index === 0 ? ' open' : ''}>
         <summary>${esc(item.name)}</summary>
         <p class="case-q">${esc(item.question)}</p>
         <div class="case-answers">${responses}</div>
@@ -249,10 +257,10 @@ function plandeskReplay(): string {
     })
     .join('');
   return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
-      <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
-      <p class="muted">Saved answers from GPT-5.4-mini, with and without the IRS passages. They keep their original scores, and each checked quote links to its page in the IRS publication.</p>
+      <h4 id="plandesk-demo-title">PlanDesk test cases</h4>
+      <p class="muted">Three of the 42 test questions, with the answers that GPT-5.4-mini gave. PlanDesk had the IRS passages to work from. “Closed book” is the same model without them. Each quote links to its page in the publication.</p>
       ${cases}
-      <p class="links"><a href="./plandesk/">Compare all 42 cases</a> <a href="${plandesk.replayReport}">Full evaluation report</a> <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+      <p class="links"><a href="./plandesk/">Compare all 42 cases</a> <a href="${plandesk.replayReport}">Full evaluation report</a> <a href="${plandesk.replayRuns}">Saved run files</a></p>
     </section>`;
 }
 
@@ -277,7 +285,7 @@ function work(): string {
       <h3 id="lineages-title" class="station-title station-title-long" ${raise(0.1)}>${esc(lineages.name)}</h3>
       <p class="kind">${esc(lineages.kind)}</p>
       <p class="lead">${esc(lineages.summary)}</p>
-      <p class="muted">${esc(lineages.panelCaption)}</p>
+      <p class="muted">${esc(lineages.archive)}</p>
       <p class="muted">${esc(lineages.status)}</p>
       <p class="links"><a href="${lineages.paper}">Read the paper (PDF)</a> <a href="${lineages.href}">Code and data on GitHub</a> <a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> <a href="${lineages.release}">modelkin release</a></p>
     </div>
@@ -299,13 +307,15 @@ function work(): string {
 }
 
 function pathSection(): string {
-  const steps = [...path, ...(toggles.showDoctorate ? [doctorate] : [])]
+  const all = [...path, ...(toggles.showDoctorate ? [doctorate] : [])];
+  const steps = all
     .sort((a, b) => Number(a.start) - Number(b.start))
     .map((s) => `<li data-stop><span class="years">${esc(s.years)}</span> <span class="org">${esc(s.org)}</span>${s.what ? ` <span class="what">${esc(s.what)}</span>` : ''}</li>`)
     .join('');
   return `<section class="section" id="path" data-band aria-labelledby="path-title">
   <h2 class="title" id="path-title" ${raise(0.12)}>Experience</h2>
   <div class="path" data-rig="path"><ol>${steps}</ol></div>
+  ${all.length === lm.config.layers ? `<p class="path-note">${esc(pathNote)}</p>` : ''}
 </section>`;
 }
 
@@ -325,42 +335,43 @@ function conceptsSection(): string {
     .map((part) => {
       const items = concepts.filter((c) => c.part === part).map((c) => `<div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`);
       const id = PARTS[part];
-      if (!id) throw new Error(`no instrument for the part "${part}"`);
+      const used = usedIn[part]?.map(([says, to]) => `<a href="${to}">${esc(says)}</a>`);
+      if (!id || !used) throw new Error(`no instrument or no project for the part "${part}"`);
       return `<div class="part">
     <h3 class="part-title" ${raise(0.1)}>${esc(part)}</h3>
     ${instrument(id, 'm')}
     <dl class="terms">${items.join('')}</dl>
+    <p class="used">Used in ${used.length > 2 ? `${used.slice(0, -1).join(', ')}, and ${used.at(-1)}` : used.join(' and ')}.</p>
   </div>`;
     })
     .join('\n  ');
   return `<section class="section" id="concepts" data-band aria-labelledby="concepts-title">
   <h2 class="title" id="concepts-title" ${raise(0.12)}>${esc(conceptsIntro.title)}</h2>
-  <p class="intro">${esc(conceptsIntro.text)}</p>
+  <p class="intro">${esc(conceptsIntro.text)} <span class="if-solid">${esc(conceptsIntro.solid)}</span></p>
   ${groups}
 </section>`;
 }
 
 function lab(l: Lab): string {
-  return `<li class="lab">
+  return `<li class="lab" id="lab-${l.repo}">
+        <h4><a href="${gh(l.repo)}">${esc(l.repo)}</a></h4>
+        <p>${esc(l.what)}${l.result ? ` <span class="result">${esc(l.result)}</span>` : ''}</p>
         <figure class="figure">
           ${slot(l.repo, 's')}
           <figcaption>${esc(l.shows)}</figcaption>
         </figure>
-        <h4><a href="${gh(l.repo)}">${esc(l.repo)}</a></h4>
-        <p>${esc(l.what)}${l.result ? ` <span class="result">${esc(l.result)}</span>` : ''}</p>
       </li>`;
 }
 
 function labGroup(g: LabGroup): string {
-  const layer = layers.find((l) => l.id === g.layer);
   const catches: Failure[] = failures.filter((f) => f.layer === g.layer);
   return `<section class="group" id="layer-${g.layer}" aria-labelledby="layer-${g.layer}-title">
     <div class="group-copy">
       <h3 class="part-title" id="layer-${g.layer}-title" ${raise(0.1)}>${esc(g.title)}</h3>
-      <p>${esc(layer ? layer.job : g.note)}</p>
+      <p>${esc(g.note)}</p>
       ${catches.length ? `<dl class="handles">${catches.map((f) => `<div><dt>${esc(f.name)}</dt><dd>${esc(f.caught)}</dd></div>`).join('')}</dl>` : ''}
     </div>
-    <ul class="labs-list">${g.labs.map(lab).join('')}</ul>
+    <ul class="labs-list" role="list">${g.labs.map(lab).join('')}</ul>
   </section>`;
 }
 
@@ -373,7 +384,7 @@ function labsSection(): string {
 }
 
 function askSection(): string {
-  const examples = ask.examples.map((q) => `<li><button class="key key-small" type="button" data-key data-ask="${esc(q)}">${esc(q)}</button></li>`).join('');
+  const examples = ask.examples.map((q) => `<li><button class="key key-small" type="button" data-key data-ask="${esc(q)}" disabled>${esc(q)}</button></li>`).join('');
   return `<section class="section" id="ask" data-band aria-labelledby="ask-title">
   <h2 class="title" id="ask-title" ${raise(0.12)}>${esc(ask.title)}</h2>
   <p class="intro">${esc(ask.text)}</p>
@@ -382,10 +393,10 @@ function askSection(): string {
     <input class="ask-input" id="ask-input" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(ask.placeholder)}" disabled>
     <button class="key key-ink" type="submit" data-key="ink" disabled>Search</button>
   </form>
+  <p class="muted needs-js">${esc(ask.needsJs)}</p>
   <ul class="ask-examples" aria-label="Example questions">${examples}</ul>
   ${instrument('passages', 'wide')}
-  <div class="ask-results" data-ask-results aria-live="polite"></div>
-  <noscript><p class="muted">Turn on JavaScript to search the project READMEs.</p></noscript>
+  <div class="ask-results" data-ask-results data-failed="${esc(ask.failed)}" aria-live="polite"></div>
 </section>`;
 }
 
@@ -399,7 +410,7 @@ function contactSection(): string {
     <h2 class="title" id="contact-title" ${raise(0.12)}>${esc(contact.title)}</h2>
     <p>${esc(contact.text)} ${esc(person.openTo)}</p>
     <p class="email">${emailLink(person.email, ' class="key key-red key-large" data-key="red"')}</p>
-    <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></p>
+    <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a> <a href="${contact.source}">${esc(contact.sourceCta)}</a></p>
   </div>
   <figure class="closing">
     <div class="rail" data-rig="end"><p class="visually-hidden">${esc(closing.alt)}</p></div>

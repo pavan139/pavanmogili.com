@@ -79,7 +79,8 @@ function build(k: Kit): Rig {
   for (let x = left + 6; x <= MIDDLE + 86; x += 4) curve.push([x, GROUND + bell(x)]);
   curve.push([MIDDLE + 86, GROUND - 6]);
   s.prism(curve.reverse(), 6, M.gray, { at: [0, 0, plate], bevel: 1 });
-  s.label('reference', 11, { at: [MIDDLE - 8, GROUND + 16, plate + 6], align: 'center' });
+  // (beside it, on the plate: the pistons would stand in front of anything printed on it)
+  s.label('reference', 11.5, { at: [left + 12, 64, plate], ink: 'light' });
 
   const face = 30;
   const consoleR = 90;
@@ -131,7 +132,7 @@ function build(k: Kit): Rig {
   }, { at: [post, leverY, plate + 20] });
   const link = k.copies(1, (b) => void b.cyl(1.4, 1, M.rod, { bevel: 0, segs: 8 }));
 
-  const sign = new Flips(k, 1, { w: 68, h: 19, px: 11.5, time: 0.34 });
+  const sign = new Flips(k, 1, { w: 68, h: 19, px: 11.5 });
   const signAt = [133, -98] as const;
   sign.at(0, signAt[0], signAt[1], plate + 14);
   for (const d of [-1, 1]) s.box(3, 13, 18, M.steel, { at: [signAt[0] + d * 36, signAt[1], plate + 9], bevel: 0.8 });

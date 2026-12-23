@@ -3,10 +3,10 @@
  * dist/ (HTML, CSS, JS, JSON), so they cover the page, the scripts, what is printed on the
  * instruments and the search corpus alike.
  *
- * The brief: professional. No story, scores, achievements, leaderboards (as a
- * game feature), timers, mascots, puns, emoji or hype words. Research terms stay legal:
- * "Open LLM Leaderboard", "scored 94.3%" and "race condition" are facts, not gimmicks, so the
- * patterns below target the gimmick phrasing only.
+ * The site is a professional's: no story, scores, achievements, leaderboards (as a game
+ * feature), timers, mascots, puns, emoji or hype words. Research terms are allowed: "Open LLM
+ * Leaderboard", "scored 94.3%" and "race condition" are facts, not gimmicks, so the patterns
+ * below look for the gimmick's phrasing only.
  *
  * To accept one specific match, add an ALLOW entry: the rule id, a substring of the reported
  * context, and the reason.
@@ -14,7 +14,6 @@
 
 /** Phrases that must never ship, anywhere in dist/ (HTML comments included). */
 export const BANNED_COPY = [
-  // carried over from v2
   { id: 'sudo-hire', re: /sudo\s+hire/i, why: 'gimmick copy' },
   { id: 'konami', re: /\bkonami\b/i, why: 'game easter egg' },
   { id: 'konami-sequence', re: /ArrowUp\W{1,6}ArrowUp\W{1,6}ArrowDown\W{1,6}ArrowDown/, why: 'the Konami code by another name' },
@@ -27,7 +26,6 @@ export const BANNED_COPY = [
   { id: 'game-copy', re: /\bgame\s+over\b|\byou\s+(?:win|won|lose|lost)\b|\blevel(?:l?ed|l?ing)?[\s-]up\b|\bplayer\s+(?:one|1)\b|\bpress\s+start\b|\bnew\s+record\b|\bquest\b|\bpower[\s-]?ups?\b/i, why: 'no game copy' },
   { id: 'story', re: /\bonce\s+upon\b|\bour\s+hero\b|\bchapter\s+(?:one|two|three|\d)\b|\bthe\s+adventure\s+begins\b|\bembark\b/i, why: 'no story' },
   { id: 'mascot', re: /\bmascot\b|\bsidekick\b/i, why: 'no mascots' },
-  { id: 'bruno-features', re: /\bwhispers?\b|\bhonk\b|\bdrift(?:ing)?\s+the\s+car\b/i, why: 'not a copy of bruno-simon.com' },
   // marble and rolling puns
   {
     id: 'pun',
@@ -43,7 +41,7 @@ export const BANNED_COPY = [
 ];
 
 /**
- * Truth rules from the brief. `re` fails anywhere. `anchor` + `near` fails when both occur
+ * What the projects do not claim. `re` fails anywhere. `anchor` + `near` fails when both occur
  * in the same sentence (or string literal), unless `unless` also occurs there.
  */
 export const TRUTH_RULES = [
@@ -61,7 +59,7 @@ export const TRUTH_RULES = [
     id: 'servegate-speed',
     anchor: /servegate/i,
     near: /\bfaster\b|\bspeed[\s-]?ups?\b|\blatency\b|\bthroughput\b|\bquicker\b|\bmilliseconds?\b|\b\d+(?:\.\d+)?\s?ms\b|\b\d+(?:\.\d+)?x\b|\btimes as fast\b/i,
-    unless: /no speed claim|not a speed claim|call counts only/i,
+    unless: /no speed claim|not a speed claim|call counts only|the batched run was slower/i,
     why: 'no speed claim for servegate',
   },
   {

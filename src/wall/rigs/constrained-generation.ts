@@ -14,7 +14,7 @@
  * writes it, so whatever is typed here is a program the robot can carry out.
  */
 import { circle, rrect, slot, type V2 } from '../build';
-import { clamp, ease, mix, pointAt, ramp, SIZE, Spring, type Eye, type Kit, type Rig, type RigModule } from '../rig';
+import { blend, clamp, ease, mix, pointAt, ramp, SIZE, Spring, type Eye, type Kit, type Rig, type RigModule } from '../rig';
 import { plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -88,15 +88,19 @@ class Writer {
         return true;
     }
   }
-  /** Can the token that comes next take the robot to this cell? */
-  reaches(x: number, y: number): boolean {
-    if (this.part !== 'direction' && this.part !== 'steps') return false;
+  /** Which key takes the robot to this cell next, counted from the left of its row? -1: none does. */
+  reaches(x: number, y: number): number {
+    if (this.part !== 'direction' && this.part !== 'steps') return -1;
     const most = this.part === 'steps' ? 3 : 1;
-    return WAYS.some(([dx, dy], way) => {
+    for (let way = 0; way < WAYS.length; way++) {
+      const [dx, dy] = WAYS[way]!;
       const n = (x - this.x) * dx + (y - this.y) * dy;
       const onLine = x === this.x + n * dx && y === this.y + n * dy;
-      return onLine && n > 0 && n <= Math.min(most, this.room(way)) && (this.part === 'direction' || way === this.way);
-    });
+      if (!onLine || n < 1 || n > Math.min(most, this.room(way))) continue;
+      if (this.part === 'direction') return way;
+      if (way === this.way) return n - 1;
+    }
+    return -1;
   }
   /** The cell a move leads to, once its steps have been written. */
   get goal(): V2 | null {
@@ -212,6 +216,8 @@ const WHEEL = 19;
 const CRANK = { x: 151, y: -79, z: 48, r: 7 };
 /** how many words can be on the tape at a time */
 const RUN = 20;
+/** The tape comes from behind the wall and goes back there, round a bend under the printer and one under the cover. */
+const HOLES = { n: 56, pitch: 7, from: -208, left: -136, right: 110, bend: 12 };
 
 /** ground steel: it stays darker than the white keys under any light */
 const STEEL: Surf = { ...M.steel, c: 0x8d9094, r: 0.4 };
@@ -221,18 +227,21 @@ const ENAMEL: Surf = { ...M.white, k: 0.2 };
 const LOCKED = 0x77797d;
 const FLOOR = 0x55575b;
 
-/** Seconds: the first look, the time to read the locks (less when only one key is free), the time a visitor has, the end. */
-const OPEN = 1;
-const PAUSE = 0.56;
-const FORCED = 0.24;
+/** Seconds from one change of the locks to the next key, less when only one is free, and the time a visitor has. */
+const PAUSE = 1.05;
+const FORCED = 0.8;
 const PATIENCE = 5;
-const REST = 2.2;
-
-/** A color between two others. */
-const blend = (a: number, b: number, k: number): number =>
-  (mix(a >> 16, b >> 16, k) << 16) | (mix((a >> 8) & 255, (b >> 8) & 255, k) << 8) | mix(a & 255, b & 255, k);
+/** the first look, and the rest at the end of a program */
+const OPEN = 1;
+const REST = 2.35;
+/** One round of the crank: halfway through it the token is pressed on. */
+const ROUND = 1;
+/** Keys that stand side by side move one after the other. */
+const WAVE = 0.05;
 
 interface Move {
+  /** the second at which it begins, and how many it takes */
+  at: number;
   time: number;
   /** t: how much of its time has passed, 0 to 1 */
   run(t: number): void;
@@ -285,10 +294,8 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what moves
   const caps = k.copies(KEYS.length, (b) => void b.slab(KEY, KEY, 28, ENAMEL, { at: [0, 0, -28], r: 4, bevel: 2 }));
-  const dark = k.prints(KEYS.length, 'dark');
-  const light = k.prints(1, 'light');
+  const texts = k.prints(KEYS.length, 'dark');
   const px = ({ token }: Key): number => (token.length > 1 ? 12.5 : 16);
-  const faces = KEYS.map((key) => k.print(key.token, px(key), 680));
   // a bar is graphite and has the name on it. Its edge, which holds the keys, is steel
   const bars = k.copies(BARS.length, (b) => {
     b.box(40, BAR - 3.4, 4, M.graphite, { at: [0, -1.7, 2], bevel: 0.7 });
@@ -301,7 +308,7 @@ function build(k: Kit): Rig {
   });
   KEYS.forEach((key, i) => {
     caps.at(i, key.x, key.y, 0).stretch(i, key.w - KEY);
-    dark.print(i, faces[i]!, px(key), key.x, key.y, 0);
+    texts.print(i, k.print(key.token, px(key), 680), px(key), key.x, key.y, 0);
     locks.at(i, key.x, key.y, key.top + 0.3).stretch(i, key.w - KEY);
   });
   BARS.forEach(({ part, x, y, w, top }, i) => {
@@ -312,15 +319,15 @@ function build(k: Kit): Rig {
   const nameY = BARS.map((_, i) => names.y[i * 4 + 3]!);
 
   /** 0: held down, 1: standing up. For a bar, 1 is drawn back, and for a lock, shut */
-  const rise = KEYS.map(() => new Spring(0, 0, 300, 0.72));
-  const drawn = BARS.map(() => new Spring(0, 0, 420, 1));
-  const shut = KEYS.map(() => new Spring(0, 0, 420, 1));
+  const rise = KEYS.map(() => new Spring(0, 0, 100));
+  const drawn = BARS.map(() => new Spring(0, 0, 140));
+  const shut = KEYS.map(() => new Spring(0, 0, 140));
 
   // (the last ones are the budget)
   const floors = k.copies(cells.length + BUDGET, (b) => void b.slab(CELL - 3.4, CELL - 3.4, 6, M.white, { at: [0, 0, -6], r: 2, bevel: 0.8 }));
   cells.forEach(([x, y], i) => floors.at(i, cellX(x), cellY(y), GROUND));
   for (let i = 0; i < BUDGET; i++) floors.at(cells.length + i, PURSE.x + i * PURSE.pitch, PURSE.y, PURSE.z, PURSE.s);
-  const raised = cells.map(() => new Spring(0, 0, 260, 0.85));
+  const raised = cells.map(() => new Spring(0, 0, 80));
   const discs = k.copies(ITEMS.length, (b) => {
     b.cyl(6.2, 3.4, M.rod, { bevel: 0.5, segs: 24 });
     b.cyl(5.4, 0.4, M.white, { at: [0, 0, 3.2], bevel: 0, segs: 24 });
@@ -352,15 +359,15 @@ function build(k: Kit): Rig {
     b.slab(12, 27, 4.4, M.steelY, { r: 3.4, bevel: 0.9, holes: [slot(0, -8, 0, 8, 5.8)] });
     b.rod([-5, 0, 2.2], [-40, 0, 2.2], 2.1, M.rod);
   });
-  const dots = k.copies(36, (b) => void b.cyl(1.1, 0.5, M.ink, { bevel: 0, segs: 8 }));
+  const dots = k.copies(HOLES.n, (b) => void b.cyl(1.1, 0.5, M.ink, { bevel: 0, segs: 8 }));
 
   const words = k.prints(RUN, 'dark');
-  const newest = k.prints(1, 'red');
   const type = KEYS.map(({ token }) => k.print(token, TYPE, 620));
-  /** where on the tape the middle of each word is, how wide it is, and how many have been printed */
+  /** where on the tape the middle of each word is, how wide it is, how many have been printed, and seconds since the last one */
   const middle = new Float32Array(RUN).fill(-1e4);
   const width = new Float32Array(RUN);
   let printed = 0;
+  let fresh = 0;
   /** how much tape has left the printer, and how far the crank has turned */
   let fed = 0;
   let turned = 0;
@@ -372,118 +379,136 @@ function build(k: Kit): Rig {
   /** the part whose bar is drawn back, and the keys that may stand up then */
   let open: Part | null = null;
   const free = KEYS.map(() => false);
+  /** the cells within reach, which key each belongs to, and seconds since they and the locks changed */
+  const near = cells.map(() => false);
+  const place = cells.map(() => 0);
+  let changed = 0;
   /** the key that was chosen last, and the one under the pointer. -1: none */
   let red = -1;
   let under = -1;
   /** the cell the robot is sent to */
   let goal = -1;
   let byHand = false;
-  let idle = 0;
 
   const car = { x: START[0], y: START[1], turn: 0, spent: 0 };
   /** the items: how far the robot has lifted them, and how many lie under them. The one that `came` last is on top */
-  const items = ITEMS.map(([x, y]) => ({ x, y, carried: false, up: 0, came: 0, level: 0 }));
+  const items = ITEMS.map(([x, y]) => ({ x, y, carried: false, up: 0, came: 0, level: new Spring(0) }));
   let moments = 0;
 
+  // ------------------------------------------------------------------ the moves, each into the next
   const plan: Move[] = [];
   let clock = 0;
-  const then = (time: number, run: Move['run'] = () => {}): void => void plan.push({ time, run });
-  const rest: Move = { time: REST, run: () => {} };
+  /** the second from which a key can be pressed, and the one at which the machine goes on by itself */
+  let ready = 0;
+  let due = 0;
+  /** the rest at the end of a program */
+  const rest = { from: 0, to: 0 };
+  /** Plan a move. Like all of these, it says when it will be over. */
+  function move(at: number, time: number, run: Move['run']): number {
+    plan.push({ at, time, run });
+    return at + time;
+  }
+  const once = (at: number, run: () => void): void => void move(at, 0, run);
   /** where the robot and the tape will be when everything planned so far is done */
   const end = { ...car, fed: 0 };
   /** the way back to the start, last move first */
-  const back: (() => void)[] = [];
+  const back: ((at: number) => number)[] = [];
 
-  function feed(time: number, length: number, also: Move['run'] = () => {}): void {
+  function feed(at: number, length: number): number {
     const from = end.fed;
     const to = (end.fed += length);
-    then(time, (t) => {
-      fed = mix(from, to, ramp(0.15, 1, t));
-      also(t);
-    });
+    return move(at, 0.55, (t) => (fed = mix(from, to, ramp(0, 1, t))));
   }
-  function drive(to: typeof car, reverse: boolean): void {
+  /** The robot turns and drives, or drives and turns, the one into the other. */
+  function drive(at: number, to: typeof car, reverse: boolean): number {
     const from = { ...end };
     Object.assign(end, to);
-    const turn = (): void => {
-      if (to.turn !== from.turn) then(0.2, (t) => (car.turn = mix(from.turn, to.turn, ramp(0, 1, t))));
-    };
-    if (!reverse) turn();
-    then(0.12 + Math.abs(to.spent - from.spent) * (reverse ? 0.14 : 0.24), (t) => {
-      const way = ramp(0, 1, t);
-      car.x = mix(from.x, to.x, way);
-      car.y = mix(from.y, to.y, way);
-      car.spent = mix(from.spent, to.spent, way);
-    });
-    if (reverse) turn();
+    const angle = Math.abs(to.turn - from.turn);
+    const turn = (at: number): number => move(at, 0.3 + 0.16 * angle, (t) => (car.turn = mix(from.turn, to.turn, ramp(0, 1, t))));
+    const go = (at: number): number =>
+      move(at, 0.3 + 0.28 * Math.abs(to.spent - from.spent), (t) => {
+        const way = ramp(0, 1, t);
+        car.x = mix(from.x, to.x, way);
+        car.y = mix(from.y, to.y, way);
+        car.spent = mix(from.spent, to.spent, way);
+      });
+    if (!angle) return go(at);
+    return reverse ? turn(go(at) - 0.15) : go(turn(at) - 0.15);
   }
-  function carry(i: number, up: boolean): void {
+  function carry(at: number, i: number, up: boolean): number {
     const item = items[i]!;
-    then(0, () => void Object.assign(item, { x: car.x, y: car.y, carried: up, came: ++moments }));
-    then(0.3, (t) => (item.up = up ? ramp(0, 1, t) : ramp(1, 0, t)));
+    once(at, () => void Object.assign(item, { x: car.x, y: car.y, carried: up, came: ++moments }));
+    return move(at, 0.5, (t) => (item.up = up ? ramp(0, 1, t) : ramp(1, 0, t)));
   }
-  function perform(act: Act): void {
+  function perform(at: number, act: Act): number {
     if (act.verb === 'MOVE') {
       const { x, y, turn, spent } = end;
       const [dx, dy] = WAYS[act.way]!;
       // the shorter way round
       const by = (-act.way * Math.PI) / 2 - turn;
-      drive({ x: x + dx * act.steps, y: y + dy * act.steps, turn: turn + by - Math.round(by / (Math.PI * 2)) * Math.PI * 2, spent: spent + act.steps }, false);
-      back.push(() => drive({ x, y, turn, spent }, true));
-    } else {
-      const up = act.verb === 'PICK';
-      carry(act.item, up);
-      back.push(() => carry(act.item, !up));
+      back.push((at) => drive(at, { x, y, turn, spent }, true));
+      return drive(at, { x: x + dx * act.steps, y: y + dy * act.steps, turn: turn + by - Math.round(by / (Math.PI * 2)) * Math.PI * 2, spent: spent + act.steps }, false);
     }
+    const up = act.verb === 'PICK';
+    back.push((at) => carry(at, act.item, !up));
+    return carry(at, act.item, up);
   }
 
-  /** The locks for the next token, and what it can lead to on the board. */
-  function unlock(): void {
-    open = writer.part;
-    KEYS.forEach(({ token }, i) => (free[i] = writer.allows(token)));
-    const to = writer.goal;
-    goal = to ? to[1] * SIDE + to[0] : -1;
-    cells.forEach(([x, y], i) => (raised[i]!.to = +writer.reaches(x, y)));
-    idle = 0;
+  /** The locks change for the next token, and the board shows what it can lead to. */
+  function unlock(at: number): void {
+    once(at, () => {
+      open = writer.part;
+      KEYS.forEach(({ token }, i) => (free[i] = writer.allows(token)));
+      const to = writer.goal;
+      goal = to ? to[1] * SIDE + to[0] : -1;
+      cells.forEach(([x, y], i) => {
+        const key = writer.reaches(x, y);
+        near[i] = key >= 0;
+        if (near[i]) place[i] = key;
+      });
+      changed = 0;
+    });
+    const choice = KEYS.filter(({ token }) => writer.allows(token)).length > 1;
+    ready = at + 0.6;
+    due = at + (byHand ? PATIENCE : choice ? PAUSE : FORCED);
   }
-  function begin(): void {
+  function begin(at: number): void {
     writer = new Writer();
     script = PROGRAMS[program++ % PROGRAMS.length]!.match(/[A-Z]+|[\w;]/g) ?? [];
     byHand = false;
-    red = -1;
-    unlock();
+    once(at, () => (red = -1));
+    unlock(at);
   }
   function print(i: number, at: number): void {
     const n = printed++ % RUN;
     width[n] = type[i]!.w * TYPE;
     middle[n] = at + width[n]! / 2;
     words.print(n, type[i]!, TYPE, 0, TAPE.y + 1.4, 0);
-    newest.print(0, type[i]!, TYPE, 0, TAPE.y + 1.4, 0);
+    fresh = 0;
   }
   /** One token: its key goes down, it is printed, the robot does what it completes, and the locks change. */
   function choose(i: number): void {
-    const { token, x, y } = KEYS[i]!;
+    const at = clock;
+    const { token } = KEYS[i]!;
     const part = writer.part;
-    then(0, () => {
-      red = i;
-      light.print(0, faces[i]!, px(KEYS[i]!), x, y, 0);
-    });
-    // the first half of the round presses the token on, the second pulls the plunger back
-    then(0.22, (t) => (turned = Math.PI * ramp(0, 1, t)));
+    red = i;
+    move(at, ROUND, (t) => (turned = 2 * Math.PI * ramp(0, 1, t)));
+    // (the other keys follow once it is on its way)
+    once(at + 0.3, () => (open = null));
+    const pressed = at + ROUND / 2;
     const space = part === 'command' || part === ';' ? 0 : SPACE;
-    const at = end.fed + space;
-    then(0, () => {
-      open = null;
-      print(i, at);
-    });
-    feed(0.32, space + type[i]!.w * TYPE + (part === ';' ? 2 : 0), (t) => (turned = Math.PI * (1 + ramp(0, 1, t))));
+    const on = end.fed + space;
+    once(pressed, () => print(i, on));
+    const out = feed(pressed + 0.04, space + type[i]!.w * TYPE + (part === ';' ? 2 : 0));
     const act = writer.write(token);
-    if (act) perform(act);
-    if (writer.part) return then(0, unlock);
-    plan.push(rest);
-    while (back.length) back.pop()!();
-    feed(0.35, 34);
-    then(0, begin);
+    // (the locks set off a little before the robot has come to rest: they take a moment to get there)
+    if (writer.part) return unlock(act ? perform(pressed, act) - 0.1 : pressed - 0.1);
+    rest.from = out;
+    rest.to = out + REST;
+    let home = rest.to;
+    while (back.length) home = back.pop()!(home) - 0.1;
+    feed(rest.to, 34);
+    begin(Math.max(rest.to, home - PAUSE));
   }
   /** The next key when nobody presses one: from the program, or the shortest way to its end. */
   function next(): number {
@@ -491,37 +516,55 @@ function build(k: Kit): Rig {
     return KEYS.findIndex((key) => key.token === token);
   }
 
+  /** Brings every move to this second, and takes those that are over off the plan. */
+  function play(until: number): void {
+    for (let i = 0; i < plan.length; ) {
+      const { at, time, run } = plan[i]!;
+      const ends = at + time;
+      if (until >= at) run(until < ends ? (until - at) / time : 1);
+      if (until < ends) i++;
+      else plan.splice(i, 1);
+    }
+  }
   function step(dt: number): void {
     clock += dt;
-    while (plan.length) {
-      const move = plan[0]!;
-      if (clock < move.time) return move.run(clock / move.time);
-      move.run(1);
-      clock -= move.time;
-      plan.shift();
-    }
-    clock = 0;
-    idle += dt;
-    if (idle > (byHand ? PATIENCE : free.indexOf(true) === free.lastIndexOf(true) ? FORCED : PAUSE)) choose(next());
+    if (clock >= due) choose(next());
+    play(clock);
   }
 
+  /** Which keys may stand now, for each bar whether it is out of their way, and for how long it has been so. */
+  const stands = KEYS.map(() => false);
+  const clear = BARS.map(() => false);
+  const since = BARS.map(() => 0);
+  /** a locked key that is pressed gives a little */
+  const pressed = KEYS.map(() => 0);
   /** A key stands up only once its bar is out of the way, and a bar goes back only when its keys are down. */
-  function interlock(): void {
+  function interlock(dt: number): void {
+    changed += dt;
     for (let b = 0; b < BARS.length; b++) {
       const wanted = BARS[b]!.part === open;
-      let clear = true;
+      // (a key takes hold slowly: by the time it gets there the bar is gone, and the other way round)
+      const out = wanted && drawn[b]!.x > 0.6;
+      since[b] = out === clear[b] ? since[b]! + dt : dt;
+      clear[b] = out;
+      let down = true;
+      let late = 0;
       for (let i = 0; i < KEYS.length; i++) {
         if (KEYS[i]!.bar !== b) continue;
+        if (since[b]! >= late) stands[i] = out && free[i]!;
+        if (changed >= late) shut[i]!.to = +(wanted && !free[i]);
+        late += WAVE;
+        const up = stands[i]! && i !== red;
         // (under the pointer a free key comes up a little more, and a locked one stirs)
-        const stands = wanted && free[i]! && i !== red && drawn[b]!.x > 0.85;
-        rise[i]!.to = +stands + (i === under ? (stands ? 0.15 : 0.08) : 0);
-        shut[i]!.to = +(wanted && !free[i]);
-        if (rise[i]!.x > 0.12) clear = false;
+        rise[i]!.to = +up + (i === under ? (up ? 0.15 : 0.08) : 0) - 0.2 * pressed[i]!;
+        pressed[i] = ease(pressed[i]!, 0, 4, dt);
+        if (rise[i]!.x > 0.3) down = false;
       }
-      drawn[b]!.to = +(wanted || !clear);
+      drawn[b]!.to = +(wanted || !down);
     }
+    for (let i = 0; i < cells.length; i++) if (changed >= place[i]! * WAVE) raised[i]!.to = +near[i]!;
   }
-  const springs = [...rise, ...drawn, ...shut, ...raised];
+  const springs = [...rise, ...drawn, ...shut, ...raised, ...items.map((item) => item.level)];
 
   /** z of the face of a key */
   const faceZ = (i: number): number => KEYS[i]!.top + mix(DOWN, UP, rise[i]!.x);
@@ -537,21 +580,18 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ drawing it
   const paint = KEYS.map(() => 0);
   const target = cells.map(() => 0);
-  const used = new Float32Array(BUDGET);
   /** dt: seconds since the last frame. (After Infinity every color is what it is to become.) */
   function show(dt: number): void {
     for (let i = 0; i < KEYS.length; i++) {
       const { x, y } = KEYS[i]!;
       const z = faceZ(i);
-      paint[i] = ease(paint[i]!, +(i === red), 22, dt);
+      paint[i] = ease(paint[i]!, +(i === red), 8, dt);
       caps.lift(i, z);
       caps.tint(i, blend(blend(LOCKED, HUE.white, clamp(rise[i]!.x * 1.5)), HUE.red, paint[i]!));
-      const white = i === red && paint[i]! > 0.5;
-      dark.lift(i, white ? -900 : z + 0.4);
-      if (white) light.lift(0, z + 0.4);
+      texts.lift(i, z + 0.4);
+      texts.tint(i, M.inks.light, paint[i]!);
       locks.slide(i, x, y + lockY(shut[i]!.x));
     }
-    light.visible = red >= 0 && paint[red]! > 0.5;
     for (let i = 0; i < BARS.length; i++) {
       const { x, y } = BARS[i]!;
       const shift = barY(drawn[i]!.x);
@@ -561,7 +601,7 @@ function build(k: Kit): Rig {
 
     for (let i = 0; i < cells.length; i++) {
       const up = raised[i]!.x;
-      target[i] = ease(target[i]!, +(i === goal), 16, dt);
+      target[i] = ease(target[i]!, +(i === goal), 7, dt);
       floors.lift(i, GROUND + 7 * up);
       floors.tint(i, blend(blend(FLOOR, HUE.white, clamp(up)), HUE.red, target[i]!));
     }
@@ -573,9 +613,9 @@ function build(k: Kit): Rig {
       }
       let below = 0;
       for (const other of items) if (other.came < item.came && other.carried === item.carried && other.x === item.x && other.y === item.y) below++;
-      item.level = ease(item.level, below, 14, dt);
+      item.level.to = below;
       const floor = raised[Math.round(item.y) * SIDE + Math.round(item.x)]!.x;
-      const z = GROUND + 0.3 + 7 * floor + 9 * item.up + 3.8 * item.level;
+      const z = GROUND + 0.3 + 7 * floor + 9 * item.up + 3.8 * item.level.x;
       discs.at(i, cellX(item.x), cellY(item.y), z);
       letters.slide(i, cellX(item.x), cellY(item.y) + letterY[i]!);
       letters.lift(i, z + 3.9);
@@ -583,35 +623,41 @@ function build(k: Kit): Rig {
     robot.position.set(cellX(car.x), cellY(car.y), GROUND + 0.3);
     robot.rotation.z = car.turn;
     for (let i = 0; i < BUDGET; i++) {
-      used[i] = ease(used[i]!, +(car.spent > i + 0.5), 14, dt);
-      floors.lift(cells.length + i, PURSE.z + mix(1.6, -1.6, used[i]!));
-      floors.tint(cells.length + i, blend(HUE.white, FLOOR, used[i]!));
+      const used = ramp(i, i + 1, car.spent);
+      floors.lift(cells.length + i, PURSE.z + mix(1.6, -1.6, used));
+      floors.tint(cells.length + i, blend(HUE.white, FLOOR, used));
     }
 
     wheel.rotation.z = -fed / WHEEL;
     crank.rotation.z = -turned;
     yoke.position.set(CRANK.x + CRANK.r * Math.cos(turned), CRANK.y, CRANK.z + 6);
-    const last = (printed - 1) % RUN;
+    fresh += dt;
     for (let i = 0; i < RUN; i++) {
       const x = TAPE.exit - fed + middle[i]!;
       const on = x + width[i]! / 2 > TAPE.left;
       words.slide(i, x, words.y[i * 4 + 3]!);
-      words.lift(i, on && i !== last ? TAPE.z + 0.3 : -900);
-      if (i !== last) continue;
-      newest.slide(0, x, newest.y[3]!);
-      newest.lift(0, on ? TAPE.z + 0.3 : -900);
+      words.lift(i, on ? TAPE.z + 0.3 : -900);
+      // the newest is red, and the one before it turns black
+      const age = (printed - 1 - i) % RUN;
+      if (age) words.tint(i, HUE.red, age === 1 ? ramp(0.35, 0, fresh) : 0);
+      else words.tint(i, blend(M.paper.c, HUE.red, ramp(0, 0.2, fresh)));
     }
-    // the holes in the edge of the tape: the first comes after the last, under the cover
-    const loop = dots.max * 7;
-    for (let i = 0; i < dots.max; i++) dots.at(i, TAPE.left - 8 + ((((i * 7 - fed) % loop) + loop) % loop), TAPE.y - 10, TAPE.z - 0.2);
+    // the holes in the edge of the tape: the first comes after the last, behind the wall
+    const { n, pitch, from, left, right, bend } = HOLES;
+    for (let i = 0; i < n; i++) {
+      const x = from + ((((i * pitch - fed) % (n * pitch)) + n * pitch) % (n * pitch));
+      const over = Math.max(x - right, left - x, 0);
+      const a = Math.min(over / bend, Math.PI / 2);
+      dots.at(i, clamp(x, left, right) + Math.sign(x) * bend * Math.sin(a), TAPE.y - 10, TAPE.z - 0.2 - bend * (1 - Math.cos(a)) - (over - a * bend));
+    }
   }
 
   /** Everything planned happens at once, and everything comes to rest. */
   function settle(): void {
-    while (plan.length) plan.shift()!.run(1);
-    clock = 0;
+    play(Infinity);
+    clock = Math.max(clock, ready);
     for (let i = 0; i < 3; i++) {
-      interlock();
+      interlock(Infinity);
       for (const spring of springs) spring.set(spring.to);
     }
   }
@@ -625,9 +671,9 @@ function build(k: Kit): Rig {
     show(Infinity);
   }
 
-  begin();
+  begin(0);
   pose();
-  idle = PAUSE - OPEN;
+  due = clock + OPEN;
 
   let settled = false;
   return {
@@ -641,7 +687,7 @@ function build(k: Kit): Rig {
       }
       settled = false;
       step(f.dt);
-      interlock();
+      interlock(f.dt);
       for (const spring of springs) spring.step(f.dt);
       show(f.dt);
       return true;
@@ -649,15 +695,15 @@ function build(k: Kit): Rig {
     press(x, y) {
       const i = keyAt(x, y);
       settled = false;
-      if (i >= 0 && !plan.length && free[i]) {
+      if (i >= 0 && clock >= ready && free[i]) {
         // from here on the program is the visitor's
         script = [];
         byHand = true;
         choose(i);
-      } else if (i >= 0) rise[i]!.v += 4.5;
+      } else if (i >= 0) pressed[i] = 1;
       // beside the keys: the next program, or the next token, at once
-      else if (plan[0] === rest) clock = REST;
-      else idle = PATIENCE;
+      else if (clock > rest.from && clock < rest.to) clock = rest.to;
+      else due = Math.min(due, Math.max(clock, ready));
     },
   };
 }

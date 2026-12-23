@@ -13,8 +13,8 @@
  */
 import type { V2 } from '../build';
 import { circle, rrect } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Dial, Flips } from '../shared';
+import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { Dial, Flips, Round } from '../shared';
 import { HUE, M } from '../surf';
 
 const UNIT = 14;
@@ -34,14 +34,16 @@ const SUM = EVENTS[0].value + EVENTS[1].value;
 const TOTAL = SUM + EVENTS[LATE].value;
 
 /** Seconds from the start of a round. The first event is there already; two more come by crane. */
-const TRIP = [0.6, 5.2] as const;
-const MOVE = { from: 3.15, to: 4.1 };
-const STRIKE = 8.35;
-const POST = 8.85;
-const CLEAR = 11.7;
-const END = 12.8;
+const TRIP = [0.3, 6.2] as const;
+/** seconds from when an event arrives until the crane has set it down in its place */
+const DOWN = 3.8;
+const MOVE = { from: 4.5, to: 5.7 };
+const STRIKE = 10.5;
+const POST = 11.2;
+const CLEAR = 14.3;
+const END = 16.4;
 /** The state for a still picture: the late event is in its place and the total is corrected. */
-const TELLING = 10.5;
+const TELLING = 13;
 
 /** A weight is a stack of rings, one for each unit of its value, with a flat for the digit. */
 const RING = { r: 13.5, h: 8, flat: 11.4 };
@@ -127,7 +129,6 @@ function build(k: Kit): Rig {
   });
   // a tube and a rod that slides out of it
   const mast = k.copies(2, (b) => void b.cyl(1, 1, M.rod, { bevel: 0, segs: 16 }));
-  const TUBE = 30;
   const fingers = k.copies(2, (b) => void b.prism([[0, 9], [0, 5], [6, 1], [6, -6], [3.4, -9], [8.6, -9], [9.4, -3], [9.4, 3], [4, 9]], 8, M.steelY, { at: [0, 0, -4], bevel: 0.8, back: true }));
 
   // ------------------------------------------------------------------ the events
@@ -155,7 +156,7 @@ function build(k: Kit): Rig {
   s.prism(rrect(BOX.w, BOX.h, 5, BOX.x, BOX.y), 12, M.graphite, { bevel: 1.3 });
   s.label('posted', 11, { at: [BOX.x, BOX.y + 25, 12], ink: 'light', align: 'center', weight: 500 });
   const TILE = { w: 62, h: 40, y: BOX.y - 10 };
-  const tiles = new Flips(k, 2, { w: TILE.w, h: TILE.h, px: 29, time: 0.42 });
+  const tiles = new Flips(k, 2, { w: TILE.w, h: TILE.h, px: 29 });
   [-37, 37].forEach((d, i) => {
     tiles.at(i, BOX.x + d, TILE.y, 11);
     s.prism(rrect(TILE.w + 8, TILE.h + 8, 4, BOX.x + d, TILE.y), 19, M.steel, { holes: [rrect(TILE.w + 2, TILE.h + 2, 2.4, BOX.x + d, TILE.y)], bevel: 1 });
@@ -166,33 +167,32 @@ function build(k: Kit): Rig {
   const bolt = k.part((b) => void b.prism(rrect(72, 5.4, 2.6, 34, 0), 3.4, M.ink, { bevel: 0.8, holes: [circle(2, 0, 0, 12)] }), { at: [PIN[0], PIN[1], 33.2] });
 
   // ------------------------------------------------------------------ every part at second c
-  const nod = new Spring(0, 0, 150, 0.6);
+  const nod = new Spring(0);
   function pose(c: number): void {
     const trip = c < TRIP[1] ? 0 : 1;
     const i = trip + 1;
     const { value, x: goal } = EVENTS[i]!;
     const t = c - TRIP[trip];
     const h = tall(value);
-    const cleared = ramp(CLEAR, CLEAR + 0.5, c);
 
     // the scale: what stands in the window
-    const down = 2.55;
     let sum = 0;
-    if (c < CLEAR + 0.2) sum = EVENTS[0].value + (c > TRIP[0] + down ? EVENTS[1].value : 0) + (c > TRIP[1] + down ? EVENTS[LATE].value : 0);
-    else if (c > END - 0.25) sum = EVENTS[0].value;
+    if (c < CLEAR + 0.4) sum = EVENTS[0].value + (c > TRIP[0] + DOWN ? EVENTS[1].value : 0) + (c > TRIP[1] + DOWN ? EVENTS[LATE].value : 0);
+    else if (c > END - 0.3) sum = EVENTS[0].value;
     dial.show(sum / 15);
     const sink = -Math.max(0, dial.value.x) * 5;
     pan.position.y = sink;
 
     // the crane goes to the door, takes the event and sets it down where it belongs
-    const x = mix(mix(DOOR, goal, ramp(1.2, 2.2, t)), DOOR, ramp(2.95, 3.95, t));
-    const take = ramp(0.4, 0.8, t) * ramp(1.3, 0.95, t);
-    const put = ramp(2.1, 2.5, t) * ramp(3.0, 2.65, t);
-    const hook = HIGH - (HIGH - TOP - h) * take - (HIGH - TOP - h - sink) * put - nod.x;
-    const grip = ramp(0.8, 0.92, t) * ramp(2.65, 2.53, t);
+    const x = mix(mix(DOOR, goal, ramp(1.85, 3.25, t)), DOOR, ramp(4.5, 5.9, t));
+    const take = ramp(0.55, 1.25, t) * ramp(2.2, 1.45, t);
+    const put = ramp(3.05, DOWN, t) * ramp(4.75, 4.05, t);
+    const hook = HIGH - (HIGH - TOP - h) * take - (HIGH - TOP - h - sink) * put - nod.x * (1 - Math.max(take, put));
+    const grip = ramp(1.2, 1.5, t) * ramp(DOWN + 0.3, DOWN, t);
     trolley.position.x = x;
     const top = RAIL - 14;
-    const joint = clamp(hook + 9, top - TUBE, top - 1);
+    // (the tube and the rod come out together, each by half of the way)
+    const joint = mix(top, hook + 5, 0.5);
     mast.aim(0, x, top, DEEP, x, joint, DEEP, 4.2);
     mast.aim(1, x, joint + 1, DEEP, x, hook + 5, DEEP, 2.7);
     fingers.pose(0, x + 1.6 * (1 - grip), hook, DEEP, 0, 0, 0);
@@ -201,57 +201,48 @@ function build(k: Kit): Rig {
     for (let q = 0; q < EVENTS.length; q++) {
       const e = EVENTS[q]!;
       const own = q ? c - TRIP[q - 1]! : 99;
-      const away = q ? cleared : cleared * ramp(END, END - 0.45, c);
-      if (own < 0.9) stand(q, DOOR, TOP, mix(AWAY, DEEP, ramp(0, 0.45, own)));
-      else if (own < down) stand(q, x, hook - h, DEEP);
+      // they leave one after the other, from left to right, and the first one comes back
+      const leaves = CLEAR + (e.x - EVENTS[0].x) * 0.0025;
+      const away = ramp(leaves, leaves + 1, c) * (q ? 1 : ramp(END, END - 0.9, c));
+      if (own < 1.35) stand(q, DOOR, TOP, mix(AWAY, DEEP, ramp(0, 1, own)));
+      else if (own < DOWN) stand(q, x, hook - h, DEEP);
       else stand(q, e.x, TOP + sink, mix(DEEP, AWAY, away));
     }
 
-    cursor.position.x = when(mix(STREAM.from, STREAM.to, ramp(MOVE.from, MOVE.to, c) * (1 - cleared)));
+    cursor.position.x = when(mix(STREAM.from, STREAM.to, ramp(MOVE.from, MOVE.to, c) * ramp(CLEAR + 1, CLEAR, c)));
     // (the bar is out of the way before the tile under it turns)
-    bolt.rotation.z = SLANT * ramp(STRIKE, STRIKE + 0.4, c) * ramp(CLEAR + 0.35, CLEAR, c);
-    const posted = c < CLEAR + 0.35;
-    tiles.show(0, c > MOVE.to && posted ? String(SUM) : '');
-    tiles.show(1, c > POST && posted ? String(TOTAL) : '');
+    bolt.rotation.z = SLANT * ramp(STRIKE, STRIKE + 0.8, c) * ramp(CLEAR + 0.8, CLEAR, c);
+    tiles.show(0, c > MOVE.to - 0.1 && c < CLEAR + 0.7 ? String(SUM) : '');
+    tiles.show(1, c > POST && c < CLEAR + 0.8 ? String(TOTAL) : '');
   }
   pose(0);
   dial.step(0, true);
 
-  let clock = 0;
-  /** a click hurries the clock through the rest of the round; it gathers speed and slows down again */
-  let hurry = false;
-  let pace = 1;
+  const clock = new Round(END);
   let settled = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock = TELLING;
-        pose(clock);
+        clock.at = TELLING;
+        pose(clock.at);
         dial.step(0, true);
         tiles.step(0, true);
-        pose(clock);
+        pose(clock.at);
         return false;
       }
       settled = false;
-      pace = ease(pace, hurry ? 3 : 1, 9, f.dt);
-      const dt = f.dt * pace;
-      clock += dt;
-      if (clock >= END) {
-        clock -= END;
-        hurry = false;
-      }
+      const dt = clock.step(f.dt);
       nod.to = f.pointer.over && clamp(f.pointer.y, 40, 130) === f.pointer.y ? 5 : 0;
       nod.step(f.dt);
-      pose(clock);
+      pose(clock.at);
       dial.step(f.dt);
       tiles.step(dt);
       return true;
     },
     press() {
-      if (clock < TRIP[0]) clock = TRIP[0];
-      else hurry = true;
+      clock.press(TRIP[0]);
     },
   };
 }

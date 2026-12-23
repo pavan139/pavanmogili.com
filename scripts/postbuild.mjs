@@ -14,7 +14,7 @@
  *   (each other lazy chunk), still (each still picture) and stills (all of them, which only a
  *   browser without 3D fetches).
  */
-import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { brotliCompressSync, constants as zc } from 'node:zlib';
 import { lintContent } from '../tests/lint/content.mjs';
@@ -35,7 +35,7 @@ const files = [];
 
 const PRECOMPRESSED = /\.(woff2|webp|avif|jpe?g|png|gif|ktx2|mp4|webm|zip|gz|br)$/i;
 const brCache = new Map();
-/** Bytes as served: Brotli for text and WASM, as-is for formats that are already compressed. */
+/** Bytes as served: Brotli for text, as-is for formats that are already compressed. */
 const br = (f) => {
   if (!brCache.has(f)) {
     const b = readFileSync(join(DIST, f));
@@ -52,7 +52,7 @@ const css = [...html.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*>/g)].map((m) =>
 const fonts = [...html.matchAll(/<link\b[^>]*rel="preload"[^>]*as="font"[^>]*>/g)].map((m) => rel(attr(m[0], 'href')));
 
 // module graph from the bundle report written by vite.config.ts
-const report = existsSync('.build/bundle-report.json') ? JSON.parse(readFileSync('.build/bundle-report.json', 'utf8')) : { chunks: [], assets: [] };
+const report = JSON.parse(readFileSync('.build/bundle-report.json', 'utf8'));
 const byFile = new Map(report.chunks.map((c) => [c.file, c]));
 const closure = (start) => {
   const seen = new Set();
@@ -88,6 +88,8 @@ const rows = [];
 const problems = [];
 const check = (key, label, list, value = sum(list)) => {
   const limit = budgets[key];
+  // a group that has lost its files would pass whatever they weigh
+  if (!list.length) problems.push(`${label}: no file found`);
   const over = limit !== undefined && value > limit * KB;
   const status = !over ? 'ok' : pending[key] ? 'PENDING' : 'OVER';
   rows.push({ key, label, kb: value / KB, limit, status, files: list });

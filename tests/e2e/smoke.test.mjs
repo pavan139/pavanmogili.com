@@ -3,13 +3,13 @@
  * _headers live. Run by `npm run check` (or `node --test tests/e2e/`).
  *
  * A browser without JavaScript, without WebGL 2 or without graphics hardware gets the same
- * words and links, and a still picture of every instrument. Every page here fails on console
- * errors or warnings, page errors, failed or third-party requests and CSP violations.
+ * words and links, and still pictures of the instruments. So does paper. Every page here fails
+ * on console errors or warnings, page errors, failed or third-party requests and CSP violations.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
-import { openPage, OUT, startHarness } from './harness.mjs';
+import { openPage, OUT, printed, startHarness } from './harness.mjs';
 
 const SCREENS = `${OUT}/screens`;
 mkdirSync(SCREENS, { recursive: true });
@@ -91,8 +91,9 @@ describe('the page without 3D', () => {
       await page.goto(h.base, { waitUntil: 'load' });
       // (this browser draws WebGL in software, so it gets the still pictures)
       assert.ok(await page.locator('html.is-flat').count(), 'html.is-flat');
-      // nothing moves here, so there is nothing to switch off
+      // nothing moves here, so there is nothing to switch off and nothing to hear
       assert.ok(await page.locator('[data-motion-switch]').isHidden(), 'the motion switch is hidden');
+      assert.ok(await page.locator('[data-sound]').isHidden(), 'the sound switch is hidden');
       assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
       assert.deepEqual(await complete(page), COMPLETE);
       const first = await page.evaluate(() => ['.name', '.role', '.job', '.actions'].map((s) => Math.round(innerHeight - document.querySelector(s).getBoundingClientRect().bottom)));
@@ -161,14 +162,14 @@ describe('the page without 3D', () => {
     const wall = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
     assert.deepEqual(await wall(), ['night', 'rgb(27, 28, 31)']);
     // the button names what it switches to
-    await page.getByRole('button', { name: 'Day', exact: true }).click();
+    await page.getByRole('button', { name: 'Day colors', exact: true }).click();
     assert.deepEqual(await wall(), ['day', 'rgb(223, 225, 227)']);
-    await page.getByRole('button', { name: 'Night', exact: true }).click();
+    await page.getByRole('button', { name: 'Night colors', exact: true }).click();
     assert.equal((await wall())[0], 'night');
     await clean(p);
   });
 
-  it('opens a recorded PlanDesk case, and loads the full comparison only when asked for', async () => {
+  it('opens a saved PlanDesk case, and loads the full comparison only when asked for', async () => {
     const p = await openPage(h, { viewport: PHONE, mobile: true });
     const { page } = p;
     const explorerRequests = [];
@@ -181,10 +182,16 @@ describe('the page without 3D', () => {
     const open = page.locator('#plandesk-demo details[open]');
     assert.equal(await open.count(), 1, 'one case is open');
     assert.equal(await open.locator('.answer-of').count(), 2, 'with and without the publications');
-    assert.ok(await open.locator('blockquote').first().isVisible(), 'the checked quotation is there at once');
+    assert.ok(await open.locator('blockquote').first().isVisible(), 'the checked quote is there at once');
     assert.match(await open.locator('figcaption a').first().getAttribute('href'), /^https:\/\/www\.irs\.gov\//, 'and links to its page');
-    await page.locator('#plandesk-demo summary').nth(1).click();
-    assert.equal(await open.count(), 1, 'opening another case closes the first');
+    // another case opens below the first: if that one closed, the page would jump up under the finger
+    const second = page.locator('#plandesk-demo summary').nth(1);
+    await second.scrollIntoViewIfNeeded();
+    const top = () => second.evaluate((el) => el.getBoundingClientRect().top);
+    const was = await top();
+    await second.click();
+    assert.equal(await open.count(), 2, 'both cases are open');
+    assert.ok(Math.abs((await top()) - was) < 2, `the line that was pressed moved from ${was} to ${await top()}`);
     assert.deepEqual(explorerRequests, []);
 
     await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
@@ -193,9 +200,53 @@ describe('the page without 3D', () => {
     assert.equal(await questions.locator('option').count(), 42);
     assert.equal(await page.getByLabel('First run').locator('option').count(), 4);
     await questions.selectOption('abstain-hsa');
-    assert.deepEqual(await page.locator('.outcome').allTextContents(), ['Correctly refused', 'Answered outside the corpus']);
+    assert.deepEqual(await page.locator('.outcome').allTextContents(), ['Correctly refused', 'Should have refused']);
     assert.equal(explorerRequests.filter((path) => path.endsWith('/recorded-evals.json')).length, 1);
     await clean(p);
+  });
+
+  it('has room for larger type, when the browser is set to it', async () => {
+    for (const type of [20, 24, 32]) {
+      for (const [width, mobile] of [[320, true], [390, true], [1024, false], [1280, false], [1440, false]]) {
+        const p = await openPage(h, { viewport: { width, height: 800 }, mobile, dpr: 1, type });
+        await p.page.goto(h.base, { waitUntil: 'load' });
+        await p.page.evaluate(() => document.fonts.ready);
+        const m = await p.page.evaluate(() => {
+          // the words in the bar, from left to right
+          const words = [...document.querySelectorAll('.bar-name, .sections a, .bar-tools > *')].map((el) => el.getBoundingClientRect()).filter((r) => r.width);
+          const touching = words.flatMap((a, i) => words.slice(i + 1).filter((b) => a.left < b.right - 9 && b.left < a.right - 9 && a.top < b.bottom - 9 && b.top < a.bottom - 9));
+          return { type: getComputedStyle(document.documentElement).fontSize, wide: document.documentElement.scrollWidth, words: words.length, touching: touching.length };
+        });
+        assert.equal(m.type, `${type}px`);
+        assert.ok(m.words >= 7, `${m.words} words in the bar`);
+        assert.ok(m.wide <= width + 1, `${type}px type: the page is ${m.wide}px wide in a window of ${width}px`);
+        assert.equal(m.touching, 0, `${type}px type at ${width}px: words of the bar lie on each other`);
+        await clean(p);
+      }
+    }
+  });
+
+  it('is what a Windows contrast theme gets, in its own colors', async () => {
+    const p = await openPage(h, { viewport: DESKTOP, forcedColors: 'active' });
+    const { page } = p;
+    await page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.flat), 'forced-colors');
+    assert.deepEqual(await complete(page), COMPLETE);
+    // without an edge of its own a key would look like plain text
+    assert.notEqual(await page.locator('.hero .key').first().evaluate((el) => getComputedStyle(el).borderTopWidth), '0px');
+    await clean(p);
+  });
+
+  it('prints in dark ink on white, by day and by night', async () => {
+    for (const night of [false, true]) {
+      const p = await openPage(h, { viewport: DESKTOP });
+      const { page } = p;
+      await page.goto(h.base, { waitUntil: 'load' });
+      if (night) await page.getByRole('button', { name: 'Night colors' }).click();
+      await page.emulateMedia({ media: 'print' });
+      assert.deepEqual(await printed(page), []);
+      await clean(p);
+    }
   });
 
   it('shows the not-found page for an address that does not exist', async () => {

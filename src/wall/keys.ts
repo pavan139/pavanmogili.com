@@ -24,6 +24,8 @@ interface Key {
   lines: string[];
   pitch: number;
   up: Spring;
+  /** seconds it still goes down for: a quick tap is a whole press too */
+  left: number;
 }
 interface Fader {
   el: HTMLInputElement;
@@ -36,6 +38,8 @@ interface Fader {
 /** how far a key stands out, at rest and pressed */
 const UP = 11;
 const DOWN = 3.5;
+/** seconds a press takes to get there */
+const PRESS = 0.24;
 const R = 7;
 /** enamel with little lacquer, so a dark key stays dark under the soft box */
 const CAP = { ...M.white, k: 0.3 };
@@ -93,6 +97,10 @@ export class Keys {
     private readonly stage: Stage,
     private readonly root: HTMLElement,
     private readonly wake: () => void,
+    /** the words on a key have changed, and with them perhaps the place of everything next to it */
+    private readonly changed: () => void,
+    /** a key goes down or comes up, or a slider passes a mark, here on the page */
+    private readonly touched: (what: 'down' | 'up' | 'mark', x: number, y: number) => void,
   ) {
     stage.scene.add(this.group);
     root.addEventListener('pointerdown', (e) => this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]')), { passive: true });
@@ -100,8 +108,14 @@ export class Keys {
     root.addEventListener('keydown', (e) => {
       if (e.key === 'Enter' || e.key === ' ') this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]'));
     });
-    root.addEventListener('keyup', () => this.press(null));
-    root.addEventListener('input', (e) => (e.target as HTMLElement).matches('[data-fader]') && this.wake());
+    // (not on the page: a link inside it takes the focus somewhere else before the key comes up)
+    for (const n of ['keyup', 'blur']) addEventListener(n, () => this.press(null));
+    root.addEventListener('input', (e) => {
+      const f = this.faders.find((q) => q.el === e.target);
+      if (!f) return;
+      this.touched('mark', f.x + f.w * this.share(f.el), f.y);
+      this.wake();
+    });
   }
 
   setNight(on: boolean): void {
@@ -111,6 +125,9 @@ export class Keys {
 
   private press(el: HTMLElement | null): void {
     if (el === this.pressed) return;
+    const k = this.keys.find((q) => q.el === (el ?? this.pressed));
+    if (k) this.touched(el ? 'down' : 'up', k.x, k.y);
+    if (k && el) k.left = PRESS;
     this.pressed = el;
     this.wake();
   }
@@ -133,7 +150,8 @@ export class Keys {
         text: el.textContent!.trim(),
         lines: linesOf(el, css),
         pitch: parseFloat(css.lineHeight),
-        up: old.get(el) ?? new Spring(UP, UP, 900, 0.62),
+        up: old.get(el) ?? new Spring(UP, UP, 420),
+        left: 0,
       };
     });
     const was = new Map(this.faders.map((f) => [f.el, f.at]));
@@ -141,7 +159,7 @@ export class Keys {
       const el = e as HTMLInputElement;
       const r = el.getBoundingClientRect();
       const k = this.share(el);
-      return { el, x: r.left - ox, y: r.top - oy + r.height / 2, w: r.width, at: was.get(el) ?? new Spring(k, k, 700, 0.9) };
+      return { el, x: r.left - ox, y: r.top - oy + r.height / 2, w: r.width, at: was.get(el) ?? new Spring(k, k, 900) };
     });
     const n = this.keys.length;
     if (n && (!this.caps || this.caps.max < n)) {
@@ -191,11 +209,15 @@ export class Keys {
       }
       this.keys.forEach((k, i) => {
         const hover = over && Math.abs(px - k.x) < k.w / 2 && Math.abs(py - k.y) < k.h / 2;
-        k.up.to = this.pressed === k.el ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP;
+        k.up.to = this.pressed === k.el || k.left > 0 ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP;
         const text = k.el.textContent!.trim();
-        if (this.sent && k.up.still && text === k.text) return;
-        if (text !== k.text) k.lines = [text];
-        k.text = text;
+        if (this.sent && k.up.still && k.left <= 0 && text === k.text) return;
+        k.left -= dt;
+        if (text !== k.text) {
+          k.lines = [text];
+          k.text = text;
+          this.changed();
+        }
         moved = true;
         const z = k.up.step(dt);
         caps.at(i, k.x, -k.y, z);

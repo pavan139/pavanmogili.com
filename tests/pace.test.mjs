@@ -39,6 +39,12 @@ function run(pace, { hz = 60, seconds = 20, cost, every }) {
 }
 /** a part of the work is the same at any resolution, the rest goes with the number of pixels */
 const gpu = (fixed, pixels) => (scale) => fixed + pixels * scale ** 2;
+/** the same for a canvas on a sharp screen, where the budget decides how many pixels there are */
+const canvas = (pace, { width, height, dpr, budget }, fixed, full) => {
+  const at = () => pace.ratio(dpr, width, height, budget);
+  const most = at() ** 2;
+  return () => fixed + (full - fixed) * (at() ** 2 / most);
+};
 
 test('a fast machine keeps every pixel', () => {
   for (const hz of [60, 120, 144]) {
@@ -62,6 +68,17 @@ test('a slower one draws fewer pixels until its frames are on time', () => {
   }
 });
 
+test('on a sharp screen a step down is one as well, although the budget has cut the picture before', () => {
+  for (const [width, height, budget] of [[1440, 990, 2.6e6], [1920, 1170, 2.6e6], [2560, 1500, 4.2e6]]) {
+    for (const full of [30, 40, 60]) {
+      const pace = new Pace();
+      const r = run(pace, { seconds: 60, cost: canvas(pace, { width, height, dpr: 2, budget }, 4, full) });
+      assert.equal(r.stopped, 0, `${width}x${height}, ${full} ms at first: gave up`);
+      assert.ok(r.ms < 19, `${width}x${height}, ${full} ms at first: ${r.ms.toFixed(1)} ms a frame in the end`);
+    }
+  }
+});
+
 test('the odd long frame costs no resolution', () => {
   const pace = new Pace();
   const r = run(pace, { cost: gpu(3, 5), every: (ms, t) => (Math.floor(t / 0.4) !== Math.floor((t + ms / 1000) / 0.4) ? 140 : ms) });
@@ -74,6 +91,27 @@ test('a phone that saves power keeps its pixels: it draws 30 frames a second in 
   assert.equal(pace.scale, 1);
   assert.equal(r.stopped, 0);
   assert.ok(r.changes <= 3, `${r.changes} changes`);
+});
+
+test('a slower machine on such a screen ends no coarser than it has to', () => {
+  for (const full of [44, 50, 60, 80]) {
+    const pace = new Pace();
+    const r = run(pace, { hz: 30, seconds: 120, cost: gpu(4, full - 4) });
+    // what still fits into the 33 ms this screen shows a picture for
+    const could = Math.sqrt((1000 / 30 - 4) / (full - 4));
+    assert.equal(r.stopped, 0);
+    // (one picture in eight or so may come late, as on any other screen)
+    assert.ok(r.ms < 39, `${full} ms at first: ${r.ms.toFixed(1)} ms a frame in the end`);
+    assert.ok(pace.scale > could * 0.78, `${full} ms at first: drawn at ${pace.scale.toFixed(2)}, could be ${could.toFixed(2)}`);
+  }
+});
+
+test('a display that only waits for whole refreshes is not taken for one that saves power', () => {
+  // two steps in a row take the same time here, and the third is twice as fast
+  const pace = new Pace();
+  const cost = gpu(4, 36);
+  const r = run(pace, { seconds: 60, cost: (scale) => Math.ceil(cost(scale) / (1000 / 60) - 1e-9) * (1000 / 60) });
+  assert.ok(r.ms < 19, `${r.ms.toFixed(1)} ms a frame, drawn at ${pace.scale.toFixed(2)}`);
 });
 
 test('pixels come back when there is room again', () => {

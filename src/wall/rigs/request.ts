@@ -3,7 +3,7 @@
  *
  * A red carrier rides on two rails past four machines, and each of them puts something on it:
  *
- *  - Sources: three pages drop out of the rack.
+ *  - Sources: three pages are let down out of the rack.
  *  - Model: the layers work one after the other, from the lowest up, and a word comes down the
  *    chute. The pins are the feed-forward units of the small model in src/lm, and they stand as
  *    high as they are active. The words are the first ones it writes when it is given a term
@@ -13,8 +13,8 @@
  *    it together. Then it pushes the gate open.
  *
  * At the end of the track the load moves over to the white shelf: the answer is what the request
- * has picked up on its way. The carrier goes back, and with the next request the answer leaves
- * through the hatch behind the shelf.
+ * has picked up on its way. There everything rests for a moment. With the next request the answer
+ * leaves through the hatch behind the shelf, and the carrier goes back for the first page.
  *
  * Where everything is follows from the clock alone (see `plan`), so nothing can get out of step.
  * A click on a page puts it into the next request, and any click lets this one finish faster.
@@ -24,8 +24,8 @@ import { loadModel } from '../../lm/load';
 import type { StepView } from '../../lm/model';
 import { type Builder, sector } from '../build';
 import type { Print } from '../labels';
-import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule } from '../rig';
-import { Dial, plate, Track } from '../shared';
+import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { Dial, plate, type Spot, Track } from '../shared';
 import { HUE, M } from '../surf';
 
 /** The requests, in turn: the term the model is given, and the pages that are taken (of twelve). */
@@ -38,21 +38,46 @@ const REQUESTS = [
 const PAGES = 3;
 const WORDS = 3;
 
-/** Seconds: until the carrier starts, for each thing a machine does, and at the end of a round. */
-const START = 0.35;
-const DROP = 0.32;
-const THINK = 0.36;
-const SLIDE = 0.3;
-const TURN = 0.5;
-const REACH = 0.32;
-const TEST = 0.45;
-const RISE = 0.25;
-const GATE = 0.4;
-const GIVE = 0.6;
-const SHOW = 0.3;
-const REST = 0.25;
-/** the time the last answer takes to leave */
-const LEAVE = 0.7;
+/** Seconds: until the first request sets off, for each thing a machine does, and at the end of a round. */
+const START = 0.25;
+const LOWER = 0.65;
+const THINK = 0.6;
+const SLIDE = 0.8;
+const TURN = 1.1;
+const REACH = 0.55;
+const TEST = 0.6;
+const GATE = 0.9;
+const GIVE = 0.85;
+const PULL = 0.7;
+const REST = 2;
+/** the carrier sets off this much before what it waits for is down: nobody sees the last of it */
+const HAND = 0.05;
+/** the wave through the pins: from layer to layer, along a layer, and what one pin takes */
+const WAVE = { layer: 0.12, along: 0.2, pin: 0.5 };
+/**
+ * What goes back to its place with the next request, while the carrier is on its way, takes a
+ * second each: the answer through the hatch, the gate, the needle, and one page after the other.
+ */
+const RESET = { answer: 0.1, gate: 0.8, needle: 1.2, page: 1.9, next: 0.15 };
+/** The carrier: px a second at its fastest, and the seconds until it is that fast. Then its long way back. */
+const RIDE = { speed: 430, soft: 0.55 };
+const RETURN = { speed: 540, soft: 1 };
+
+/** The seconds it takes to go this far. */
+const lasting = (px: number, { speed, soft }: typeof RIDE): number => Math.max(0.55, px > speed * soft ? px / speed + soft : 2 * Math.sqrt((px * soft) / speed));
+/**
+ * How much of the way is done after `t` of `time` seconds. Unlike with a ramp, which would be
+ * twice as fast halfway as on average, there is a stretch at an even speed between the slow
+ * start and the slow stop.
+ */
+function glide(t: number, time: number, soft: number): number {
+  const a = Math.min(soft, time / 2);
+  const k = clamp(t, 0, time);
+  // (stopping is starting backwards)
+  const s = Math.min(k, time - k);
+  const part = (s < a ? (s / a) ** 3 * (a - s / 2) : s - a / 2) / (time - a);
+  return k < time / 2 ? part : 1 - part;
+}
 
 /** What the small model writes for a term, and how active its units are at each word. */
 interface Draft {
@@ -187,18 +212,41 @@ async function build(k: Kit): Promise<Rig> {
     ],
     d.bend,
   );
-  /** How far along the track the carrier is when it stands at this x in this row. */
+  /**
+   * Where the carrier is after each px of its way. Around the bends the points lie closer together,
+   * so it takes them slower, and it stands on two axles, so it turns into them little by little.
+   */
+  const path: Spot[] = [];
+  const axle = 15 * u;
+  for (let q = 0; q <= way.length; ) {
+    const [back, front] = [way.at(q - axle), way.at(q + axle)];
+    const a = Math.atan2(front.y - back.y, front.x - back.x);
+    // (it goes left in the second row, which is half a turn to the right here, never to the left)
+    path.push({ x: (back.x + front.x) / 2, y: (back.y + front.y) / 2, z: 0, a: a > 1 ? a - Math.PI * 2 : a });
+    const sight = 60 * u;
+    const [from, here, to] = [way.at(q - sight), way.at(q), way.at(q + sight)];
+    q += 1 / (1 + (0.8 * Math.hypot(from.x + to.x - 2 * here.x, from.y + to.y - 2 * here.y)) / sight);
+  }
+  const along = (c: number): Spot => {
+    const a = path[Math.floor(c)]!;
+    const b = path[Math.floor(c) + 1]!;
+    const k = c % 1;
+    return { x: mix(a.x, b.x, k), y: mix(a.y, b.y, k), z: 0, a: mix(a.a, b.a, k) };
+  };
+  /** How far along its way it is when it stands at this x in this row. */
   const stop = (row: number, x: number): number => {
     let best = 0;
     let near = Infinity;
-    for (let q = 0; q <= way.length; q += 0.5) {
-      const p = way.at(q);
-      const off = Math.hypot(p.x - x, p.y - rows[row]!);
-      if (off < near) [best, near] = [q, off];
+    for (let i = 0; i < path.length - 1; i++) {
+      const off = Math.hypot(path[i]!.x - x, path[i]!.y - rows[row]!);
+      if (off < near) [best, near] = [i, off];
     }
-    return best;
+    // (it stops to the fraction of a px, or what it is given would not fit its place)
+    const { x: at } = path[best]!;
+    return best + clamp((x - at) / (path[best + 1]!.x - at), -0.5, 0.5);
   };
   const home = stop(0, -side);
+  const dock = stop(2, dockX);
   for (const e of [-1, 1]) s.tube(way.line(e * gauge), 3 * u, M.rod, { radial: 10 });
   const ties = Math.floor(way.length / (38 * u));
   for (let i = 0; i <= ties; i++) {
@@ -251,12 +299,10 @@ async function build(k: Kit): Promise<Rig> {
     b.slab(page.w, page.h, 2.4 * u, M.paper, { r: 1.2 * u, bevel: 0.5 * u });
     for (let q = 0; q < 3; q++) b.box(page.w * (q === 2 ? 0.45 : 0.72), 1.8 * u, 0.4, M.gray, { at: [q === 2 ? -page.w * 0.135 : 0, -(1 + q * 6) * u, 2.5 * u], bevel: 0 });
   };
-  /** the front page of every document, and the three that travel */
+  /** the front page of every document: in the rack, on the carrier or on the shelf */
   const fronts = k.copies(docs, sheet);
-  const taken = k.copies(PAGES, sheet);
   const numbers = Array.from({ length: docs }, (_, i) => k.print(String(i + 1), page.px, 700));
   const frontInk = k.prints(docs);
-  const takenInk = k.prints(PAGES);
   /** the middle of the number on a page, from the middle of the page */
   const numberX = (n: Print) => (n.w * page.px) / 2 - page.w / 2 + 4 * u;
   const numberY = page.h / 2 - page.px * 0.7;
@@ -285,8 +331,6 @@ async function build(k: Kit): Promise<Rig> {
     const l = Math.floor(i / units);
     pins.at(i, bandX + ((n % across) - (across - 1) / 2) * step, bandY(l) + ((d.pins.rows - 1) / 2 - Math.floor(n / across)) * step, 0);
   }
-  /** how far up each pin is, 0 to 1.3 */
-  const active = new Float32Array(pins.max);
 
   const chuteTop = d.second[1] - 18 * u;
   const chuteH = chuteTop - d.second[0];
@@ -425,60 +469,76 @@ async function build(k: Kit): Promise<Rig> {
   let now = loads[0]!;
   let last: Load | null = null;
   let clock = 0;
+  let pace = 1;
   let fast = false;
   /** the page that a click asked for */
   let wish = -1;
-  /** the rides of the carrier: from when until when, and from where to where on the track */
-  const rides: { at: number; end: number; from: number; to: number }[] = [];
+  /** the rides of the carrier: from when until when, and from where to where on its way */
+  const rides: { at: number; end: number; from: number; to: number; soft: number }[] = [];
   /** when things begin */
-  const when = { drop: [0, 0, 0], think: [0, 0, 0], turn: 0, reach: 0, test: 0, gate: 0, give: 0, back: 0, end: 0 };
+  const when = { page: [0, 0, 0], think: [0, 0, 0], turn: 0, reach: 0, test: 0, gate: 0, give: 0, back: 0, end: 0 };
 
+  /** What comes down is on its way already while the carrier rolls to its place under it. */
   function plan(): void {
-    let t = START;
-    let place = home;
+    let t = round ? 0 : START;
+    let place = round ? dock : home;
     rides.length = 0;
-    const ride = (to: number, seconds: number) => {
-      rides.push({ at: t, end: t + seconds, from: place, to });
+    const ride = (to: number) => {
+      const how = round && !rides.length ? RETURN : RIDE;
+      const time = lasting(Math.abs(to - place), { speed: how.speed * u, soft: how.soft });
+      rides.push({ at: t, end: t + time, from: place, to, soft: how.soft });
       place = to;
-      t += seconds;
+      t += time;
     };
-    const take = (seconds: number) => (t += seconds) - seconds;
     now.pages.forEach((doc, j) => {
-      ride(stop(0, docX(doc) - pageX(j)), 0.4);
-      when.drop[j] = take(DROP);
+      ride(stop(0, docX(doc) - pageX(j)));
+      when.page[j] = t - 0.3;
+      t = when.page[j]! + LOWER - HAND;
     });
     now.words.forEach((w, j) => {
-      ride(stop(1, d.chute - w.x), j ? 0.24 : 0.85);
-      when.think[j] = take(THINK + SLIDE);
+      ride(stop(1, d.chute - w.x));
+      // (until the carrier has made room, the word before this one is in its way)
+      const down = t + 0.24;
+      when.think[j] = down - SLIDE - THINK;
+      t = down - HAND;
     });
-    ride(stop(1, turretX - piece.x), 0.8);
-    when.turn = take(TURN);
-    when.reach = take(REACH * 2);
-    ride(stop(2, checkX), 0.95);
-    when.test = take(TEST + RISE);
-    when.gate = take(GATE);
-    ride(stop(2, dockX), 0.65);
-    when.give = take(GIVE);
-    take(SHOW);
-    when.back = t;
-    ride(home, 2.35);
-    when.end = t + REST;
+    ride(stop(1, turretX - piece.x));
+    when.reach = t - 0.25;
+    when.turn = when.reach - TURN + HAND;
+    // the head has to be clear of what it leaves
+    t = when.reach + REACH + 0.3;
+    ride(stop(2, checkX));
+    when.test = t - 0.25;
+    when.gate = when.test + TEST;
+    // the arm swings toward the carrier, and is out of its way before it gets there
+    t = when.gate + 0.3;
+    ride(dock);
+    when.give = t - 0.1;
+    when.back = when.give + GIVE + PULL;
+    when.end = when.back + REST;
   }
   plan();
 
   // ------------------------------------------------------------------ drawing it
   /** a page under the pointer comes forward, and one that was clicked stays there; the turret stirs */
-  const near = new Float32Array(docs);
-  let stir = 0;
+  const near = Array.from({ length: docs }, () => new Spring(0, 0, 120));
+  const stir = new Spring(0, 0, 120);
+  /** how far out a pin stands for a word, 0 to 1.3 */
+  const level = (load: Load, w: number, i: number): number => clamp(load.units[(w * layers + Math.floor(i / units)) * ff + (i % units) * d.pins.every]!, 0, 1.3);
 
   function draw(f: Frame, all: boolean): void {
     const t = clock;
     const p = f.pointer;
-    const soft = (x: number, to: number, rate: number) => (all ? to : ease(x, to, rate, f.dt));
+    const soft = (s: Spring, to: number): number => {
+      s.to = to;
+      return all ? s.set(to).x : s.step(f.dt);
+    };
+    /** how much of its way back something has done that sets off at this moment of the round */
+    const reset = (at: number): number => (last ? ramp(at, at + 1, t) : 1);
 
-    let place = home;
-    for (const r of rides) if (t >= r.at) place = mix(r.from, r.to, ramp(r.at, r.end, t));
-    const spot = way.at(place);
+    let place = rides[0]!.from;
+    for (const r of rides) if (t >= r.at) place = mix(r.from, r.to, glide(t - r.at, r.end - r.at, r.soft));
+    const spot = along(place);
     bogie.position.set(spot.x, spot.y, 0);
     bogie.rotation.z = spot.a;
     carrier.position.set(spot.x, spot.y, 0);
@@ -486,68 +546,73 @@ async function build(k: Kit): Promise<Rig> {
     const pushed = over - ramp(when.give + GIVE, when.back, t);
     pusher.position.set(spot.x + (pushed - 0.5) * (car.w - 6 * u), spot.y, 0);
 
-    // The load rides with the carrier until it moves over to the shelf. When the next round
-    // begins it goes back through the hatch, and only then can the machines hand out the parts again.
-    const old = t < LEAVE;
-    const load = old ? last : now;
-    const lx = old ? shelfX : t < when.give ? spot.x : mix(dockX, shelfX, over);
-    const ly = old || t >= when.give ? rows[2] : spot.y;
-    const lz = old ? -ramp(0, LEAVE, t) * 78 * u : 0;
-    const gone = -900;
+    // The load rides with the carrier until it moves over to the shelf. When the next round begins
+    // it goes back through the hatch, and only then can the machines hand out the parts again.
+    const load = last && t < RESET.answer + 1 ? last : now;
+    const old = load !== now;
+    const lx = old ? shelfX : spot.x + (shelfX - dockX) * over;
+    const ly = old ? rows[2] : spot.y;
+    const lz = old ? -reset(RESET.answer) * (wordZ + 40) : 0;
+    /** what a machine gives away grows inside of it, where nobody sees it */
+    const made = old ? 1 : reset(RESET.answer + 1);
 
     // Sources
     for (let i = 0; i < docs; i++) {
       const j = now.pages.indexOf(i);
-      // the page behind it comes forward when the next round begins
-      const there = j >= 0 && t >= when.drop[j]! ? 0 : last?.pages.includes(i) ? ramp(0.1, 0.5, t) : 1;
+      const was = last ? last.pages.indexOf(i) : -1;
+      const at = j < 0 ? Infinity : when.page[j]!;
+      let x = docX(i);
+      let y = docY;
+      let z: number = pageZ;
+      let there = false;
+      if (old && was >= 0) [x, y, z] = [lx + pageX(was), ly + pageY, z + lz];
+      else if (t > at) {
+        // down out of the rack, and only then over to its place, if that is not right under it
+        const down = (t - at) / LOWER;
+        x = mix(x, lx + pageX(j), ramp(0.5, 1, down));
+        y = mix(y, ly + pageY, ramp(0, 1, down));
+      } else {
+        // the page behind one that was taken comes forward through the rack
+        const out = was < 0 ? 1 : reset(RESET.page + (PAGES - 1 - was) * RESET.next);
+        z = out ? mix(-40, z, out) : -900;
+        there = out === 1;
+      }
       const under = p.over && Math.abs(p.x - docX(i)) < docPitch / 2 && p.y > latchY;
-      near[i] = soft(near[i]!, (under || i === wish) && there === 1 ? 5 * u : 0, 12);
-      const z = mix(24 * u, pageZ, there) + near[i]!;
+      z += soft(near[i]!, there && (under || i === wish) ? 5 * u : 0);
       const n = numbers[i]!;
-      fronts.at(i, docX(i), docY, z);
-      frontInk.print(i, n, page.px, docX(i) + numberX(n), docY + numberY, z + 2.4 * u + 0.3);
-      const at = when.drop[j] ?? 0;
-      const drawn = j < 0 ? 0 : ramp(at - 0.12, at, t) - ramp(at + DROP, at + DROP + 0.2, t);
+      fronts.at(i, x, y, z);
+      frontInk.print(i, n, page.px, x + numberX(n), y + numberY, z + 2.4 * u + 0.3);
+      const drawn = j < 0 ? 0 : ramp(at - 0.2, at + 0.3, t) - ramp(at + 0.4, at + 0.9, t);
       latches.at(i, docX(i), latchY, base - 34 * u * drawn);
     }
-    for (let j = 0; j < PAGES; j++) {
-      const on = !!load && (old || t >= when.drop[j]!);
-      const fall = old ? 1 : clamp((t - when.drop[j]!) / DROP);
-      const x = lx + pageX(j);
-      const y = mix(docY, ly + pageY, fall * fall);
-      const n = numbers[load?.pages[j] ?? 0]!;
-      taken.at(j, x, y, on ? pageZ + lz : gone);
-      takenInk.print(j, n, page.px, x + numberX(n), y + numberY, on ? pageZ + lz + 2.4 * u + 0.3 : gone);
-    }
 
-    // Model: layer by layer, the pins take the values of the word that is being written
-    for (let l = 0; l < layers; l++) {
-      let from = last?.units ?? now.units;
-      let w = WORDS - 1;
-      for (let j = 0; j < WORDS; j++) if (t >= when.think[j]! + (l * THINK) / layers) [from, w] = [now.units, j];
-      for (let n = 0; n < units; n++) {
-        const i = l * units + n;
-        const v = soft(active[i]!, clamp(from[(w * layers + l) * ff + n * d.pins.every]!, 0, 1.3), 15);
-        active[i] = v;
-        pins.lift(i, bandZ(l) + bandT + (1.6 + 14 * v) * u);
-        pins.tint(i, HUE.white, clamp(v * 1.6));
+    // Model: a wave goes up through the layers and along each of them toward the chute, and the
+    // pins take the values of the word that is being written
+    for (let i = 0; i < pins.max; i++) {
+      const l = Math.floor(i / units);
+      const wait = l * WAVE.layer + (((i % units) % across) / across) * WAVE.along;
+      let was = level(last ?? now, WORDS - 1, i);
+      let v = was;
+      for (let j = 0; j < WORDS; j++) {
+        const next = level(now, j, i);
+        v += (next - was) * ramp(when.think[j]! + wait, when.think[j]! + wait + WAVE.pin, t);
+        was = next;
       }
+      pins.lift(i, bandZ(l) + bandT + (1.6 + 14 * v) * u);
+      pins.tint(i, HUE.white, clamp(v * 1.6));
     }
-    for (let j = 0; j < WORDS; j++) {
-      const w = load?.words[j];
-      const fall = old ? 1 : clamp((t - when.think[j]! - THINK) / SLIDE);
-      const x = w && fall === 1 ? lx + w.x : d.chute;
-      const y = w ? mix(hopperY, ly + word.h / 2, fall * fall) : hopperY;
-      blocks.at(j, x, y, wordZ + lz);
-      if (!w) continue;
-      blocks.stretch(j, w.w - 18);
+    load.words.forEach((w, j) => {
+      const off = when.think[j]! + THINK;
+      const x = old || t > off + SLIDE - HAND ? lx + w.x : d.chute;
+      const y = mix(hopperY, ly + word.h / 2, old ? 1 : ramp(off, off + SLIDE, t));
+      blocks.at(j, x, y, wordZ + lz, made).stretch(j, w.w - 18);
       if (word.px) blockInk.print(j, w.print, word.px, x, y, wordZ + lz + 8 * u + 0.3);
-    }
+    });
 
     // Tools
     const busy = t > when.turn && t < when.reach + REACH * 2;
-    stir = soft(stir, !busy && p.over && Math.hypot(p.x - turretX, p.y - turretY) < arm ? 0.09 : 0, 10);
-    turret.rotation.z = stir - ((round - 1 + ramp(when.turn, when.turn + TURN, t)) * Math.PI * 2) / 3;
+    const nudge = soft(stir, !busy && p.over && Math.hypot(p.x - turretX, p.y - turretY) < arm ? 0.09 : 0);
+    turret.rotation.z = nudge - ((round - 1 + ramp(when.turn, when.turn + TURN, t)) * Math.PI * 2) / 3;
     const down = ramp(when.reach, when.reach + REACH, t) - ramp(when.reach + REACH, when.reach + REACH * 2, t);
     for (let q = 0; q < heads.length; q++) {
       const a = (q * Math.PI * 2) / 3;
@@ -556,18 +621,22 @@ async function build(k: Kit): Promise<Rig> {
       heads[q]!.position.set(out * Math.sin(a), -out * Math.cos(a), 0);
     }
     // the result is inside the tool until the head has touched the carrier
-    const left = old ? !!last : t >= when.reach + REACH;
-    result.position.set(left ? lx + piece.x : turretX, left ? ly + piece.r : turretY - arm - down * reach, pieceZ + lz);
-    result.visible = left || (!old && t > when.reach);
+    const left = old || t >= when.reach + REACH;
+    const a = turret.rotation.z + (now.tool * Math.PI * 2) / 3;
+    const out = arm + down * reach;
+    result.position.set(left ? lx + piece.x : turretX + out * Math.sin(a), left ? ly + piece.r : turretY - out * Math.cos(a), pieceZ + lz);
+    result.scale.setScalar(made);
 
     // Check
-    const pressed = ramp(when.test, when.test + TEST, t) - ramp(when.test + TEST, when.test + TEST + RISE, t);
+    const pressed = ramp(when.test, when.test + TEST, t) - ramp(when.gate, when.gate + TEST, t);
     spindle.position.y = guideY - pressed * stroke;
-    const held = old ? !!last : t >= when.test + TEST;
-    clamps.position.set(held ? lx : checkX, held ? ly + barY : guideY - pressed * stroke, bar.z + (held ? lz : 0));
+    const held = old || t >= when.gate;
+    clamps.position.set(held ? lx : checkX, held ? ly + barY : guideY - pressed * stroke, bar.z + lz);
+    clamps.scale.setScalar(made);
     // the needle keeps its reading until the next request
-    dial.needle.rotation.z = Dial.angle(0.5 * (old && last ? 1 - ramp(0.1, 0.6, t) : ramp(when.test, when.test + TEST, t)));
-    const open = ramp(when.gate, when.gate + GATE, t) - ramp(when.back + 1, when.back + 1 + GATE, t);
+    const read = last ? 1 - reset(RESET.needle) : 0;
+    dial.needle.rotation.z = Dial.angle(0.5 * (read + ramp(when.test, when.gate, t)));
+    const open = (last ? 1 - reset(RESET.gate) : 0) + ramp(when.gate, when.gate + GATE, t);
     gate.rotation.z = (1 - open) * (Math.PI / 2);
     link.position.set(gateX + crank * Math.tan(((open - 0.5) * Math.PI) / 2), rodY, rodZ);
   }
@@ -602,7 +671,9 @@ async function build(k: Kit): Promise<Rig> {
         return false;
       }
       settled = false;
-      clock += f.dt * (fast ? 3 : 1);
+      // (after a click it runs at up to twice the speed)
+      pace = ease(pace, fast ? 2 : 1, 2.5, f.dt);
+      clock += f.dt * pace;
       if (clock > when.end) follow();
       draw(f, first);
       first = false;
@@ -612,6 +683,8 @@ async function build(k: Kit): Promise<Rig> {
       fast = true;
       const doc = Math.round((x - docX(0)) / docPitch);
       if (y > latchY && doc >= 0 && doc < docs) wish = doc;
+      // at rest there is nothing to wait for
+      if (clock > when.back) clock = when.end;
     },
   };
 }

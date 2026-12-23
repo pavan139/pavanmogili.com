@@ -5,7 +5,7 @@
  */
 import { Group } from 'three';
 import { Builder, discard } from './build';
-import { letter, METRICS } from './glyph';
+import { known, letter, METRICS } from './glyph';
 import { Part } from './parts';
 import { Spring } from './rig';
 import type { Stage } from './stage';
@@ -28,10 +28,13 @@ export class Raised {
   private risen = false;
   /** seconds since it was told to rise */
   private age = -1;
-  readonly top: number;
-  readonly bottom: number;
-  readonly left: number;
-  readonly right: number;
+  /** where its box is, in page px, and where it was when the letters were cut */
+  top: number;
+  bottom: number;
+  left: number;
+  private readonly from: { x: number; y: number };
+  /** what the letters were cut for: as long as this is the same, they only have to be moved */
+  private readonly cut: string;
 
   constructor(
     private readonly stage: Stage,
@@ -45,7 +48,18 @@ export class Raised {
   ) {
     const css = getComputedStyle(el);
     const fs = parseFloat(css.fontSize);
+    const box = el.getBoundingClientRect();
+    this.cut = cutOf(el, box);
+    this.top = box.top - oy;
+    this.bottom = box.bottom - oy;
+    this.left = box.left - ox;
+    this.from = { x: this.left, y: this.top };
     this.depth = Number(el.dataset.raise) ? Number(el.dataset.raise) * fs : fs * 0.2;
+    stage.scene.add(this.group);
+    // A translated page can have letters there is no outline for: then the text itself is shown.
+    const plain = [...el.textContent!].some((ch) => !known(ch));
+    el.classList.toggle('is-plain', plain);
+    if (plain) return;
     const bevel = Math.max(0.6, Math.min(3, fs * 0.014));
     const steps = fs > 90 ? 12 : 7;
     const range = document.createRange();
@@ -76,24 +90,28 @@ export class Raised {
           const part = new Part(b.geometry(), stage.solid);
           part.position.set(mx, -my, 0);
           this.group.add(part);
-          this.letters.push({ part, x: mx, y: my, up: new Spring(0, 0, 90, 0.72), tiltX: new Spring(0, 0, 160, 0.42), tiltY: new Spring(0, 0, 160, 0.42) });
+          this.letters.push({ part, x: mx, y: my, up: new Spring(0, 0, 34), tiltX: new Spring(0, 0, 60), tiltY: new Spring(0, 0, 60) });
         }
       }
     }
     if (all && !all.empty) {
       const part = new Part(all.geometry(), stage.solid);
       this.group.add(part);
-      const r = el.getBoundingClientRect();
-      this.letters.push({ part, x: r.left - ox, y: r.top - oy, up: new Spring(0, 0, 90, 0.8), tiltX: new Spring(0), tiltY: new Spring(0) });
+      this.letters.push({ part, x: this.left, y: this.top, up: new Spring(0, 0, 26), tiltX: new Spring(0), tiltY: new Spring(0) });
     }
     all = null;
-    const r = el.getBoundingClientRect();
-    this.top = r.top - oy;
-    this.bottom = r.bottom - oy;
-    this.left = r.left - ox;
-    this.right = r.right - ox;
     for (const l of this.letters) l.part.scale.z = 0.001;
-    stage.scene.add(this.group);
+  }
+
+  /** The heading is somewhere else on the page now. False: it reads or breaks differently, so cut it again. */
+  follow(ox: number, oy: number): boolean {
+    const box = this.el.getBoundingClientRect();
+    if (cutOf(this.el, box) !== this.cut) return false;
+    this.top = box.top - oy;
+    this.bottom = box.bottom - oy;
+    this.left = box.left - ox;
+    this.group.position.set(this.left - this.from.x, this.from.y - this.top, 0);
+    return true;
   }
 
   /** Take the color the page asks for (ink by day, white by night). */
@@ -119,11 +137,13 @@ export class Raised {
   /** The pointer, in page px; returns false when nothing moved. */
   update(dt: number, px: number, py: number, over: boolean, down: boolean): boolean {
     if (!this.risen) return false;
+    px -= this.group.position.x;
+    py += this.group.position.y;
     this.age += dt;
     let moved = false;
     const reach = this.depth * 3.2;
     this.letters.forEach((l, i) => {
-      const go = this.age > i * 0.045;
+      const go = this.age > i * 0.07;
       l.up.to = go ? 1 : 0;
       if (this.live) {
         // a letter leans away from the pointer that rests on it, like a loose key
@@ -145,11 +165,20 @@ export class Raised {
     return moved;
   }
 
+  /** Is there a letter here that can be pushed in? */
+  holds(px: number, py: number): boolean {
+    const { x, y } = this.group.position;
+    return this.live && this.risen && this.letters.some((l) => Math.hypot(px - x - l.x, py + y - l.y) < this.depth * 3.2 * 0.6);
+  }
+
   dispose(): void {
     for (const l of this.letters) discard(l.part.geometry);
     this.group.removeFromParent();
   }
 }
+
+/** The words of a heading, their size, and the box they were broken into. */
+const cutOf = (el: HTMLElement, box: DOMRect): string => `${el.textContent} ${getComputedStyle(el).fontSize} ${box.width.toFixed(1)}x${box.height.toFixed(1)}`;
 
 /** Built as sign letters are: a satin face in the page's color, and steel around the sides. */
 export const headingSurf: Surf = { ...M.ink, r: 0.5, k: 0.1 };

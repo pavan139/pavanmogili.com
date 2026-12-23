@@ -14,8 +14,8 @@
  */
 import type { V2 } from '../build';
 import { sector, soften, spokeHoles } from '../build';
-import { SIZE, clamp, ease, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips } from '../shared';
+import { SIZE, clamp, mix, ramp, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { Flips, Round } from '../shared';
 import { HUE, M } from '../surf';
 
 const BATCH = 8;
@@ -172,14 +172,15 @@ function build(k: Kit): Rig {
   }
   for (let i = 0; i <= RUN / BATCH; i++) s.box(i % 4 ? 5 : 9, 1.2, 1.2, M.gray, { at: [(COUNTS[0].x + COUNTS[1].x) / 2, FOOT + (i * TALL * BATCH) / RUN, 5.8], bevel: 0 });
   const columns = k.copies(COUNTS.length, (b) => void b.box(14, 4, 14, M.white, { bevel: 1 }));
-  const drums = new Flips(k, COUNTS.length, { w: 36, h: 16, px: 11.5, time: 0.3 });
+  const drums = new Flips(k, COUNTS.length, { w: 36, h: 16, px: 11.5 });
   COUNTS.forEach((c, i) => drums.at(i, c.x, FOOT - 17, 13));
 
   // ------------------------------------------------------------------ where every request is
   // Requests are numbered as they are taken, so number j comes from lane j % 4. Everything about a
   // request follows from its number: these give its times, in seconds of the round on show.
-  let round = RUN / ROUND - 1;
-  const from = (r: number) => (r - round) * END;
+  const clock = new Round(END);
+  clock.n = RUN / ROUND - 1;
+  const from = (r: number) => (r - clock.n) * END;
   const taken = (j: number) => {
     const r = Math.floor(j / ROUND);
     const n = j - r * ROUND;
@@ -253,9 +254,9 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ every part at second c
   const longest = Math.max(...QUEUE);
   /** the columns follow the number of calls */
-  const grown = new Spring(round * 2, round * 2, 60, 1);
+  const grown = new Spring(clock.n * 2, clock.n * 2, 60, 1);
   function pose(c: number): void {
-    const base = round * ROUND;
+    const base = clock.n * ROUND;
     const half = c < FILL[1] ? 0 : 1;
     const next = base + half * BATCH + clamp(Math.floor((c - FILL[half]) / STEP), -1, BATCH - 1);
     const steps = next + ramp(PICK, STEP, c - taken(next));
@@ -282,7 +283,7 @@ function build(k: Kit): Rig {
     }
 
     // a call counts once its bar has closed; after the last one of the run the count starts over
-    let calls = (round % (RUN / ROUND)) * 2;
+    let calls = (clock.n % (RUN / ROUND)) * 2;
     WORKERS.forEach((wx, i) => {
       const down = c - DROP[i]! - FALL;
       if (down > SHUT) calls++;
@@ -296,35 +297,25 @@ function build(k: Kit): Rig {
   pose(0);
   drums.step(0, true);
 
-  let clock = 0;
-  /** a click hurries the clock through the rest of the round; it gathers speed and slows down again */
-  let hurry = false;
-  let pace = 1;
   let settled = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        round = RUN / ROUND - 1;
-        clock = TELLING;
+        clock.n = RUN / ROUND - 1;
+        clock.at = TELLING;
         clear();
       } else {
         settled = false;
-        pace = ease(pace, hurry ? 3 : 1, 9, f.dt);
-        clock += f.dt * pace;
-        if (clock >= END) {
-          clock -= END;
-          hurry = false;
-          round++;
-        }
+        clock.step(f.dt);
       }
       heads.forEach(([x, y], i) => {
         const p = f.pointer;
         nudges[i]!.to = p.over && p.x < x + 10 && Math.abs(p.y - y - Math.tan(SLOPE) * (x - p.x)) < 13 ? 0.35 : 0;
         nudges[i]!.step(f.dt);
       });
-      pose(clock);
+      pose(clock.at);
       const calls = f.calm ? grown.set(grown.to).x : grown.step(f.dt);
       COUNTS.forEach((q, i) => {
         const h = Math.max(0.1, ((calls * BATCH) / q.per / RUN) * TALL);
@@ -334,9 +325,7 @@ function build(k: Kit): Rig {
       return !f.calm;
     },
     press() {
-      const first = FILL[0] - OPEN;
-      if (clock < first) clock = first;
-      else hurry = true;
+      clock.press(FILL[0] - OPEN);
     },
   };
 }

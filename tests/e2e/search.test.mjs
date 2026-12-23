@@ -60,6 +60,41 @@ describe('search', () => {
     assert.equal(a.quotes.length, 0, 'a refusal quotes nothing');
   });
 
+  it('brings the answer into the window', async () => {
+    for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }, { width: 390, height: 844 }]) {
+      await page.setViewportSize(viewport);
+      // as after a click on "Search" in the bar
+      await page.evaluate(() => document.querySelector('#ask').scrollIntoView({ behavior: 'instant' }));
+      await field().fill('How does Raft elect a leader?');
+      await field().press('Enter');
+      await page.waitForFunction(() => {
+        const r = document.querySelector('[data-ask-results] .answer')?.getBoundingClientRect();
+        return r && r.top > 0 && r.bottom <= innerHeight;
+      }, null, { timeout: 5000 });
+    }
+    await page.setViewportSize({ width: 1440, height: 900 });
+  });
+
+  it('says that it could not be loaded, and works when it is asked again', async () => {
+    const q = await openPage(h, { viewport: { width: 1280, height: 800 } });
+    const script = /\/assets\/ui-[^/]*\.js$/;
+    const blocked = [];
+    await q.page.route(script, (route) => {
+      blocked.push(route.request().url());
+      return route.abort('connectionfailed');
+    });
+    await q.page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
+    const input = q.page.getByRole('searchbox');
+    await input.fill('raft');
+    await input.press('Enter');
+    await q.page.waitForSelector('[data-ask-results] .answer-refusal');
+    assert.ok(blocked.length, 'the script of the search was asked for');
+    await q.page.unroute(script);
+    await input.press('Enter');
+    await q.page.waitForSelector('[data-ask-results] .answer');
+    await q.close();
+  });
+
   it('answers every example question', async () => {
     for (const key of await page.locator('[data-ask]').all()) {
       const q = await key.textContent();

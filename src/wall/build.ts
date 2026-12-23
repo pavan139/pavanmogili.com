@@ -253,14 +253,13 @@ export class Builder {
   private s1 = 0;
   private s2 = 0;
   private s3 = 0;
+  /** how many teeth go by in one turn, of its largest gear: this is heard when it turns (ear.ts) */
+  teeth = 0;
 
   constructor(readonly labels: Labels | null = null) {}
 
   get empty(): boolean {
     return this.nv === 0;
-  }
-  get vertices(): number {
-    return this.nv;
   }
 
   /** Runs `fn` in a local frame. */
@@ -663,6 +662,7 @@ export class Builder {
 
   /** A gear standing on z = 0. Its teeth start at angle 0. */
   gear(g: GearSpec, s: Surf, o: Place & { bevel?: number; hubSurf?: Surf } = {}): this {
+    this.teeth = Math.max(this.teeth, g.teeth);
     const m = (2 * g.r) / g.teeth;
     const root = g.r - m * 1.12;
     const rim = g.rim ?? Math.max(4, g.r * 0.12);
@@ -757,7 +757,7 @@ export class Builder {
     return this;
   }
 
-  /** The finished buffer. The builder can be thrown away afterwards. */
+  /** The finished buffer. The builder can be thrown away after that. */
   geometry(): InstancedBufferGeometry {
     const g = new InstancedBufferGeometry();
     const n = this.nv;
@@ -771,6 +771,7 @@ export class Builder {
     // every solid is drawn as copies of itself, if only one: one kind of drawing, one shader
     for (const [name, value] of Object.entries(ONE)) g.setAttribute(name, value);
     g.instanceCount = 1;
+    if (this.teeth) g.userData.teeth = this.teeth;
     return g;
   }
 }

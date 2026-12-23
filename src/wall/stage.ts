@@ -261,10 +261,14 @@ export class Stage {
     }
   }
 
-  /** `ratio` is drawing-buffer pixels per CSS px, before the budget is applied. */
+  /** The most pixels the canvas may have at this quality. */
+  get budget(): number {
+    return this.spec.pixels;
+  }
+
+  /** `ratio` is drawing-buffer pixels per CSS px (see Pace.ratio). */
   resize(width: number, height: number, ratio: number): void {
-    const most = Math.sqrt(this.spec.pixels / (width * height));
-    this.ratio = Math.min(ratio, most);
+    this.ratio = ratio;
     const key = `${width}|${height}|${this.ratio.toFixed(3)}`;
     if (key === this.size) return;
     const old = this.size.split('|');
@@ -302,10 +306,6 @@ export class Stage {
     this.u.uVeilPx.value = s.shadow / 2;
     this.u.uShCell.value = cell / s.shadow;
     this.u.uCapPx.value = s.cap;
-  }
-
-  get pixelRatio(): number {
-    return this.ratio;
   }
 
   private pass(target: WebGLRenderTarget | null, camera: Camera, over: RawShaderMaterial | null, layers: number[], clear?: [number, number, number, number]): void {

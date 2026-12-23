@@ -296,7 +296,7 @@ function build(k: Kit): Rig {
     b.cyl(4, 3.4, M.turned, { at: [0, 0, BLOCK - 0.4], bore: 2, segs: 14, bevel: 0.6 });
   }, desk);
 
-  const counts = new Flips(k, 2, { w: 48, h: 23, px: 17, time: 0.2 });
+  const counts = new Flips(k, 2, { w: 48, h: 23, px: 17 });
   windows.forEach((x, i) => counts.at(i, x, mid, face - 10.5));
 
   // ------------------------------------------------------------------ the maps

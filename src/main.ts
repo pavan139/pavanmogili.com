@@ -1,8 +1,9 @@
 /**
- * Entry. The page is complete before this runs: it adds the two switches in the bar, the search,
+ * Entry. The page is complete before this runs: it adds the switches in the bar, the search,
  * and the 3D wall (src/wall), which is fetched only after the text has been painted.
  *
- * Markers for tests: html.js, html.is-solid (the wall is drawn), html.is-flat (still pictures).
+ * Markers for tests: html.js, html.is-solid (the wall is drawn), html.is-flat (still pictures),
+ * html.is-late (pictures until the 3D arrives).
  */
 import './page/page.css';
 import { device } from './device';
@@ -13,13 +14,13 @@ html.classList.add('js');
 let wall: Wall | null = null;
 
 /** A switch in the bar: the system's setting first, then whatever the visitor says. */
-function choice(el: HTMLButtonElement | null, query: string, words: [string, string], set: (on: boolean, chosen: boolean) => void): void {
+function choice(el: HTMLButtonElement | null, query: string, words: [string, string], names: [string, string], set: (on: boolean, chosen: boolean) => void): void {
   const system = matchMedia(query);
   let on = system.matches;
   let chosen = false;
   const apply = () => {
     // it names what a press will bring
-    if (el) el.textContent = words[on ? 1 : 0];
+    if (el) [el.textContent, el.ariaLabel] = [words[on ? 1 : 0], names[on ? 1 : 0]];
     set(on, chosen);
   };
   system.addEventListener('change', () => {
@@ -37,7 +38,7 @@ function choice(el: HTMLButtonElement | null, query: string, words: [string, str
 
 const lights = document.querySelector<HTMLButtonElement>('[data-lights]');
 if (lights) lights.hidden = false;
-choice(lights, '(prefers-color-scheme: dark)', ['Night', 'Day'], (night, chosen) => {
+choice(lights, '(prefers-color-scheme: dark)', ['Night', 'Day'], ['Night colors', 'Day colors'], (night, chosen) => {
   html.dataset.theme = night ? 'night' : 'day';
   wall?.theme();
   if (!chosen) return;
@@ -49,10 +50,20 @@ choice(lights, '(prefers-color-scheme: dark)', ['Night', 'Day'], (night, chosen)
 // (shown once there is something that moves)
 const motion = document.querySelector<HTMLButtonElement>('[data-motion-switch]');
 let still = false;
-choice(motion, '(prefers-reduced-motion: reduce)', ['Still', 'Motion'], (less) => {
+choice(motion, '(prefers-reduced-motion: reduce)', ['Pause', 'Play'], ['Pause all motion', 'Play all motion'], (less) => {
   still = less;
   html.dataset.motion = less ? 'still' : 'on';
   wall?.setCalm(less);
+});
+
+// Off on every visit until somebody asks for it (and only shown when there is something to hear)
+const sound = document.querySelector<HTMLButtonElement>('[data-sound]');
+let loud = false;
+sound?.addEventListener('click', () => {
+  loud = !loud;
+  sound.textContent = loud ? 'Mute' : 'Sound';
+  sound.ariaLabel = loud ? 'Mute all sound' : 'Turn sound on';
+  wall?.setSound(loud);
 });
 
 // The wall. The first paint belongs to the words: nothing 3D is fetched until the browser has
@@ -68,7 +79,14 @@ const flat = (why: string) => {
 };
 const canvas = document.querySelector<HTMLCanvasElement>('[data-wall]');
 const { quality, pinned, why } = device();
+/** seconds without the first instrument, after which its picture is shown until it is there */
+const LATE = 6;
 if (canvas && quality) {
+  setTimeout(() => {
+    if (!document.querySelector('.is-built')) html.classList.add('is-late');
+  }, LATE * 1000);
+  // (from then on the visitor's own colors count, and a drawing would not follow them)
+  matchMedia('(forced-colors: active)').addEventListener('change', (e) => e.matches && giveUp('forced-colors'));
   painted
     .then(() => Promise.all([import('./wall/page'), document.fonts.ready]))
     .then(async ([m]) => {
@@ -76,7 +94,9 @@ if (canvas && quality) {
       wall = new m.Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp });
       canvas.addEventListener('webglcontextlost', () => giveUp('context-lost'), { once: true });
       await wall.start();
-      if (motion && !html.classList.contains('is-flat')) motion.hidden = false;
+      if (html.classList.contains('is-flat')) return;
+      if (motion) motion.hidden = false;
+      if (sound && 'AudioContext' in window) sound.hidden = false;
       if (pinned) Object.assign(window, { wall }); // for the tests
     })
     .catch((err) => {
@@ -92,6 +112,7 @@ function giveUp(why: string): void {
   wall = null;
   if (canvas) canvas.hidden = true;
   if (motion) motion.hidden = true;
+  if (sound) sound.hidden = true;
   html.classList.remove('is-solid');
   flat(why);
 }
@@ -100,21 +121,33 @@ function giveUp(why: string): void {
 const input = document.querySelector<HTMLInputElement>('#ask-input');
 const form = document.querySelector<HTMLFormElement>('[data-ask-form]');
 if (input && form) {
-  input.disabled = false;
-  form.querySelector('button')!.disabled = false;
+  for (const el of [input, form.querySelector('button')!, ...document.querySelectorAll<HTMLButtonElement>('[data-ask]')]) el.disabled = false;
   let search: Promise<typeof import('./page/search/ui')> | null = null;
-  const load = () => (search ??= import('./page/search/ui'));
+  const load = async () => {
+    try {
+      return await (search ??= import('./page/search/ui'));
+    } catch (err) {
+      // no connection, or a tab from before a deploy: say so, and fetch it again the next time
+      search = null;
+      console.warn('[site] the search could not be loaded', err);
+      const out = document.querySelector<HTMLElement>('[data-ask-results]');
+      if (out) out.innerHTML = `<p class="answer-refusal">${out.dataset.failed}</p>`;
+      return null;
+    }
+  };
   input.addEventListener('focus', () => void load(), { once: true });
   // the wall of tiles under the field follows every letter
-  input.addEventListener('input', () => void load().then((m) => m.follow(input.value)));
+  input.addEventListener('input', () => void load().then((m) => m?.follow(input.value)));
   form.addEventListener('submit', (e) => {
     e.preventDefault();
-    void load().then((m) => m.run(input.value));
+    // (on a phone the keyboard makes room for the answer)
+    if (matchMedia('(pointer: coarse)').matches) input.blur();
+    void load().then((m) => m?.run(input.value));
   });
   document.addEventListener('click', (e) => {
     const example = (e.target as HTMLElement).closest<HTMLElement>('[data-ask]');
     if (!example) return;
     input.value = example.dataset.ask ?? '';
-    void load().then((m) => m.run(input.value));
+    void load().then((m) => m?.run(input.value));
   });
 }

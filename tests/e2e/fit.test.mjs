@@ -28,7 +28,9 @@ const SIZES = [
   { name: 'a large phone', width: 430, height: 932, mobile: true },
   { name: 'a tablet', width: 768, height: 1024, mobile: true },
   { name: 'a tablet on its side', width: 1024, height: 768, mobile: true },
+  { name: 'a large tablet on its side', width: 1180, height: 820, mobile: true },
   { name: 'a small laptop', width: 1280, height: 720, mobile: false },
+  { name: 'an old monitor', width: 1280, height: 960, mobile: false },
   { name: 'a laptop', width: 1440, height: 900, mobile: false },
   { name: 'a desktop', width: 1920, height: 1080, mobile: false },
   { name: 'a large desktop', width: 2560, height: 1440, mobile: false },
@@ -47,11 +49,7 @@ const measure = (page) =>
   page.evaluate(() => {
     // the still pictures reach past their slots on purpose, to leave room for shadows
     for (const el of document.querySelectorAll('.still')) el.hidden = true;
-    // every saved case open at once (they share a name, which allows one)
-    for (const el of document.querySelectorAll('details')) {
-      el.removeAttribute('name');
-      el.open = true;
-    }
+    for (const el of document.querySelectorAll('details')) el.open = true;
     const shown = (el) => {
       const s = getComputedStyle(el);
       const r = el.getBoundingClientRect();

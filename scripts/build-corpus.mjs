@@ -1,14 +1,15 @@
 #!/usr/bin/env node
 /**
- * Builds src/generated/corpus.json for "Ask my work".
+ * Builds src/generated/corpus.json: the passages that the search on the page reads.
  *
  * Input: sources/readmes/<repo>.md, fetched from GitHub with
  *   gh api repos/pavan139/<repo>/readme --jq .content | base64 -d
  * Output: sentences with their repo and section, plus each README as plain text so the
  * browser can check every quote verbatim.
  *
- * Claims listed in the deep review's "README claims that did not reproduce" table are
- * dropped here, so the search can never quote them.
+ * A few sentences are left out, so that the search never quotes them: numbers that did not come
+ * out again when the projects were run a second time, and words the site does not use. LEFT_OUT
+ * says which and why.
  */
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -21,19 +22,17 @@ const OUT = join(ROOT, 'src', 'generated', 'corpus.json');
 /** The profile README is not a project README and carries a job title; leave it out. */
 const SKIP = new Set(['pavan139']);
 
-/** Sentences matching any of these are never indexed. */
-const EXCLUDE = [
-  /82\.9%/, // plandesk "first run" number, not committed (did not reproduce)
-  /2024-edition page for a 2025 question/, // plandesk, only partly reproduced
-  /9\.4288|13\.7142|batched run was slower/i, // servegate single-run timing, direction unstable
-  /292\.9|204\.3|109\.8/, // speculative-decoding absolute timings, machine-specific
-  /times faster/i,
-  /bitwise-identical|bitwise-equivalent|has 40 tests|\*\*40\*\* tests/i, // tool-calling-lab, not CI-verified
-  /exactly[- ]once/i, // never claim it, even negated
-  /leaderboard_old\.pkl/, // count-lineages doc contradiction
-  /--seed 300/, // agent-arena reproduce command
-  /Recall@\d+ of 1\.0\b/, // hard-negative-retrieval: a saturated 1.0 recall must never read as a win (PERF truth gate)
-  /\breal(?:ly)?\b|\bquiet(?:ly)?\b/i, // the site never uses these words (tests/lint/rules.mjs, slop-words)
+/** A sentence that matches one of these is not indexed. */
+const LEFT_OUT = [
+  /82\.9%/, // plandesk: a number from a first run that is not in its repository
+  /2024-edition page for a 2025 question/, // plandesk: an example that came out only in part
+  /292\.9|204\.3|109\.8/, // speculative-decoding: timings of one machine
+  /times faster/i, // the same
+  /bitwise-identical|bitwise-equivalent|has 40 tests|\*\*40\*\* tests/i, // tool-calling-lab: not checked by its own tests
+  /exactly[- ]once/i, // a phrase that promises too much, also where a README argues against it
+  /leaderboard_old\.pkl/, // count-lineages: a file its documents disagree about
+  /--seed 300/, // agent-arena: a command line
+  /\breal(?:ly)?\b|\bquiet(?:ly)?\b/i, // words the site does not use (tests/lint/rules.mjs)
 ];
 
 function plain(md) {
@@ -134,7 +133,7 @@ for (const file of files.sort()) {
       if (s.length < 28 || s.length > 420) continue;
       if (!/[a-z]{3}/.test(s)) continue;
       if (/^(python|pip|go|curl|make|uv|PYTHONPATH|RUN_ML_SMOKE)\b/.test(s)) continue;
-      if (EXCLUDE.some((re) => re.test(s))) {
+      if (LEFT_OUT.some((re) => re.test(s))) {
         dropped++;
         continue;
       }
@@ -147,7 +146,7 @@ for (const file of files.sort()) {
 // docs only need to contain the kept sentences' paragraphs; drop excluded sentences from them
 for (const repo of Object.keys(docs)) {
   let t = docs[repo].text;
-  for (const re of EXCLUDE) {
+  for (const re of LEFT_OUT) {
     t = t
       .split('\n')
       .map((par) =>
@@ -162,5 +161,5 @@ for (const repo of Object.keys(docs)) {
 const kept = passages.filter((p) => docs[p.repo].text.includes(p.text));
 
 mkdirSync(dirname(OUT), { recursive: true });
-writeFileSync(OUT, JSON.stringify({ built: new Date().toISOString().slice(0, 10), passages: kept, docs }));
+writeFileSync(OUT, JSON.stringify({ passages: kept, docs }));
 console.log(`corpus: ${kept.length} sentences from ${Object.keys(docs).length} READMEs (${dropped} excluded claims) -> ${OUT}`);

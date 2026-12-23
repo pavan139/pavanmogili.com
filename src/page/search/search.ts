@@ -1,7 +1,7 @@
 /**
- * "Ask my work": BM25 over sentences from Pavan's READMEs. No model and no server. It only
- * returns sentences that exist verbatim in a README, checks that before showing them, and
- * refuses when nothing scores high enough. PlanDesk's rule, applied to this page.
+ * The search on the page: BM25 over sentences from the project READMEs. No model and no server.
+ * It only returns sentences that stand word for word in a README, checks that before it shows
+ * them, and says so when nothing scores high enough.
  */
 import corpus from '../../generated/corpus.json';
 
@@ -25,7 +25,6 @@ export interface Answer {
   query: string;
   hits: Hit[];
   refused: boolean;
-  searched: number;
   /** how well each passage matches, in the order of the corpus: 0 for not at all */
   scores: Float32Array;
 }
@@ -145,15 +144,17 @@ export function search(query: string, limit = 3): Answer {
   });
   scored.sort((a, b2) => b2.score - a.score);
 
-  const qIdf = [...weights].filter(([, w]) => w === 1).reduce((a, [t]) => a + idf(t), 0);
-  const best = scored[0];
-  // refuse unless the best sentence carries a real share of what was asked
-  const refused = !best || best.score < 3.2 || (qIdf > 0 && best.core / qIdf < 0.34);
+  // a sentence that shares too little with the question is no answer, however often it says the
+  // little it shares
+  const asked = [...weights].filter(([, w]) => w === 1).reduce((a, [t]) => a + idf(t), 0);
+  const fit = scored.filter((s) => s.core >= asked * 0.34);
+  const best = fit[0];
+  const refused = !best || best.score < 3.2;
 
   const hits: Hit[] = [];
   const perRepo = new Map<string, number>();
   if (!refused) {
-    for (const s of scored) {
+    for (const s of fit) {
       if (s.score < best.score * 0.42) break;
       const p = passages[s.i];
       if ((perRepo.get(p.repo) ?? 0) >= 2) continue;
@@ -171,7 +172,7 @@ export function search(query: string, limit = 3): Answer {
       if (hits.length >= limit) break;
     }
   }
-  return { query, hits, refused: refused || !hits.length, searched: N, scores };
+  return { query, hits, refused: refused || !hits.length, scores };
 }
 
 /**

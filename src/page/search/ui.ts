@@ -6,7 +6,7 @@ const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
 export function renderAnswer(a: Answer): string {
   if (!a.query.trim()) return '';
   if (a.refused) {
-    return `<div class="answer-refusal"><p><strong>No passage in the project READMEs matches “${esc(a.query)}”.</strong></p></div>`;
+    return `<div class="answer-refusal"><p><strong>The search found no passage that matches “${esc(a.query)}”.</strong></p></div>`;
   }
   const items = a.hits
     .map(
@@ -28,7 +28,11 @@ let quoted: number[] = [];
 export function run(query: string): void {
   const answer = search(query);
   const out = document.querySelector<HTMLElement>('[data-ask-results]');
-  if (out) out.innerHTML = renderAnswer(answer);
+  if (out) {
+    out.innerHTML = renderAnswer(answer);
+    // it starts below the tiles, which in most windows is out of sight
+    out.querySelector('.answer, .answer-refusal')?.scrollIntoView({ block: 'nearest' });
+  }
   quoted = answer.hits.map((h) => h.at);
   publish({ scores: query.trim() ? answer.scores : null, quoted, answered: true });
 }

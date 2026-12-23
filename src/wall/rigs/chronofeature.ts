@@ -12,8 +12,8 @@
  * feature of that name.
  */
 import { rrect, slot } from '../build';
-import { SIZE, clamp, ease, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
-import { Flips } from '../shared';
+import { SIZE, type Frame, type Kit, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { Flips, Round } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
 const HAPPENED = 10;
@@ -37,32 +37,28 @@ const BLOCK = { w: 54, h: 22, t: 21, z: 8 };
 /** how far a tray comes up to meet the purchase */
 const LIFT = Y.seat - BLOCK.h / 2 - Y.shelf;
 
-/** the gate, in units of time per second, on its way out and back, and per second squared */
-const PACE = { out: 5.2, home: 8, gain: 10 };
-
-/** One step of the play: it is over when everything stands, and `stay` seconds have passed. */
-interface Step {
-  gate: number;
-  /** the tray that comes up */
-  up?: 0 | 1;
-  /** the purchase is on the second tray, and no longer on the rail */
-  taken?: boolean;
-  /** how many of the counts are in */
-  counts?: number;
-  stay: number;
-}
-const PLAY: readonly Step[] = [
-  { gate: START, stay: 0.6 },
-  { gate: DECISIONS[0], stay: 0.25 },
-  { gate: DECISIONS[0], up: 0, stay: 0.75 },
-  { gate: DECISIONS[0], counts: 1, stay: 1.1 },
-  { gate: DECISIONS[1], counts: 1, stay: 0.25 },
-  { gate: DECISIONS[1], up: 1, counts: 1, stay: 0.75 },
-  { gate: DECISIONS[1], taken: true, counts: 2, stay: 3.3 },
-  { gate: DECISIONS[1], up: 1, taken: true, counts: 2, stay: 0.7 },
-  { gate: DECISIONS[1], counts: 2, stay: 0.45 },
-];
-const RESULT = 6;
+/**
+ * The round: from which second to which everything moves. Each thing sets off while the one before
+ * it comes to rest.
+ */
+const PLAY = {
+  /** the gate: to the first decision, on to the second, and home */
+  gate: [[0.4, 2.3], [4.1, 6.8], [13.1, 16.3]],
+  /** the trays, up and down in turn. The second one takes the purchase, and later brings it back */
+  trays: [
+    [[2.2, 3.1], [3.4, 4.3]],
+    [[6.65, 7.55], [7.8, 8.8], [11.3, 12.3], [12.45, 13.35]],
+  ],
+  /** the purchase is on the tray */
+  taken: [7.7, 12.4],
+  /** a count comes in once its tray is up, and clears before the gate is back at its decision */
+  counts: [[3.2, 14.6], [7.9, 13.2]],
+  end: 16.6,
+} as const;
+/** both decisions are made, and everything rests */
+const RESULT = 10;
+/** seconds a bar takes to roll over (see Flips) */
+const ROLL = 0.6;
 
 const PRINT: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
 /** the links are dull, so that the folding gate stays behind what it shuts off */
@@ -132,7 +128,7 @@ function build(k: Kit): Rig {
   });
   const titles = k.prints(2, 'light');
   const titlePrints = DECISIONS.map((time) => k.print(`Decision at ${time}`, 11.5, 600));
-  const counts = new Flips(k, 2, { w: 62, h: 16, px: 12, time: 0.34 });
+  const counts = new Flips(k, 2, { w: 62, h: 16, px: 12 });
 
   // ------------------------------------------------------------------ the gate
   const leafZ = track.z;
@@ -144,7 +140,7 @@ function build(k: Kit): Rig {
     b.slab(26, 15, 20, M.black, { at: [4.5, base.y, base.z + 2], r: 2.5 });
     for (const d of [-1, 1]) b.screw(4.5 + d * 8.5, base.y, base.z + 22, 2, M.steel);
   });
-  const time = new Flips(k, 1, { w: 38, h: 20, px: 14, time: 0.15 });
+  const time = new Flips(k, 1, { w: 38, h: 20, px: 14 });
   // the leaf of the gate: bars that hang from the top rail, joined by links that fold as it opens
   const cells = 9;
   const link = 36;
@@ -175,75 +171,64 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ playing it
-  let at = 0;
-  let clock = 0;
-  let now = START;
-  let speed = 0;
-  const lifts = DECISIONS.map(() => new Spring(0, 0, 60, 1));
-  let near = 0;
+  const round = new Round(PLAY.end);
+  const near = new Spring(0);
 
-  /** The gate gathers speed, holds it, and slows down to stop on its time. */
-  function drive(to: number, dt: number): boolean {
-    const gap = to - now;
-    if (Math.abs(gap) < 0.004) {
-      now = to;
-      speed = 0;
-      return false;
-    }
-    speed = Math.min(speed + PACE.gain * dt, gap > 0 ? PACE.out : PACE.home, Math.sqrt(2 * PACE.gain * Math.abs(gap)));
-    now += Math.sign(gap) * Math.min(Math.abs(gap), speed * dt);
-    return true;
+  /** The time the gate stands at, `t` seconds into the round. */
+  function present(t: number): number {
+    let now = START;
+    PLAY.gate.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * ramp(from, to, t)));
+    return now;
   }
 
-  function draw(f: Frame, all: boolean): void {
-    const step = PLAY[at]!;
-    const x = xAt(now) + AFTER;
+  function draw(f: Frame, dt: number, all: boolean): void {
+    const t = round.at;
+    const x = xAt(present(t)) + AFTER;
     gate.position.x = x;
     fold(x + 9);
+    // the sign sets off early, so that every number is right when it has rolled up
     time.at(0, x + 4.5, track.y, leafZ + 17);
-    time.show(0, String(Math.round(now)));
-    time.step(f.dt, all);
+    time.show(0, String(Math.round(present(t + ROLL))));
+    time.step(dt, all);
 
     // the gate takes the bolt along as it goes by, and pushes it home on its way back
     const reach = seatX + BLOCK.w / 2 + 9;
-    bolt.position.x = clamp(x - reach, 0, 11);
+    bolt.position.x = 11 * ramp(reach - 14, reach + 22, x);
 
-    lifts.forEach((lift, i) => {
-      lift.to = step.up === i ? LIFT : 0;
-      const up = all ? lift.set(lift.to).x : lift.step(f.dt);
+    let up = 0;
+    PLAY.trays.forEach((moves, i) => {
+      up = 0;
+      moves.forEach(([from, to], n) => (up += (n % 2 ? -LIFT : LIFT) * ramp(from, to, t)));
       trays.at(i, trayX[i]!, Y.shelf + up, 0);
       titles.print(i, titlePrints[i]!, 11.5, trayX[i]!, Y.shelf + up - 13, 20.3);
       counts.at(i, trayX[i]!, Y.shelf + up - 31, 20);
-      counts.show(i, (step.counts ?? 0) > i ? COUNTS[i]! : '');
+      const [from, to] = PLAY.counts[i]!;
+      counts.show(i, t > from && t < to ? COUNTS[i]! : '');
     });
-    counts.step(f.dt, all);
+    counts.step(dt, all);
     const over = f.pointer.over && Math.abs(f.pointer.x - seatX) < BLOCK.w / 2 && Math.abs(f.pointer.y - block.position.y) < BLOCK.h / 2;
-    near = ease(near, over ? 3 : 0, 12, f.dt);
-    block.position.set(seatX, step.taken ? Y.shelf + lifts[1]!.x + BLOCK.h / 2 : Y.seat, BLOCK.z + near);
+    near.to = over && !all ? 3 : 0;
+    const taken = t > PLAY.taken[0] && t < PLAY.taken[1];
+    block.position.set(seatX, taken ? Y.shelf + up + BLOCK.h / 2 : Y.seat, BLOCK.z + (all ? near.set(0).x : near.step(dt)));
   }
 
   let fresh = true;
   return {
     update(f) {
       if (f.calm) {
-        at = RESULT;
-        now = PLAY[at]!.gate;
-        draw(f, true);
+        round.at = RESULT;
+        draw(f, 0, true);
         return false;
       }
-      clock += f.dt;
-      const moving = drive(PLAY[at]!.gate, f.dt);
-      const settled = !moving && lifts.every((lift) => Math.abs(lift.to - lift.x) < 0.3);
-      if (settled && clock > PLAY[at]!.stay) {
-        at = (at + 1) % PLAY.length;
-        clock = 0;
-      }
-      draw(f, fresh);
+      draw(f, round.step(f.dt), fresh);
       fresh = false;
       return true;
     },
     press() {
-      clock = PLAY[at]!.stay;
+      // the rest after the second decision is over at once, and what is under way goes on faster
+      const [, down, back] = PLAY.trays[1];
+      if (round.at > down[1] && round.at < back[0]) round.at = back[0];
+      else round.press(PLAY.gate[0][0]);
     },
   };
 }

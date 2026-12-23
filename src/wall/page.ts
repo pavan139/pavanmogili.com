@@ -11,6 +11,7 @@ import { Keys } from './keys';
 import { Pace } from './pace';
 import { Kit, type Frame, type Rig, type RigModule, Spring, clamp, eyeDistance } from './rig';
 import { headingSurf, Raised } from './raise';
+import type { Near, Sound, Touch } from './sound';
 import { Stage, type Quality } from './stage';
 
 const RIGS = import.meta.glob<{ default: RigModule }>('./rigs/*.ts');
@@ -69,11 +70,13 @@ export class Wall {
   private readonly slots: Slot[] = [];
   private raised: Raised[] = [];
   private readonly keys: Keys;
-  private readonly eyeX = new Spring(0, 0, 30, 1);
-  private readonly eyeY = new Spring(0, 0, 30, 1);
+  private readonly eyeX = new Spring(0, 0, 16);
+  private readonly eyeY = new Spring(0, 0, 16);
   private pointer = { x: -1e4, y: -1e4, over: false, down: false };
   private width = 0;
   private height = 0;
+  /** pixels of the screen for each px, when the page was last measured */
+  private sharp = 0;
   private page = 0;
   private over = 0;
   private lastScroll = -1;
@@ -90,6 +93,11 @@ export class Wall {
   /** the next frame is the first after a rest, so the time before it says nothing */
   private rested = true;
   private ended = false;
+  /** the sound is on, what makes it (fetched when it is first switched on), and where it goes */
+  private loud = false;
+  private sound: Sound | null = null;
+  private audio: AudioContext | null = null;
+  private readonly near: (Near & Slot)[] = [];
   private readonly touch = matchMedia('(pointer: coarse)').matches;
   private first = true;
   /** frames drawn (for tests) */
@@ -98,7 +106,7 @@ export class Wall {
   constructor(private readonly o: WallOptions) {
     this.calm = o.calm;
     this.stage = new Stage(o.canvas, o.quality);
-    this.keys = new Keys(this.stage, o.root, () => this.wake());
+    this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x, y) => this.touched(what, x, y));
     this.over = this.touch ? 150 : 100;
     for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) {
       this.slots.push({
@@ -113,7 +121,7 @@ export class Wall {
         kit: null,
         rig: null,
         built: '',
-        rise: new Spring(0, 0, 60, 0.85),
+        rise: new Spring(0, 0, 22),
         frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
         resting: false,
       });
@@ -135,6 +143,11 @@ export class Wall {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
       this.pointer.down = true;
+      if (this.loud) {
+        const box = this.o.root.getBoundingClientRect();
+        const [x, y] = [e.clientX - box.left, e.clientY - box.top];
+        if (this.raised.some((r) => r.group.visible && r.holds(x, y))) this.touched('letter', x, y);
+      }
       this.wake();
     }, { passive: true });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {
@@ -147,9 +160,18 @@ export class Wall {
       this.wake();
     });
     addEventListener('scroll', () => this.wake(), { passive: true });
-    document.addEventListener('visibilitychange', () => (document.hidden ? this.stop() : this.wake()));
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.stop();
+      else this.wake();
+      this.hear();
+    });
     // the page moves under the canvas when text reflows, a fold opens or a picture arrives
     new ResizeObserver(() => this.relayout()).observe(this.o.root);
+    // (a window that only gets taller leaves the page as it is)
+    addEventListener('resize', () => this.relayout());
+    // a browser that translates the page changes the words of its headings
+    const words = new MutationObserver(() => this.relayout());
+    for (const el of this.o.root.querySelectorAll('[data-raise]')) words.observe(el, { childList: true, characterData: true, subtree: true });
     this.o.root.addEventListener('click', (e) => this.click(e));
     this.wake();
   }
@@ -167,10 +189,54 @@ export class Wall {
     r.paint(toHex(getComputedStyle(r.el).getPropertyValue('--letters') || '#1c1d20'));
   }
 
+  /**
+   * The moving parts can be heard, or not. This has to be called from a click: only then does a
+   * browser let a page make sounds. What makes them is fetched the first time.
+   */
+  setSound(on: boolean): void {
+    this.loud = on;
+    if (on && !this.audio) {
+      const audio = (this.audio = new AudioContext());
+      import('./sound').then(
+        ({ Sound }) => {
+          if (this.ended) return;
+          this.sound = new Sound(audio);
+          this.sound.turn(this.loud);
+          // the first thing to be heard, so nobody has to wait to find out whether it works
+          this.sound.touch('down', 0.5, 0.9);
+        },
+        (err) => console.warn('[wall] the sounds could not be fetched', err),
+      );
+    }
+    this.sound?.turn(on);
+    if (on) this.sound?.touch('down', 0.5, 0.9);
+    this.hear();
+  }
+  /** The loudspeaker is only held on to while there is something to hear. */
+  private hear(): void {
+    const { audio } = this;
+    if (!audio || audio.state === 'closed') return;
+    if (this.loud && !document.hidden) void audio.resume();
+    else setTimeout(() => (!this.loud || document.hidden) && audio.state === 'running' && void audio.suspend(), document.hidden ? 0 : 400);
+  }
+  /** One of the page's own controls was touched, here on the page. */
+  private touched(what: Touch, x: number, y: number): void {
+    if (!this.loud || this.audio?.state !== 'running') return;
+    this.sound?.touch(what, (x / this.width) * 2 - 1, 1 - ((y - Math.max(0, this.lastScroll)) / this.height) * 2);
+  }
+
   /** Less motion: instruments show a settled state and stand still. */
   setCalm(calm: boolean): void {
     this.calm = calm;
     for (const s of this.slots) s.resting = false;
+    if (calm) {
+      // whatever is still on its way out of the wall is out now
+      for (const r of this.raised) r.settle();
+      for (const s of this.slots) {
+        s.rise.set(1);
+        if (s.kit) s.kit.root.scale.z = s.kit.scale;
+      }
+    }
     // (some controls come and go with it)
     this.relayout();
   }
@@ -200,13 +266,18 @@ export class Wall {
     if (this.ended) return;
     this.ended = true;
     this.stop();
+    void this.audio?.close();
     for (const s of this.slots) this.drop(s);
     this.stage.dispose();
+    this.o.root.style.background = '';
+    // (it would keep its memory as long as it has a size)
+    this.o.canvas.width = this.o.canvas.height = 1;
   }
 
   wake(): void {
     this.dirty = Math.max(this.dirty, 2);
-    if (this.running || this.ended || document.hidden) return;
+    // (there is nothing to draw on before the page has been measured once)
+    if (this.running || this.ended || document.hidden || !this.height) return;
     this.running = true;
     this.rested = true;
     this.last = performance.now();
@@ -215,6 +286,7 @@ export class Wall {
   private stop(): void {
     cancelAnimationFrame(this.raf);
     this.running = false;
+    this.sound?.rest();
   }
 
   /** (Done in the tick, just before it draws: a canvas that changes size loses its picture.) */
@@ -234,6 +306,9 @@ export class Wall {
     list.forEach((b, i) => (b.bottom = list[i + 1]?.top ?? b.bottom + 900));
     list[0]!.top = -900;
     this.stage.setWall(this.o.root.clientWidth, list);
+    // the same stretches behind the canvas: on a phone, scrolling can get ahead of the drawing
+    const css = (hex: number) => `#${hex.toString(16).padStart(6, '0')}`;
+    this.o.root.style.background = `linear-gradient(${list.map((b) => `${css(b.color)} ${b.top.toFixed(1)}px ${b.bottom.toFixed(1)}px`).join(', ')})`;
   }
 
   /** Measure the page. Cheap enough to run whenever anything might have moved. */
@@ -245,30 +320,32 @@ export class Wall {
     const wide = w !== this.width;
     this.width = w;
     this.page = root.offsetHeight;
-    // a phone's address bar comes and goes: only a clear change of height counts
-    if (wide || Math.abs(h - this.height) > 130 || !this.height) this.height = h;
+    this.sharp = devicePixelRatio;
+    // a phone's address bar comes and goes: only a clear change of height counts there
+    if (wide || Math.abs(h - this.height) > (this.touch ? 130 : 0)) this.height = h;
     const H = Math.min(this.page, this.height + this.over * 2);
-    this.stage.resize(w, H, Math.max(LEAST[this.o.quality], Math.min(devicePixelRatio || 1, 2)) * this.pace.scale);
+    this.stage.resize(w, H, this.pace.ratio(Math.max(LEAST[this.o.quality], Math.min(this.sharp || 1, 2)), w, H, this.stage.budget));
     const c = this.o.canvas;
     c.style.width = `${w}px`;
     c.style.height = `${H}px`;
     this.bands();
 
-    const heads = [...root.querySelectorAll<HTMLElement>('[data-raise]')].filter((e) => e.offsetParent !== null);
-    const same = !wide && heads.length === this.raised.length && this.raised.every((r, i) => {
-      const q = heads[i]!.getBoundingClientRect();
-      return r.el === heads[i] && Math.abs(r.top - (q.top - box.top)) < 0.3 && Math.abs(r.left - (q.left - box.left)) < 0.3;
-    });
-    if (!same) {
-      const up = new Set(this.raised.map((r) => r.el));
-      for (const r of this.raised) r.dispose();
-      this.raised = heads.map((el) => {
+    // cutting a heading out takes time: one that only moved is moved
+    const were = new Map(this.raised.map((r) => [r.el, r]));
+    this.raised = [...root.querySelectorAll<HTMLElement>('[data-raise]')]
+      .filter((e) => e.offsetParent !== null)
+      .map((el) => {
+        const was = were.get(el);
+        if (was?.follow(box.left, box.top)) {
+          were.delete(el);
+          return was;
+        }
         const r = new Raised(this.stage, el, headingSurf, box.left, box.top, el.tagName === 'H1');
         this.colorOf(r);
-        if (up.has(el) || this.calm) r.settle();
+        if (was || this.calm) r.settle();
         return r;
       });
-    }
+    for (const r of were.values()) r.dispose();
 
     this.keys.layout(box.left, box.top);
 
@@ -283,8 +360,9 @@ export class Wall {
     }
     this.lastScroll = -1;
   }
+  /** What an instrument is built for: its size, and how far it is to the edges of the window, where some rails end. */
   private sizeKey(s: Slot): string {
-    return `${Math.round(s.w)}x${Math.round(s.h)}`;
+    return [s.w, s.h, s.x, this.width - s.x - s.w].map(Math.round).join(' ');
   }
   private putAt(s: Slot): void {
     s.kit!.root.position.set(s.x + s.w / 2, -(s.y + s.h / 2), 0);
@@ -311,7 +389,11 @@ export class Wall {
   /** An instrument that cannot be fetched, built or moved makes room for its still picture. */
   private fail(s: Slot, err: unknown): void {
     console.warn(`[wall] ${s.name} is shown as a picture`, err);
-    s.kit?.dispose();
+    try {
+      this.drop(s);
+    } catch {
+      // (what broke once may break again on its way out)
+    }
     s.kit = s.rig = s.mod = null;
     s.state = 'failed';
     s.el.classList.remove('is-built');
@@ -320,6 +402,7 @@ export class Wall {
 
   private async build(s: Slot, mod: RigModule): Promise<void> {
     s.state = 'building';
+    let made: Kit | null = null;
     try {
       const key = this.sizeKey(s);
       const small = !!mod.small && s.w < (mod.breakAt ?? 560);
@@ -327,7 +410,7 @@ export class Wall {
       // a rig without a size of its own is laid out in the slot's own pixels
       const [w0, h0] = size ?? [s.w, s.h];
       const scale = size ? Math.min(s.w / w0, s.h / h0) : 1;
-      const kit = new Kit(this.stage, w0, h0, small, scale, s.el);
+      const kit = (made = new Kit(this.stage, w0, h0, small, scale, s.el));
       kit.left = s.x / scale;
       kit.right = (this.width - s.x - s.w) / scale;
       kit.wake = () => {
@@ -357,6 +440,7 @@ export class Wall {
       // a rig may show controls of its own: measure them too
       this.relayout();
     } catch (err) {
+      if (made !== s.kit) made?.dispose();
       this.fail(s, err);
     }
     this.wake();
@@ -387,7 +471,8 @@ export class Wall {
       if (verdict === 'change') this.stale = true;
     }
     this.rested = false;
-    if (this.stale) {
+    // (a window that was moved to a sharper screen says nothing about it)
+    if (this.stale || devicePixelRatio !== this.sharp) {
       this.stale = false;
       this.layout();
     }
@@ -420,7 +505,7 @@ export class Wall {
       r.group.visible = seen;
       if (!seen) continue;
       if (r.top < scroll + vh * 0.92) r.rise(this.first ? 0.15 : 0);
-      if (r.update(dt, px, py, p.over || (p.down && this.touch), p.down)) busy = true;
+      if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down)) busy = true;
     }
 
     if (this.keys.update(dt, px, py, p.over)) busy = true;
@@ -428,6 +513,7 @@ export class Wall {
     // instruments: fetch and build them before they arrive, move only the ones in the window
     let next: Slot | null = null;
     let nearest = 0.9;
+    this.near.length = 0;
     for (const s of this.slots) {
       if (!s.w) continue;
       // how far it is outside of the window, in windows
@@ -439,6 +525,7 @@ export class Wall {
       const kit = s.kit!;
       kit.root.visible = seen;
       if (!seen) continue;
+      this.near.push(s as Near & Slot);
       const f = s.frame;
       if (s.y < scroll + vh * 0.94) s.rise.to = 1;
       if (!s.rise.still) {
@@ -446,11 +533,13 @@ export class Wall {
         kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt));
       }
       const inside = p.over || p.down;
+      const was = f.pointer.over;
       f.pointer.x = (px - s.x - s.w / 2) / kit.scale;
       f.pointer.y = (s.y + s.h / 2 - py) / kit.scale;
       f.pointer.over = inside && px > s.x && px < s.x + s.w && py > s.y && py < s.y + s.h;
       f.pointer.down = p.down && f.pointer.over;
-      if (f.pointer.over) s.resting = false;
+      // (one more time when the pointer has left: something may have to go back)
+      if (f.pointer.over || was) s.resting = false;
       f.eye.x = (this.width / 2 + this.eyeX.x - s.x - s.w / 2) / kit.scale;
       f.eye.y = (s.y + s.h / 2 - scroll - vh / 2 - this.eyeY.x) / kit.scale;
       f.eye.z = far / kit.scale;
@@ -482,6 +571,8 @@ export class Wall {
     if (this.dirty > 0) {
       this.dirty--;
       this.draw(scroll, vh, far);
+      if (this.loud && !this.calm && !this.paused && this.audio?.state === 'running')
+        this.sound?.listen(dt, this.near, { top: scroll, width: this.width, height: vh, pointer: p.over ? { x: px, y: py } : null });
       if (this.first) {
         const fault = this.stage.fault();
         if (fault) return this.o.giveUp(fault);

@@ -75,6 +75,21 @@ test('the views hold what they say', () => {
   }
 });
 
+test('the third head of layer 4 looks one token back', (t) => {
+  // (README.md says so, and on the first screen its high keys form a diagonal)
+  const head = 3 * heads + 2;
+  let sum = 0;
+  let steps = 0;
+  for (const { term } of concepts) {
+    write(term, ({ pos, attn }) => {
+      sum += attn[head * ctx + pos - 1];
+      steps++;
+    });
+  }
+  t.diagnostic(`${((100 * sum) / steps).toFixed(1)}% of its attention goes there, on average over ${steps} steps`);
+  assert.ok(sum / steps > 0.9);
+});
+
 test('reset forgets everything', () => {
   const run = () => {
     const seen = [];
