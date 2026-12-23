@@ -64,9 +64,9 @@ interface Spec {
   pixels: number;
 }
 const SPEC: Record<Quality, Spec> = {
-  low: { solid: [6, 8, 4, 2], page: 12, shadow: 0.9, cap: 0.4, field: 0.6, soft: 0.2, pixels: 1.3e6 },
-  mid: { solid: [8, 14, 6, 2], page: 16, shadow: 1.1, cap: 0.5, field: 0.9, soft: 0.25, pixels: 2.6e6 },
-  high: { solid: [10, 22, 6, 3], page: 24, shadow: 1.35, cap: 0.6, field: 1.2, soft: 0.33, pixels: 4.2e6 },
+  low: { solid: [8, 9, 4, 2], page: 12, shadow: 0.9, cap: 0.4, field: 0.6, soft: 0.2, pixels: 1.3e6 },
+  mid: { solid: [14, 18, 6, 2], page: 16, shadow: 1.1, cap: 0.5, field: 0.9, soft: 0.25, pixels: 2.6e6 },
+  high: { solid: [20, 30, 6, 3], page: 24, shadow: 1.35, cap: 0.6, field: 1.2, soft: 0.33, pixels: 4.2e6 },
 };
 
 /** Nothing may stand farther out of the page than this. */
@@ -127,6 +127,8 @@ export class Stage {
   /** 0 day, 1 night */
   private dark = -1;
   readonly stats = { ms: 0, calls: 0, triangles: 0 };
+  /** the driver refused a shader (three.js would log it, and draw nothing) */
+  private refused = false;
 
   constructor(canvas: HTMLCanvasElement, readonly quality: Quality) {
     this.spec = SPEC[quality];
@@ -135,6 +137,10 @@ export class Stage {
     r.toneMapping = NoToneMapping;
     r.setPixelRatio(1);
     r.info.autoReset = false;
+    r.debug.onShaderError = (gl, program, vertex, fragment) => {
+      this.refused = true;
+      console.warn('[wall] no shader', gl.getProgramInfoLog(program), gl.getShaderInfoLog(vertex), gl.getShaderInfoLog(fragment));
+    };
     this.renderer = r;
     this.scene.matrixWorldAutoUpdate = true;
 
@@ -324,6 +330,7 @@ export class Stage {
     const t0 = performance.now();
     const { u, spec: s, front, eye } = this;
     this.renderer.info.reset();
+    this.labels.flush(this.renderer);
     u.uEye.value.set(v.eyeX, -v.eyeY, v.eyeZ);
     const y1 = -v.top;
     const y0 = y1 - v.height;
@@ -394,9 +401,27 @@ export class Stage {
     await this.renderer.compileAsync(all, this.front);
   }
 
+  /**
+   * What is wrong with the picture just drawn, or null. A driver can refuse a shader or a render
+   * target without an exception, and the page would go black. Only for the first picture: it
+   * waits for the graphics card.
+   */
+  fault(): string | null {
+    if (this.refused) return 'shader-refused';
+    const gl = this.renderer.getContext();
+    const error = gl.getError();
+    if (error === gl.INVALID_FRAMEBUFFER_OPERATION || error === gl.OUT_OF_MEMORY) return `webgl-error-${error}`;
+    // a column of pixels near the left edge, where the wall is bare: dark by night, never black
+    const { height } = this.renderer.domElement;
+    const column = new Uint8Array(height * 4);
+    gl.readPixels(2, 0, 1, height, gl.RGBA, gl.UNSIGNED_BYTE, column);
+    return column.some((v, i) => i % 4 < 3 && v > 8) ? null : 'black-picture';
+  }
+
   dispose(): void {
     for (const t of [this.shRT, this.backRT, this.poolRT, this.capRT, this.veilRT, this.softRT, this.fieldRT]) t?.dispose();
     for (const e of this.env) e?.dispose();
+    this.labels.dispose();
     this.renderer.dispose();
   }
 }

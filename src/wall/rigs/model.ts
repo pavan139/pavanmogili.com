@@ -11,10 +11,9 @@
  *  - the column on the right: the likeliest next tokens, the likeliest at the bottom.
  *  - the rail: the text so far. The chosen token drops onto its end and is read next.
  */
-import metaUrl from '../../generated/site-lm.json?url';
-import weightsUrl from '../../generated/site-lm.bin?url';
 import { concepts, model as copy } from '../../content';
-import { SiteLm, type LmMeta, type StepView } from '../../lm/model';
+import { loadModel } from '../../lm/load';
+import type { StepView } from '../../lm/model';
 import type { V3 } from '../build';
 import type { Print } from '../labels';
 import { clamp, mix, ramp, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
@@ -48,14 +47,6 @@ interface Tile {
   /** the token's position in the text, -1 for the end tile */
   pos: number;
 }
-
-let loading: Promise<SiteLm> | null = null;
-/** One model for the page: the weights are fetched once. */
-export const loadModel = (): Promise<SiteLm> =>
-  (loading ??= Promise.all([
-    fetch(metaUrl).then((r) => r.json() as Promise<LmMeta>),
-    fetch(weightsUrl).then((r) => r.arrayBuffer()),
-  ]).then(([meta, w]) => new SiteLm(meta, w)));
 
 async function build(k: Kit): Promise<Rig> {
   const lm = await loadModel();

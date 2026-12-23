@@ -41,9 +41,10 @@ export const site = {
   ogImage: 'https://pavanmogili.com/og.png',
   ogImageAlt:
     'Pavan Reddy Mogili, Applied AI Engineer. The name in solid letters beside a working model of a language model.',
-  updated: '2026-12-09',
-  updatedLabel: 'December 9, 2026',
-  themeColor: '#f3f3f3',
+  updated: '2026-12-23',
+  updatedLabel: 'December 23, 2026',
+  /** The browser's own bar: the wall by day and by night (--wall in page.css). */
+  themeColor: { day: '#dfe1e3', night: '#1b1c1f' },
 };
 
 export const person = {
@@ -108,8 +109,8 @@ export const instruments = {
     caption: 'The rack replays one saved test case. It pulls the editions for the year in the question, raises the cited pages, and checks the quotation letter by letter.',
   },
   lineages: {
-    alt: 'A tray holding 1,151 balls, one for each leaderboard entry, with 332 of them in red.',
-    caption: 'Each ball is one leaderboard entry. The 332 red ones share a model family, the 187 dark ones have no family label, and the white ones belong to 126 other families.',
+    alt: 'A tray holding 1,151 balls, one for each leaderboard entry, with 332 of them in red. A caliper under it opens from 1.4 to 2.0.',
+    caption: 'Each ball is one leaderboard entry. The 332 red ones share a model family, the 632 white ones belong to 126 other families, and 187 dark ones have no family label. The caliper shows how much larger the standard errors come out once families are counted.',
   },
   turtledove: {
     alt: 'A phone next to a panel with 32 sockets. The panel stays locked until the approval switch on the phone is thrown.',
@@ -121,14 +122,14 @@ export const instruments = {
   },
   retrieval: {
     alt: 'Small spheres on steel stems, one for each passage, with rods joining a red question to the passages nearest to it.',
-    caption: 'Each sphere is a passage from the project READMEs, placed by its embedding. The rods join a question to the passages nearest to it.',
+    caption: 'Each sphere is a passage from the project READMEs, placed by its embedding. The less similar it is to the question, the darker it goes, and rods join the question to the five nearest.',
   },
   inference: {
     alt: 'A press that checks four drafted word tiles at once and lets the accepted ones through to a tape.',
     caption: 'A small model drafts four tokens and the larger one checks them in a single pass. Accepted tokens move on, and the first rejected one is replaced.',
   },
   agents: {
-    alt: 'A row of tool locks and one key. The key opens the lock it was cut for, a fixed number of times.',
+    alt: 'Two pin tumbler locks, cut open, and a key with a red bow. The key opens the lock it was cut for, a fixed number of times.',
     caption: 'The key is a signed token for one resource and a fixed number of uses. A replayed request and a different resource both leave the bolt shut.',
   },
   evaluation: {
@@ -141,7 +142,7 @@ export const instruments = {
   },
   passages: {
     alt: 'A wall of 675 tiles, one for each passage in the project READMEs. Matching passages stand out in red.',
-    caption: 'Each tile is one of the 675 passages the search reads. Tiles rise with their match, and the ones quoted below turn red.',
+    caption: 'Each tile is one of the 675 passages the search reads. Tiles rise with their match, and the ones it quotes turn red.',
   },
 } satisfies Record<string, Instrument>;
 
@@ -474,7 +475,7 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'temporal-rag',
-        shows: 'Two dials set when a fact applied and when it was known. The records that hold at both stand out.',
+        shows: 'The same question is asked twice, as known in February and as known in March. The correction lies on top of the record it corrects.',
         what: 'It searches facts by when they applied and when they were recorded, cites the matching records, and can decline to return a result.',
         result: 'It found the exact sources in 19 of 19 tests on synthetic facts. Keyword search that favored recent results found 11 of 19.',
       },
@@ -575,7 +576,7 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'agent-regression',
-        shows: 'Faults are planted one type at a time. The check has to stop every one before a release goes out.',
+        shows: 'Faults are planted one type at a time, and the check has to stop all 128 before a release goes out. The even rows are a layout, not the count of each type.',
         what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
         result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
       },
@@ -586,7 +587,7 @@ export const labGroups: LabGroup[] = [
       },
       {
         repo: 'tool-calling-lab',
-        shows: 'Each proposed tool call is run, and the result decides whether it becomes training data.',
+        shows: 'Each proposed tool call is run, and the result decides whether it is kept as a chosen or a rejected example.',
         what: 'It scores tool calls by running them, then uses the results to prepare data for LoRA supervised fine-tuning and direct preference optimization (DPO).',
       },
     ],

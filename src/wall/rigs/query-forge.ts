@@ -209,7 +209,8 @@ function build(k: Kit): Rig {
       for (let c = 0; c < COLUMNS; c++) {
         const i = l * COLUMNS + c;
         const order = l * COLUMNS + (l % 2 ? COLUMNS - 1 - c : c);
-        const on = t < SCAN || wiped ? 0 : clamp(done - order);
+        // (a pin goes down while the head comes over it)
+        const on = t < SCAN || wiped ? 0 : clamp((done - order + 0.6) / 1.6);
         const match = matches(l, c);
         const near = touch * clamp(1 - Math.hypot(f.pointer.x - pinX(c), f.pointer.y - pinY(l)) / 22);
         const pressed = match ? 0 : on * (PIN.up - PIN.pressed);

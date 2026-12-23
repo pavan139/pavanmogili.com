@@ -20,10 +20,18 @@
  * There is no noise anywhere: the sampling patterns are fixed, so nothing shimmers.
  */
 
+/*
+ * Drivers differ, and most are never seen by whoever writes a shader. So: samplers say how precise
+ * they are (the default is low, and phones take it at its word), nothing that needs derivatives is
+ * read inside a loop or a branch, and no power is taken of a number that rounding can push below 0.
+ */
+
 /** Uniforms every pass shares. World units are CSS pixels; z is out of the page. */
 export const COMMON = /* glsl */ `
 precision highp float;
 precision highp int;
+precision highp sampler2D;
+precision highp samplerCube;
 precision highp sampler2DShadow;
 
 uniform vec3 uEye;
@@ -48,6 +56,9 @@ uniform float uCapPx;     // texels per px
 #define PI 3.14159265
 #define PAGE_Z .45        // the page as a receiver of shadows, a hair above itself
 float sq(float x) { return x * x; }
+float pow5(float x) { x = clamp(x, 0., 1.); return x * x * x * x * x; }
+/** The shadow map: 1 where the light arrives, blended between four texels. */
+float inLight(vec2 uv, float z) { return textureLod(uSh, vec3(uv, (uShZ.x - z) * uShZ.y), 0.); }
 vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
 
 vec2 shUv(vec3 p) { return (p.xy - uSlope * p.z) * uShMap.xy + uShMap.zw; }
@@ -59,7 +70,7 @@ vec2 disc(int i, int n, float turn) {
   return r * vec2(cos(a), sin(a));
 }
 
-/** How blurred the shadow on a point at this height is, in px. */
+/** How blurred the shadow on a point at this height is, in px. 0: nothing seems to be in the way. */
 float penumbra(vec2 c, float zr) {
   // who is in the way: anything inside the cone from here to the light
   float sum = 0., cnt = 0.;
@@ -71,7 +82,7 @@ float penumbra(vec2 c, float zr) {
     sum += over * w;
     cnt += w;
   }
-  return cnt > .01 ? clamp(sum / cnt * uSoft, .9, REACH) : .9;
+  return cnt > .01 ? clamp(sum / cnt * uSoft, .9, REACH) : 0.;
 }
 
 /** How much of the key light reaches a point: 0 to 1. */
@@ -85,12 +96,20 @@ float keyLight(vec3 P, vec3 N) {
   vec2 k = uShMap.xy;
   float pen = penumbra(c, zr);
   float lit = 0., wt = 0.;
+  if (pen == 0.) {
+    // out in the light, or beside something thin that the search missed: a close look will do
+    for (int i = 0; i < 5; i++) {
+      vec2 d = disc(i, 5, 2.1) * 1.1;
+      lit += .2 * inLight(c + d * k, zr + clamp(dot(lean, d), -8., 8.));
+    }
+    return lit;
+  }
   for (int i = 0; i < TAPS; i++) {
     vec2 d = disc(i, TAPS, 2.1);
     float g = exp(-1.5 * dot(d, d));
     d *= pen * 1.2;
     float z = zr + clamp(dot(lean, d), -8., 8.);
-    lit += g * texture(uSh, vec3(c + d * k, (uShZ.x - z) * uShZ.y));
+    lit += g * inLight(c + d * k, z);
     wt += g;
   }
   return lit / wt;
@@ -222,8 +241,11 @@ void main() {
   vP = solid(vL);
   vN = facing();
   vLn = normal.xyz;
-  vCol = mix(aCol.rgb, iTint.rgb, iTint.a * aCol.a);
+  float paint = iTint.a * aCol.a;
+  vCol = mix(aCol.rgb, iTint.rgb, paint);
   vS = aSrf;
+  // (a part that turns red loses lacquer, as M.red has less: red has to stay red)
+  vS.z *= 1. - .65 * paint * smoothstep(.1, .5, iTint.r - max(iTint.g, iTint.b));
   vG = int(aSrf.w * 255. / 8.);
   vUv = aUv * iUv.zw + iUv.xy;
   vGlow = iExt.z;
@@ -279,12 +301,13 @@ void main() {
   float rough = vS.x, metal = vS.y, coat = vS.z;
   int G = vG;
   float px = max(length(fwidth(vL)), 1e-4);   // how many units one pixel covers here
+  vec2 ux = dFdx(vUv), uy = dFdy(vUv);
   float fine = clamp(1.6 - px * .8, 0., 1.);
   vec3 emit = vec3(0.);
 #ifdef PRINT
   // printed lettering: ink laid over whatever is underneath
   // (a little more weight than the outline has, which small print on a lit surface needs)
-  float ink = clamp(texture(uAtlas, vUv).r * 1.25 - .06, 0., 1.);
+  float ink = clamp(textureGrad(uAtlas, vUv, ux, uy).r * 1.25 - .06, 0., 1.);
   if (ink < .01) discard;
   G = 0;
 #endif
@@ -313,9 +336,9 @@ void main() {
     base *= .55;
     rough = .25;
   } else if (G == 10) {
-    base = lin(texture(uPic, vUv).rgb);
+    base = lin(textureGrad(uPic, vUv, ux, uy).rgb);
   } else if (G == 11) {
-    vec2 q = vec2(atan(vL.y, vL.x) * length(vL.xy), vL.z);
+    vec2 q = vec2(atan(vL.y, vL.x + 1e-5) * length(vL.xy), vL.z);
     vec2 k = sin(mat2(.7071, .7071, -.7071, .7071) * q * 2.2);
     N = normalize(N + vec3(normalize(vL.xy + 1e-5).yx * vec2(-1., 1.) * k.x, k.y) * .25 * fine);
   }
@@ -344,18 +367,18 @@ void main() {
   vec3 H = normalize(V + uL);
   float nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.);
   float a = clamp(rough * rough + uSoft * .3, .004, 1.);
-  vec3 F = f0 + (1. - f0) * pow(1. - vh, 5.);
+  vec3 F = f0 + (1. - f0) * pow5(1. - vh);
   col += F * ggx(nh, a) * vis(nl, nv, a) * nl * lit * uKey * PI * mix(1., sq(rough * rough / a), .6);
 
   vec3 R = reflect(-V, coat > .05 && metal < .3 ? G0 : N);
   vec2 k = envFit(rough, nv);
   if (metal > .3 || coat < .05) col += mirror(vP, R, rough, open) * (f0 * k.x + k.y);
   if (coat > .05) {
-    float fc = (.04 + .96 * pow(1. - nv, 5.)) * coat;
+    float fc = (.04 + .96 * pow5(1. - nv)) * coat;
     float ca = .012 + uSoft * .3;
     // (the soft box is far brighter than anything painted: held back, or colors would wash out)
     col = col * (1. - fc) + min(mirror(vP, R, .1, open), vec3(4.5)) * fc;
-    col += coat * (.04 + .96 * pow(1. - vh, 5.)) * ggx(nh, ca) * vis(nl, nv, ca) * nl * lit * uKey * PI * .25;
+    col += coat * (.04 + .96 * pow5(1. - vh)) * ggx(nh, ca) * vis(nl, nv, ca) * nl * lit * uKey * PI * .25;
   }
   OUT(col + emit);
 }
@@ -392,7 +415,7 @@ void main() {
   vec3 base = lin(vCol);
   vec3 N = normalize(vN);
   float nl = max(dot(N, uL), 0.);
-  float lit = texture(uSh, vec3(shUv(vP + N), (uShZ.x - vP.z - 1.) * uShZ.y));
+  float lit = inLight(shUv(vP + N), vP.z + 1.);
   vec3 c = vG == 9
     ? base * (vS.x * 8. * vGlow + .3)
     : base * (skyFrom(N) * .8 + uKey * nl * lit) * mix(1., .8, vS.y);
@@ -433,6 +456,7 @@ void main() { vQ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.
 /** The coarse map keeps the highest point of each block, so no thin part is ever missed. */
 export const POOL_FRAG = /* glsl */ `
 precision highp float;
+precision highp sampler2D;
 uniform sampler2D uFrom;
 out vec4 frag;
 void main() {
@@ -448,7 +472,7 @@ export const VEIL_FRAG = /* glsl */ `
 ${COMMON}
 in vec2 vQ;
 out vec4 frag;
-void main() { frag = vec4(1. - texture(uSh, vec3(vQ, (uShZ.x - PAGE_Z) * uShZ.y)), 0., 0., 1.); }
+void main() { frag = vec4(1. - inLight(vQ, PAGE_Z), 0., 0., 1.); }
 `;
 
 /** What changes slowly across the bare page: the light of the room, and how blurred a shadow is. */
@@ -461,7 +485,7 @@ void main() {
   vec2 p = (vQ - uSoftUv.zw) / uSoftUv.xy;
   float open;
   vec3 E = roomLight(vec3(p, 0.), vec3(0., 0., 1.), open);
-  frag = vec4(E, penumbra(shUv(vec3(p, 0.)), PAGE_Z));
+  frag = vec4(E, max(.9, penumbra(shUv(vec3(p, 0.)), PAGE_Z)));
 }
 `;
 
@@ -477,7 +501,7 @@ in vec2 vQ;
 out vec4 frag;
 void main() {
   vec2 p = (vQ - uFieldUv.zw) / uFieldUv.xy;
-  float r = texture(uSoftMap, p * uSoftUv.xy + uSoftUv.zw).a * 1.2;
+  float r = textureLod(uSoftMap, p * uSoftUv.xy + uSoftUv.zw, 0.).a * 1.2;
   vec2 c = shUv(vec3(p, 0.));
   // each sample stands for the area around it: that is how far the map has to be averaged
   float lod = log2(max(r * uVeilPx * 2.1 / sqrt(float(TAPS)), .01));
@@ -489,7 +513,7 @@ void main() {
     vec2 uv = c + d * r * uShMap.xy;
     float dark = 0.;
     if (wide > 0.) dark += wide * textureLod(uVeil, uv, max(lod, 0.)).r;
-    if (wide < 1.) dark += (1. - wide) * (1. - texture(uSh, vec3(uv, (uShZ.x - PAGE_Z) * uShZ.y)));
+    if (wide < 1.) dark += (1. - wide) * (1. - inLight(uv, PAGE_Z));
     sum += g * dark;
     wt += g;
   }
@@ -539,7 +563,7 @@ void main() {
   // satin lacquer: a broad sheen that moves with the eye
   vec3 V = normalize(uEye - vP);
   vec3 H = normalize(V + uL);
-  float fr = .03 + .6 * pow(1. - V.z, 4.);
+  float fr = .03 + .6 * sq(sq(1. - V.z));
   vec3 sheen = (room(reflect(-V, vec3(0., 0., 1.)), .42) - uSky * .8) * fr * .5 + uKey * lit * exp2(-22. * (1. - H.z)) * .02;
   // (held back on a dark wall, where it would wash out the text)
   col += sheen * mix(.28, 1., smoothstep(.01, .4, col.g));
@@ -555,7 +579,7 @@ in vec3 vP;
 in vec3 vC;
 out vec4 frag;
 void main() {
-  float lit = texture(uSh, vec3(shUv(vP), (uShZ.x - 1.) * uShZ.y));
+  float lit = inLight(shUv(vP), 1.);
   frag = vec4(lin(vC) * (uSky * .85 + uKey * uL.z * lit), 0.);
 }
 `;
@@ -576,7 +600,7 @@ void main() {
   vec3 V = normalize(uEye - vP);
   if (dot(N, V) < 0.) N = -N;
   float nv = clamp(dot(N, V), .02, 1.);
-  float F = .04 + .96 * pow(1. - nv, 5.);
+  float F = .04 + .96 * pow5(1. - nv);
   vec3 H = normalize(V + uL);
   vec3 tint = lin(vCol);
   float edge = pow(1. - nv, 2.5);

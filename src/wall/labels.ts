@@ -1,8 +1,11 @@
 /**
- * Printed lettering. Every label on the machine is drawn once into one texture, in white on
- * black; the shader reads it as ink coverage, so the same print can be dark, light or red.
+ * Printed lettering. Every label on the wall is drawn once into one texture, in white on black;
+ * the shader reads it as ink coverage, so the same print can be dark, light or red.
+ *
+ * The texture lives on the graphics card only. A new label is drawn on a small sheet and copied
+ * into its place with the next picture, so a word nobody has seen yet costs next to nothing.
  */
-import { CanvasTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RedFormat } from 'three';
+import { Box2, CanvasTexture, DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, RedFormat, UnsignedByteType, Vector2, type WebGLRenderer } from 'three';
 
 /** A printed line, measured in ems. */
 export interface Print {
@@ -19,87 +22,138 @@ export interface Print {
   v1: number;
 }
 
-const SIZE = 2048;
+/** Room for every label of every instrument: all of them together take about two thirds of it. */
+const WIDTH = 2048;
+const HEIGHT = 4096;
+/** the tallest line */
+const LINE = 128;
 export const FACE = '"Instrument Sans", "Instrument Fallback", system-ui, sans-serif';
 
+/** One row of labels, filled from the left. */
+interface Shelf {
+  y: number;
+  h: number;
+  x: number;
+}
+interface Fresh {
+  x: number;
+  w: number;
+  draw(dx: number): void;
+}
+
 export class Labels {
-  readonly texture: CanvasTexture;
+  readonly texture: DataTexture;
+  private readonly sheet: CanvasTexture;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly made = new Map<string, Print>();
-  private readonly shelves: { y: number; h: number; x: number }[] = [];
+  private readonly shelves: Shelf[] = [];
   private bottom = 0;
+  /** the labels on each shelf that are not in the texture yet; they stand side by side */
+  private readonly fresh = new Map<Shelf, Fresh[]>();
 
   constructor() {
     const canvas = document.createElement('canvas');
-    canvas.width = canvas.height = SIZE;
+    canvas.width = WIDTH;
+    canvas.height = LINE;
     this.ctx = canvas.getContext('2d', { alpha: false })!;
-    this.ctx.fillStyle = '#000';
-    this.ctx.fillRect(0, 0, SIZE, SIZE);
-    const t = new CanvasTexture(canvas);
-    t.format = RedFormat;
+    this.sheet = new CanvasTexture(canvas);
+    const t = new DataTexture(null, WIDTH, HEIGHT, RedFormat, UnsignedByteType);
     t.colorSpace = NoColorSpace;
     t.flipY = false;
+    t.generateMipmaps = true;
     t.minFilter = LinearMipmapLinearFilter;
     t.magFilter = LinearFilter;
     t.anisotropy = 4;
+    // it starts out empty: there is nothing to send over
+    t.source.dataReady = false;
+    t.needsUpdate = true;
     this.texture = t;
   }
 
   /** The print of a line. `px` is the size it will be shown at, in CSS pixels. */
   get(text: string, weight = 600, track = 0, px = 16): Print {
-    // three sizes of type: small print, labels, and headings on the machine
-    const em = px <= 15 ? 32 : px <= 30 ? 52 : 88;
+    // four sizes of type, from small print to headings on a machine
+    const em = px <= 15 ? 32 : px <= 22 ? 42 : px <= 30 ? 54 : 88;
     const key = `${em}|${weight}|${track}|${text}`;
     const hit = this.made.get(key);
     if (hit) return hit;
     const c = this.ctx;
-    c.font = `${weight} ${em}px ${FACE}`;
-    c.letterSpacing = `${track * em}px`;
-    c.textBaseline = 'alphabetic';
-    c.fillStyle = '#fff';
+    const font = `${weight} ${em}px ${FACE}`;
+    const spacing = `${track * em}px`;
+    c.font = font;
+    c.letterSpacing = spacing;
     const w = c.measureText(text).width;
     const pad = Math.ceil(em * 0.12) + 2;
     const top = Math.ceil(em * 0.8);
     const bot = Math.ceil(em * 0.26);
     const bw = Math.ceil(w) + pad * 2;
     const bh = top + bot + pad * 2;
-    const at = this.place(bw, bh);
-    if (!at) {
+    const shelf = this.place(bw, bh);
+    if (!shelf) {
       console.warn('[wall] the label texture is full:', text);
       return { w: w / em, pad: 0, top: 0, bot: 0, u0: 0, v0: 0, u1: 0, v1: 0 };
     }
-    c.fillText(text, at[0] + pad, at[1] + pad + top);
+    const x = shelf.x;
+    shelf.x += bw;
+    if (!this.fresh.has(shelf)) this.fresh.set(shelf, []);
+    this.fresh.get(shelf)!.push({
+      x,
+      w: bw,
+      draw(dx) {
+        c.font = font;
+        c.letterSpacing = spacing;
+        c.fillText(text, dx + pad, pad + top);
+      },
+    });
     const p: Print = {
       w: w / em,
       pad: pad / em,
       top: top / em,
       bot: bot / em,
-      u0: at[0] / SIZE,
-      v0: at[1] / SIZE,
-      u1: (at[0] + pad * 2 + w) / SIZE,
-      v1: (at[1] + bh) / SIZE,
+      u0: x / WIDTH,
+      v0: shelf.y / HEIGHT,
+      u1: (x + pad * 2 + w) / WIDTH,
+      v1: (shelf.y + bh) / HEIGHT,
     };
     this.made.set(key, p);
-    this.texture.needsUpdate = true;
     return p;
   }
 
-  private place(w: number, h: number): [number, number] | null {
-    if (w > SIZE) return null;
-    let best: { y: number; h: number; x: number } | null = null;
-    for (const s of this.shelves) if (s.h >= h && s.h <= h * 1.25 && s.x + w <= SIZE && (!best || s.h < best.h)) best = s;
-    if (!best) {
-      if (this.bottom + h > SIZE) return null;
-      best = { y: this.bottom, h, x: 0 };
-      this.bottom += h;
-      this.shelves.push(best);
+  /** Copies the new labels into the texture. */
+  flush(renderer: WebGLRenderer): void {
+    const c = this.ctx;
+    let left = this.fresh.size;
+    for (const [shelf, row] of this.fresh) {
+      const x0 = row[0]!.x;
+      const w = row.reduce((sum, f) => sum + f.w, 0);
+      c.fillStyle = '#000';
+      c.fillRect(0, 0, w, shelf.h);
+      c.fillStyle = '#fff';
+      for (const f of row) f.draw(f.x - x0);
+      // (the smaller copies are made once, after the last row)
+      this.texture.mipmapsAutoUpdate = --left === 0;
+      renderer.copyTextureToTexture(this.sheet, this.texture, new Box2(new Vector2(0, 0), new Vector2(w, shelf.h)), new Vector2(x0, shelf.y));
     }
-    const x = best.x;
-    best.x += w;
-    return [x, best.y];
+    this.fresh.clear();
   }
 
+  private place(w: number, h: number): Shelf | null {
+    if (w > WIDTH) return null;
+    const open = this.shelves.find((s) => s.h === h && s.x + w <= WIDTH);
+    if (open) return open;
+    if (this.bottom + h > HEIGHT) return null;
+    const shelf = { y: this.bottom, h, x: 0 };
+    this.bottom += h;
+    this.shelves.push(shelf);
+    return shelf;
+  }
+
+  /** The share of the texture that is taken. */
   get used(): number {
-    return this.bottom / SIZE;
+    return this.bottom / HEIGHT;
+  }
+
+  dispose(): void {
+    this.texture.dispose();
   }
 }

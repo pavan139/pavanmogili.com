@@ -42,6 +42,8 @@ function guess(name: string): Quality {
   const memory = nav.deviceMemory ?? 4;
   if (matchMedia('(pointer: coarse)').matches) return /apple/i.test(name) || (memory >= 6 && cores >= 8) ? 'mid' : 'low';
   if (/apple m|nvidia|geforce|rtx|radeon (?:rx|pro)|arc\b/i.test(name)) return 'high';
+  // (Safari calls every one "Apple GPU")
+  if (/apple gpu/i.test(name) && cores >= 8) return 'high';
   return 'mid';
 }
 

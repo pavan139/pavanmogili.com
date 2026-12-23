@@ -650,7 +650,8 @@ input {
 }
 .figure figcaption {
   max-width: 40rem;
-  margin-top: 14px;
+  /* (below the shadow of whatever stands lowest) */
+  margin-top: 26px;
 }
 .slot {
   position: relative;
@@ -698,7 +699,8 @@ input {
   isolation: isolate;
 }
 html:not(.js) .still,
-.is-flat .still {
+.is-flat .still,
+.is-failed > .still {
   display: block;
 }
 /* (there is one picture of each, so the slots keep its shape at every width) */
@@ -952,6 +954,7 @@ html:not(.js) .slot-wide,
 @media (min-width: 1180px) {
   .part {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    align-items: center;
   }
   /* the instrument stays in view while its terms go by */
   .part > .figure {
@@ -1014,7 +1017,7 @@ html:not(.js) .slot-wide,
   color: var(--ink);
 }
 .lab .figure figcaption {
-  margin-top: 8px;
+  margin-top: 16px;
   font-size: 0.875rem;
   line-height: 1.45;
   color: var(--ink-3);

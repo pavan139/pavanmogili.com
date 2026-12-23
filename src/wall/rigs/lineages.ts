@@ -15,7 +15,7 @@
  */
 import { gearOutline, rrect, soften, type V2, type V3 } from '../build';
 import type { Copies } from '../parts';
-import { SIZE, Spring, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { Grain, M, type Surf } from '../surf';
 
@@ -30,10 +30,13 @@ const ERROR = [1.4, 2.0] as const;
 
 /** Seconds that the comb needs for each group, and how much faster it goes back. */
 const SWEEP = [3.7, 1.5, 0.6] as const;
-const BACK = 1.75;
-/** Seconds that the balls lie still, mixed and then sorted. The caliper opens in the second. */
+const BACK = 2;
+/** Seconds that the balls lie still, mixed and then sorted. */
 const MIXED = 0.3;
-const SORTED = 3.1;
+const SORTED = 3;
+/** Seconds that the caliper takes to open or shut, and how long before the comb stops or leaves it begins. */
+const OPENING = 0.95;
+const AHEAD = 0.4;
 
 /** A ball rises, crosses and comes down. All of it takes this long, and more for every place it crosses. */
 const LIFT = 0.24;
@@ -448,14 +451,15 @@ function build(k: Kit): Rig {
   const sets = GROUPS.map((g) => halve(k.copies(g.n, (b) => void b.ball(r, g.surf, { segs: 12 }))));
 
   const measure = caliper(k, bottom - (small ? 9 : 12), bottom - (small ? 9 : 12) + top);
-  const jaws = new Spring(0, 0, 60, 0.95);
   /** how far the pointer reaches */
   const push = small ? 40 : 60;
-  /** how far they are sorted, in seconds of the sweep; its speed; which way it goes, if it does */
+  /** how far they are sorted, in seconds of the sweep; its speed; which way it goes, or for how long it has not */
   let now = 0;
   let speed = 0;
   let going: 1 | 0 | -1 = 0;
   let still = 0;
+  /** how far the caliper is open, 0 to 1 */
+  let open = 0;
 
   function draw(f: Frame, all: boolean): void {
     comb.position.x = combAt(now - leave);
@@ -476,26 +480,23 @@ function build(k: Kit): Rig {
       sets[b.group]!.at(b.i, x, b.y, z + b.up);
     }
     // it opens as the comb arrives, and shuts before the balls are mixed again
-    jaws.to = going >= 0 && now > whole - 0.3 && still < SORTED - 0.45 ? 1 : 0;
-    measure(all ? jaws.set(jaws.to).x : jaws.step(f.dt), f.dt, all);
+    const sorted = going >= 0 && now > whole - AHEAD && still < SORTED - AHEAD;
+    open = clamp(open + (all ? 1 : f.dt / OPENING) * (sorted ? 1 : -1));
+    measure(ramp(0, 1, open), f.dt, all);
   }
 
   return {
     update(f) {
       if (f.calm) {
         now = whole;
-        still = 0;
+        going = speed = still = 0;
         draw(f, true);
         return false;
       }
       if (!going && (still += f.dt) > (now > 0 ? SORTED : MIXED)) going = now > 0 ? -1 : 1;
       speed = ease(speed, going > 0 ? 1 : going * BACK, 7, f.dt);
       now = clamp(now + speed * f.dt, 0, whole);
-      if ((going > 0 && now >= whole) || (going < 0 && now <= 0)) {
-        going = 0;
-        still = 0;
-        speed = 0;
-      }
+      if ((going > 0 && now >= whole) || (going < 0 && now <= 0)) going = speed = still = 0;
       draw(f, false);
       return true;
     },

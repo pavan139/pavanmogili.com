@@ -13,7 +13,7 @@
  */
 import { path } from '../../content';
 import { type Builder, rrect, sector, type V3 } from '../build';
-import { clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { clamp, ease, eyeDistance, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips } from '../shared';
 import { M, type Surf } from '../surf';
 
@@ -48,8 +48,6 @@ const CARRIAGE = { w: 56, h: 28, back: 11, front: 34 };
 const TRAY = { tilt: 0.87, d: 26, t: 8, pitch: 26, lift: 17 };
 /** the pins in a tray: rows, the distance between two of them, and how far they come out */
 const PIN = { rows: 4, pitch: 6, low: 2.2, high: 10.5 };
-/** px from the wall to the eye: about 1200, and twice as far for a visitor who asked for less motion */
-const EYE = 1400;
 /** about how far apart the feet of the rail stand */
 const SPAN = 130;
 /** the carriage's top speed, in px a second */
@@ -110,8 +108,9 @@ function build(k: Kit): Rig {
   const wide = last > 0 && steps[1]!.x > steps[0]!.x + 1;
 
   // ------------------------------------------------------------------ where things go
+  const far = eyeDistance(window.innerHeight);
   /** how far aside a thing at height z has to stand to be seen in front of x */
-  const lean = (x: number, z: number) => (-(x + (k.left - k.right) / 2) * z) / EYE;
+  const lean = (x: number, z: number) => (-(x + (k.left - k.right) / 2) * z) / far;
   /** (narrow) the gap at the edge of the window, 5 px where the carriage appears */
   const edge = 5 + lean(-k.w / 2 - k.left, 24);
   const u = wide ? 1 : clamp((k.left + 36 - edge) / 84, 0.5, 0.8);

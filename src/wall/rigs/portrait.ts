@@ -7,21 +7,19 @@
  * bars, which are closer to the eye, never seem to reach over the photo.
  */
 import { rrect, type V2 } from '../build';
-import { clamp, type Kit, type Rig, type RigModule } from '../rig';
+import { clamp, eyeDistance, type Kit, type Rig, type RigModule } from '../rig';
 import { M } from '../surf';
 
 /** from the wall: the back of the lip, the back of the bars, and their front */
 const Z = { lip: 7, bar: 11, front: 21 };
 /** half the seam between two bars */
 const SEAM = 0.25;
-/** px from the wall to the eye: about 1200, and twice as far for a visitor who asked for less motion */
-const EYE = 1400;
 
 function build(k: Kit): Rig {
   const { w, h, left, right } = k;
   // The eye is in front of the middle of the window, so what stands off the wall appears this
   // much farther out for every px it is away from there.
-  const lean = Z.front / EYE;
+  const lean = Z.front / eyeDistance(window.innerHeight);
   /** the frame's width on each side: less where the window leaves less room beside the photo */
   const wide = clamp(Math.min(left, right) - (lean * (w + left + right)) / 2 - 4, 12, 20);
   const lip = wide * 0.34;

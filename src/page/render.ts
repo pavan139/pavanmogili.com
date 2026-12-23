@@ -45,7 +45,7 @@ function emailLink(label: string, attrs = ''): string {
 }
 
 // ---------------------------------------------------------------------------------------
-// <head> metadata (the head itself is owned by PERF; this is only the content part)
+// <head> metadata (the rest of the head is in index.html)
 // ---------------------------------------------------------------------------------------
 
 export function renderMeta(): string {
@@ -92,7 +92,8 @@ export function renderMeta(): string {
   <link rel="canonical" href="${site.url}">
   <meta name="robots" content="index, follow, max-image-preview:large">
   <meta name="author" content="${esc(person.name)}">
-  <meta name="theme-color" content="${site.themeColor}">
+  <meta name="theme-color" content="${site.themeColor.day}" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="${site.themeColor.night}" media="(prefers-color-scheme: dark)">
   <meta property="og:type" content="profile">
   <meta property="og:site_name" content="${esc(person.name)}">
   <meta property="og:locale" content="en_US">
@@ -130,10 +131,11 @@ type SlotSize = keyof typeof STILL;
  * Where an instrument stands. `rig` is its file in src/wall/rigs. The still picture is only
  * fetched when the page is not drawn in 3D (it is not displayed otherwise).
  */
-function slot(rig: string, size: SlotSize, alt: string, inside = ''): string {
+function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
   const [w, h] = STILL[size];
+  // (drawn or photographed, it is the same instrument: its description belongs to the slot)
   return `<div class="slot slot-${size}" data-rig="${rig}">
-      <img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="${esc(alt)}" loading="lazy" decoding="async">${inside}
+      <img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
     </div>`;
 }
 
@@ -164,7 +166,8 @@ function bar(): string {
   return `<header class="bar" data-bar>
   <a class="bar-name" href="#main">${esc(person.name)}</a>
   <div class="bar-tools">
-    <button class="bar-button" type="button" data-lights hidden>Night</button>
+    <button class="bar-button bar-motion" type="button" data-motion-switch title="Stops or starts all motion on the page" hidden>Still</button>
+    <button class="bar-button bar-lights" type="button" data-lights hidden>Night</button>
     ${emailLink('Email', ' class="bar-link"')}
   </div>
 </header>
@@ -183,7 +186,7 @@ function hero(): string {
       <div class="panel" data-panel hidden>
         <button class="key" type="button" data-key data-model-pause>${esc(model.pause)}</button>
         <button class="key" type="button" data-key data-model-next>${esc(model.next)}</button>
-        <label class="fader"><span>${esc(model.temperature)}</span> <input type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output data-model-heat-value>0</output></label>
+        <div class="fader"><label for="model-heat">${esc(model.temperature)}</label> <input id="model-heat" type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output for="model-heat" data-model-heat-value>0</output></div>
       </div>`;
   return `<section class="hero" data-band aria-labelledby="name">
     <div class="hero-copy">
@@ -333,7 +336,7 @@ function conceptsSection(): string {
 function lab(l: Lab): string {
   return `<li class="lab">
         <figure class="figure">
-          ${slot(l.repo, 's', l.shows)}
+          ${slot(l.repo, 's')}
           <figcaption>${esc(l.shows)}</figcaption>
         </figure>
         <h4><a href="${gh(l.repo)}">${esc(l.repo)}</a></h4>

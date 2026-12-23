@@ -53,9 +53,9 @@ async function main() {
   kit.root.scale.setScalar(scale);
   stage.scene.add(kit.root);
 
-  const f: Frame = { t: 0, dt: 0, seen: num('seen', 0.5), calm: q.get('calm') === '1', night, pointer: { x: num('px', 0), y: num('py', 0), over: q.has('px'), down: false } };
-  const draw = () =>
-    stage.render({ top: 0, width: W, height: H, eyeX: W / 2 + num('ex', 0) * W, eyeY: H / 2 + num('ey', 0) * H, eyeZ: Math.max(H, 700) * 1.35 });
+  const far = Math.max(H, 700) * 1.35;
+  const f: Frame = { t: 0, dt: 0, seen: num('seen', 0.5), calm: q.get('calm') === '1', night, pointer: { x: num('px', 0), y: num('py', 0), over: q.has('px'), down: false }, eye: { x: (num('ex', 0) * W) / scale, y: (-num('ey', 0) * H) / scale, z: far / scale } };
+  const draw = () => stage.render({ top: 0, width: W, height: H, eyeX: W / 2 + num('ex', 0) * W, eyeY: H / 2 + num('ey', 0) * H, eyeZ: far });
   const step = (dt: number) => {
     f.dt = dt;
     f.t += dt;

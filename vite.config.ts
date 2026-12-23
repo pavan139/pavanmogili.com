@@ -41,10 +41,7 @@ export default defineConfig({
   plugins: [staticContent(), bundleReport()],
   build: {
     target: 'es2022',
-    // scripts/profile.mjs builds a variant with hidden source maps outside dist/, so it can
-    // name the source file of every allocation; deploy builds never carry maps
-    outDir: process.env.PERF_OUT || 'dist',
-    sourcemap: process.env.PERF_MAPS === '1' ? 'hidden' : false,
+    outDir: 'dist',
     emptyOutDir: true,
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },

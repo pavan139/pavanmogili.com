@@ -17,7 +17,7 @@
  */
 import data from '../../generated/embedding.json';
 import { circle, rrect } from '../build';
-import { SIZE, Spring, clamp, ease, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, ease, eyeDistance, ramp, seenAt, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -61,7 +61,7 @@ function build(k: Kit): Rig {
 
   // The eye is in front of the middle of the window, so that a tall pin beside it is seen shifted
   // outward. The pins stand a little closer to that point, which makes them fill the plate as seen.
-  const far = Math.max(Math.max(window.innerHeight, 640) * 1.35, 900) / k.scale;
+  const far = eyeDistance(window.innerHeight) / k.scale;
   const middle = (k.right - k.left) / 2;
   const lean = (low + high) / 2 / (far - (low + high) / 2);
   const inside = { w: field.w - (small ? 20 : 28), h: field.h - (small ? 20 : 30) };
@@ -197,16 +197,11 @@ function build(k: Kit): Rig {
    */
   function look(f: Frame): number {
     if (!f.pointer.over) return -1;
-    const middleY = (window.innerHeight / k.scale + k.h) * (0.5 - f.seen);
-    // (the eye follows the pointer a little: see Wall in ../page.ts)
-    const eyeX = middle + (f.pointer.x - middle) * 0.16;
-    const eyeY = middleY + (f.pointer.y - middleY) * 0.16;
     let best = -1;
     let least = (r * 2) ** 2;
     for (let i = 0; i < n; i++) {
-      const height = raised[i]! || rest[i]!;
-      const out = height / (far - height);
-      const d = (x[i]! + (x[i]! - eyeX) * out - f.pointer.x) ** 2 + (y[i]! + (y[i]! - eyeY) * out - f.pointer.y) ** 2;
+      const at = seenAt(x[i]!, y[i]!, raised[i]! || rest[i]!, f.eye);
+      const d = (at.x - f.pointer.x) ** 2 + (at.y - f.pointer.y) ** 2;
       if (d >= least) continue;
       least = d;
       best = i;

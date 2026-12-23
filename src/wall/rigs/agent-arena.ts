@@ -14,8 +14,8 @@
  * the other, as in the project's own test. A click on a map puts the wall there.
  */
 import { Group } from 'three';
-import { rrect, type V2, type V3 } from '../build';
-import { clamp, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE } from '../rig';
+import { rrect, type V2 } from '../build';
+import { clamp, type Eye, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE } from '../rig';
 import { Flips } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -161,47 +161,60 @@ function breadthFirst(walls: ReadonlySet<number>): Plan {
 // The instrument
 // ---------------------------------------------------------------------------------------
 
-/** the desk slopes, so that the relief on it shows its sides */
+/**
+ * The desk slopes, so that the relief on it shows its sides. Measured on the slope, with y = 0 in
+ * the middle of the maps: the maps, the rim in front of them, and the one behind, where the gantry
+ * waits.
+ */
 const TILT = 0.36;
-const PITCH = 11.3;
+const PITCH = 11.1;
 const FIELD = N * PITCH;
-const RIM = 14;
-/** middle of the desk top on the page, and its half length up the slope */
-const DESK_Y = 11;
-const DESK_Z = 36;
-const HALF = FIELD / 2 + RIM;
-const DESK_W = 323;
-/** middle of each map */
+const FRONT = -FIELD / 2 - 13;
+const BACK = FIELD / 2 + 27;
+const DESK_W = 316;
+/** where the middle of the maps is on the page, and the middle of each map */
+const DESK_Y = 8;
+const DESK_Z = 35;
 const MAPS = [-(FIELD / 2 + 6.5), FIELD / 2 + 6.5] as const;
 const NAMES = ['D* Lite', 'Breadth-first'] as const;
+/** height of the front with the counters */
+const PANEL = 36;
 
 /** how high a pin stands: nothing known about the cell, known from before, expanded in this round */
 const LOW = 1.5;
 const KEPT = 6;
-const HIGH = 14;
-const PIN = 24;
-const WALL = 14;
-const BLOCK = 17;
-const CORD = 2.7;
+const HIGH = 18;
+const PIN = 26;
+const WALL = 21;
+const POST = 24;
+const CORD = 2.6;
+/** the most lengths of cord a route takes, with one new wall anywhere on this map */
+const LINKS = 38;
+/** the cells that have a pin: all but the walls, the start and the goal */
+const PINS = Array.from({ length: CELLS }, (_, c) => c).filter((c) => !isWall(c) && c !== START && c !== GOAL);
+
 /**
- * The gantry: one shaft across both maps with an arm for each. How far off the desk the shaft is,
- * how far an arm reaches from it and how far down, and how far back the arms turn to carry a block
+ * The gantry: one shaft across both maps, with an arm for each that carries a block. How high the
+ * shaft is, how far an arm reaches, the size of a block, and how far the arms turn up to carry one
  * and to wait.
  */
-const SHAFT = 27;
+const SHAFT = 34;
 const REACH = 21;
-const DIP = SHAFT - BLOCK - 1.4;
-const CARRY = 1.2;
-const REST_TURN = 1.62;
-/** where the shaft waits */
-const PARK = HALF + 9;
+const BLOCK = 21;
+const CARRY = 1.15;
+const WAIT = 1.62;
+const PARK = FIELD / 2 + 16;
+/** from the shaft down to the foot of a block that stands on the desk */
+const DROP = SHAFT - 1;
+/** how far down the slope the foot of a block is from the shaft that carries it */
+const foot = (turn: number) => REACH * Math.cos(turn) + DROP * Math.sin(turn);
 
-/** expansions a second; cord a second, in cells */
+/** expansions a second, and the speed of the cord in cells a second */
 const RATE = 30;
 const FEED = 48;
-/** seconds before the first round, between the wall and the first expansion, and at the end */
+/** seconds before the first round, from the new wall to the first expansion, and at the end */
 const REST = 0.9;
-const DROP = 0.55;
+const PAUSE = 0.55;
 const HOLD = 2.8;
 
 interface Board {
@@ -212,11 +225,13 @@ interface Board {
   plan: Plan;
   /** expansions shown so far */
   shown: number;
-  /** the route the cord lies along, and how many cells of it lie there now and in the end */
+  /** the route the cord lies along, and how many cells of it are laid */
   route: number[];
   out: number;
-  outTo: number;
 }
+
+const colX = (c: number) => (col(c) - (N - 1) / 2) * PITCH;
+const rowY = (c: number) => ((N - 1) / 2 - row(c)) * PITCH;
 
 function build(k: Kit): Rig {
   const s = k.still;
@@ -224,164 +239,172 @@ function build(k: Kit): Rig {
   desk.position.set(0, DESK_Y, DESK_Z);
   desk.rotation.x = -TILT;
   k.root.add(desk);
-  const tilted = { at: [0, DESK_Y, DESK_Z] as V3, rot: [-TILT, 0, 0] as V3 };
-  /** the point of the desk's face that is `y` up the slope and `z` above it, on the page */
+  /** the point `y` up the slope and `z` above it, on the page */
   const onPage = (y: number, z: number): V2 => [DESK_Y + y * Math.cos(TILT) + z * Math.sin(TILT), DESK_Z - y * Math.sin(TILT) + z * Math.cos(TILT)];
-  const cellX = (side: number, c: number) => MAPS[side]! + (col(c) - (N - 1) / 2) * PITCH;
-  const cellY = (c: number) => ((N - 1) / 2 - row(c)) * PITCH;
 
   // ------------------------------------------------------------------ the desk
-  const [edgeY, edgeZ] = onPage(-HALF, 0);
-  const foot = edgeY - 42;
-  s.in(tilted, (b) => {
-    b.slab(DESK_W, HALF * 2, 7, M.graphite, { at: [0, 0, -7], bevel: 1.2 });
+  const railX = DESK_W / 2 + 3.5;
+  s.in({ at: [0, DESK_Y, DESK_Z], rot: [-TILT, 0, 0] }, (b) => {
+    b.slab(DESK_W, BACK - FRONT, 7, M.graphite, { at: [0, (BACK + FRONT) / 2, -7], bevel: 1.2 });
+    b.box(DESK_W, 1.5, 1.5, M.steel, { at: [0, FRONT + 0.8, 0.2], bevel: 0.5 });
     for (const x of MAPS) {
-      b.label('start', 10.5, { at: [x - FIELD / 2 + 1, -FIELD / 2 - 10.5, 0], ink: 'light', weight: 500 });
-      b.label('goal', 10.5, { at: [x + FIELD / 2 - 1, FIELD / 2 + 3.5, 0], ink: 'light', weight: 500, align: 'right' });
+      b.label('start', 10.5, { at: [x - FIELD / 2 + 1, -FIELD / 2 - 9.5, 0], ink: 'light', weight: 500 });
+      b.label('goal', 10.5, { at: [x + FIELD / 2 - 10, FIELD / 2 + 12, 0], ink: 'light', weight: 500, align: 'right' });
       for (const { c, across, down } of BLOCKS) {
-        b.slab(across * PITCH - 1.4, down * PITCH - 1.4, WALL, M.ink, { at: [x + (col(c) + across / 2 - N / 2) * PITCH, (N / 2 - row(c) - down / 2) * PITCH, 0], bevel: 1.4 });
+        b.slab(across * PITCH - 1.4, down * PITCH - 1.4, WALL, M.rubber, { at: [x + colX(c) + ((across - 1) * PITCH) / 2, rowY(c) - ((down - 1) * PITCH) / 2, 0], bevel: 1.3 });
       }
-      for (const c of [START, GOAL]) b.lathe([[5, 0], [5, 3], [3.6, 4.4], [3.6, 7], [5, 8.4], [5, 10], [0, 10]], M.turned, { at: [x + (col(c) + 0.5 - N / 2) * PITCH, (N / 2 - row(c) - 0.5) * PITCH, 0], bevel: 0.5, segs: 18 });
+      // the posts at the start and the goal, with a neck that the cord is tied to
+      for (const c of [START, GOAL]) b.lathe([[5, 0], [5, POST - 11], [3, POST - 9], [3, POST - 2.6], [5, POST - 2], [5, POST], [0, POST]], M.turned, { at: [x + colX(c), rowY(c), 0], bevel: 0.5, segs: 18 });
     }
+    for (const d of [-1, 1]) b.rod([d * railX, FRONT, 16], [d * railX, BACK - 1, 16], 2.4, M.rod);
   });
-  // the front of the desk, with a window for each counter
-  const face = edgeZ - 1;
-  const windows = MAPS.map((x) => x + FIELD / 2 - 27);
-  const cy = (edgeY + foot) / 2;
-  s.prism(rrect(DESK_W, 42), 12, M.graphite, { at: [0, cy, face - 12], bevel: 1.2, holes: windows.map((x) => rrect(54, 29, 3, x, 0)) });
-  s.box(DESK_W, 42, face - 34, M.black, { at: [0, cy, (face - 34) / 2], bevel: 0 });
+  // the front, with a window for each counter
+  const [edgeY, edgeZ] = onPage(FRONT, 0);
+  const face = edgeZ - 0.6;
+  const mid = edgeY - PANEL / 2;
+  const windows = MAPS.map((x) => x + FIELD / 2 - 26);
+  s.prism(rrect(DESK_W, PANEL), 12, M.graphite, { at: [0, mid, face - 12], bevel: 1.2, holes: windows.map((x) => rrect(52, 27, 3, x, 0)) });
+  s.box(DESK_W, PANEL, face - 34, M.black, { at: [0, mid, (face - 34) / 2], bevel: 0 });
   MAPS.forEach((x, i) => {
-    s.label(NAMES[i]!, 14, { at: [x - FIELD / 2, cy + 3, face], ink: 'light', weight: 700 });
-    s.label('cells expanded', 10.5, { at: [x - FIELD / 2, cy - 12, face], ink: 'light', weight: 500 });
+    s.label(NAMES[i]!, 14, { at: [x - FIELD / 2, mid + 2.5, face], ink: 'light', weight: 700 });
+    s.label('cells expanded', 10.5, { at: [x - FIELD / 2, mid - 11.5, face], ink: 'light', weight: 500 });
   });
-  // the cheeks that carry it, and the rails of the gantry on top of them
-  const cheek: V2[] = [onPage(PARK + 10, 14), onPage(-HALF - 3, 14), [foot - 2, edgeZ + 8], [foot - 2, 0], [onPage(PARK + 10, 14)[0], 0]].map(([y, z]) => [-z!, y!]);
-  for (const d of [-1, 1]) s.prism(cheek, 7, M.black, { at: [(d * (DESK_W + 7)) / 2 - 3.5, 0, 0], rot: [0, Math.PI / 2, 0], bevel: 1.2, back: true });
-  s.in(tilted, (b) => {
-    for (const d of [-1, 1]) b.rod([d * (DESK_W / 2 + 3.5), -HALF, 16], [d * (DESK_W / 2 + 3.5), PARK + 9, 16], 2.4, M.rod);
-  });
+  // the cheeks that carry it all: outlines seen from the side, turned to stand across the page
+  const [topY, topZ] = onPage(BACK, 14);
+  const cheek: V2[] = [[-topZ, topY], [-onPage(FRONT - 3, 14)[1], onPage(FRONT - 3, 14)[0]], [-edgeZ - 8, edgeY - PANEL - 2], [0, edgeY - PANEL - 2], [0, topY]];
+  for (const d of [-1, 1]) s.prism(cheek, 7, M.black, { at: [d * railX - 3.5, 0, 0], rot: [0, Math.PI / 2, 0], bevel: 1.2, back: true });
 
   // ------------------------------------------------------------------ what moves on it
-  const pins = k.copies(CELLS * 2, (b) => void b.prism(rrect(PITCH - 1.5, PITCH - 1.5), PIN, M.white, { bevel: 1.1 }), desk);
+  const pins = k.copies(PINS.length * 2, (b) => void b.prism(rrect(PITCH - 1.5, PITCH - 1.5), PIN, M.white, { bevel: 1.1 }), desk);
   // a length of cord from one cell to the next, round at both ends
   const r = CORD / PITCH;
-  const cord = k.copies(80, (b) => void b.lathe([[0, -r], [CORD * 0.7, -r * 0.7], [CORD, 0], [CORD, 1], [CORD * 0.7, 1 + r * 0.7], [0, 1 + r]], M.red, { bevel: 0, segs: 8 }), desk);
+  const cord = k.copies(LINKS * 2, (b) => void b.lathe([[0, -r], [CORD * 0.7, -r * 0.7], [CORD, 0], [CORD, 1], [CORD * 0.7, 1 + r * 0.7], [0, 1 + r]], M.red, { bevel: 0, segs: 10 }), desk);
   const shaft = k.part((b) => {
-    b.rod([-DESK_W / 2 - 3.5, 0, SHAFT], [DESK_W / 2 + 3.5, 0, SHAFT], 2.8, M.rod);
-    for (const d of [-1, 1]) b.slab(13, 20, 16, M.black, { at: [d * (DESK_W / 2 + 3.5), 0, SHAFT - 10], r: 2.5 });
+    b.rod([-railX, 0, SHAFT], [railX, 0, SHAFT], 2.8, M.rod);
+    for (const d of [-1, 1]) b.slab(13, 19, 22, M.black, { at: [d * railX, 0, SHAFT - 15], r: 2.5 });
   }, undefined, desk);
+  // an arm ends in a cup, which fits over the ring on top of a block
+  const hand = BLOCK - DROP;
   const arms = k.copies(2, (b) => {
-    b.rod([-9, 0, 0], [9, 0, 0], 5.6, M.black, { segs: 16 });
-    b.box(6, REACH - 2, 4, M.steelY, { at: [0, -REACH / 2 - 1, -DIP / 2 + 1.6], rot: [Math.atan2(DIP - 3, REACH - 4), 0, 0], bevel: 0.8 });
-    b.slab(PITCH - 0.6, PITCH - 0.6, 3.4, M.black, { at: [0, -REACH, -DIP], r: 1.6, bevel: 0.7 });
+    b.rod([-9, 0, 0], [9, 0, 0], 5.4, M.black, { segs: 14 });
+    b.box(6.4, REACH - 1, 4, M.steelY, { at: [0, -REACH / 2 - 1, hand / 2 + 2.5], rot: [Math.atan2(-hand - 3, REACH - 3), 0, 0], bevel: 0.8 });
+    b.cyl(5, 5.4, M.turned, { at: [0, -REACH, hand + 0.4], segs: 14, bevel: 0.8 });
   }, desk);
-  const blocks = k.copies(2, (b) => void b.slab(PITCH - 1, PITCH - 1, BLOCK, M.steel, { bevel: 1.3 }), desk);
+  const blocks = k.copies(2, (b) => {
+    b.slab(PITCH - 1, PITCH - 1, BLOCK - 5, M.steel, { bevel: 0.6 });
+    b.slab(PITCH - 0.6, PITCH - 0.6, 5, M.rubber, { at: [0, 0, BLOCK - 5], bevel: 1.2 });
+    b.cyl(4, 3.4, M.turned, { at: [0, 0, BLOCK - 0.4], bore: 2, segs: 14, bevel: 0.6 });
+  }, desk);
 
-  const counts = new Flips(k, 2, { w: 50, h: 24, px: 17, time: 0.2 });
-  windows.forEach((x, i) => counts.at(i, x, cy, face - 11));
+  const counts = new Flips(k, 2, { w: 48, h: 23, px: 17, time: 0.2 });
+  windows.forEach((x, i) => counts.at(i, x, mid, face - 10.5));
 
   // ------------------------------------------------------------------ the maps
-  const walls = new Set<number>();
-  for (let c = 0; c < CELLS; c++) if (MAP[row(c)]![col(c)] === '#') walls.add(c);
+  const walls = new Set(Array.from({ length: CELLS }, (_, c) => c).filter(isWall));
   const planner = new DStarLite(walls);
-  const boards = [planner.plan(), breadthFirst(walls)].map((plan): Board => {
+  const boards = [planner.plan(), breadthFirst(walls)].map((plan, i): Board => {
     const to = new Float32Array(CELLS).fill(LOW);
     for (const w of plan.work) to[w.cell] = KEPT;
-    return { z: to.slice(), v: new Float32Array(CELLS), to, plan, shown: plan.work.length, route: plan.route, out: plan.route.length - 1, outTo: plan.route.length - 1 };
-  });
-  /** cells without a pin: the walls that never move, the start and the goal */
-  const bare = new Set([...walls, START, GOAL]);
-  boards.forEach((_, i) => {
-    for (let c = 0; c < CELLS; c++) pins.at(i * CELLS + c, cellX(i, c), cellY(c), bare.has(c) ? -900 : LOW - PIN);
+    PINS.forEach((c, j) => pins.at(i * PINS.length + j, MAPS[i]! + colX(c), rowY(c), to[c]! - PIN));
+    return { z: to.slice(), v: new Float32Array(CELLS), to, plan, shown: plan.work.length, route: plan.route, out: plan.route.length - 1 };
   });
 
   // ------------------------------------------------------------------ a round
-  /** the gantry: where its arms are on a map, how far up the slope its shaft is, and its turn */
-  const at = { x: 0, y: PARK, turn: REST_TURN };
+  /** the gantry: where on a map it holds the foot of its blocks, and how far its arms are turned up */
+  const at = { x: 0, y: PARK - foot(WAIT), turn: WAIT };
   const from = { ...at };
   /** its moves, one after another: where to, how long, and what happens when it gets there */
   let moves: { x: number; y: number; turn: number; time: number; then?: () => void }[] = [];
   let moved = 0;
-  /** the cell the block stands on, or -1 while the gantry holds it */
+  /** the cell the blocks stand on, or -1 while the gantry holds them */
   let placed = -1;
+  /** the cell of the new wall: as the planners know it, and where it is about to stand */
+  let known = -1;
+  let next = -1;
   let site = -1;
-  /** the cell a visitor chose for the next round */
-  let chosen = -1;
   let clock = 0;
-  /** when the wall came down, and when the last cord was laid */
-  let landedAt = -1;
+  /** when the new wall came down, and when the last cord was laid */
+  let landedAt = Infinity;
   let doneAt = REST - HOLD;
 
-  /** Bring the arms over a cell, or down on it. */
-  const go = (c: number, turn: number, time: number, then?: () => void) => void moves.push({ x: (col(c) - (N - 1) / 2) * PITCH, y: cellY(c) + REACH, turn, time, then });
+  /** One more move for the gantry. A longer way takes more time. */
+  function go(x: number, y: number, turn: number, then?: () => void): void {
+    const last = moves[moves.length - 1] ?? at;
+    moves.push({ x, y, turn, time: 0.4 + Math.hypot(x - last.x, y - last.y) / 200, then });
+  }
+  /** Bring the arms over a cell, let them down on it, and turn them up again. */
+  function visit(c: number, over: (() => void) | undefined, down: () => void): void {
+    go(colX(c), rowY(c), CARRY, over);
+    go(colX(c), rowY(c), 0, down);
+    go(colX(c), rowY(c), CARRY);
+  }
 
-  /** What was high is now known from before. Then the gantry moves the block to its next cell. */
-  function begin(): void {
-    const old = placed;
-    const c = chosen >= 0 ? chosen : SITES[(site = (site + 1) % SITES.length)]!;
-    chosen = -1;
-    landedAt = -1;
-    for (const b of boards) for (let i = 0; i < CELLS; i++) b.to[i] = Math.min(b.to[i]!, KEPT);
+  /** The gantry takes the blocks to this cell. What the last round found is now known from before. */
+  function begin(c: number): void {
+    for (const b of boards) {
+      expand(b, Infinity);
+      for (const p of PINS) b.to[p] = Math.min(b.to[p]!, KEPT);
+    }
     for (const i of [0, 1]) counts.show(i, '0');
+    landedAt = Infinity;
+    next = known;
     moves = [];
     moved = 0;
     Object.assign(from, at);
-    if (old >= 0) {
-      go(old, CARRY, 0.85);
-      go(old, 0, 0.4, () => (placed = -1));
-      go(old, CARRY, 0.35);
-    }
-    go(c, CARRY, old < 0 ? 0.95 : 0.7, () => {
-      // the route ends before the new wall
-      for (const b of boards) if (b.route.includes(c)) b.outTo = b.route.indexOf(c) - 1;
-    });
-    go(c, 0, 0.45, () => land(c, old));
-    go(c, CARRY, 0.35);
-    moves.push({ x: 0, y: PARK, turn: REST_TURN, time: 0.8 });
+    if (at.turn < CARRY) go(at.x, at.y, CARRY);
+    if (placed >= 0) visit(placed, undefined, () => (placed = -1));
+    visit(c, () => (next = c), () => land(c));
+    go(0, PARK - foot(WAIT), WAIT);
   }
 
-  /** The wall stands: both planners plan again. */
-  function land(c: number, old: number): void {
-    placed = c;
+  /** The wall stands: both planners plan again, and the one that keeps nothing lets its field drop. */
+  function land(c: number): void {
+    walls.delete(known);
     walls.add(c);
-    walls.delete(old);
-    planner.changed(old < 0 ? [c] : [old, c]);
+    planner.changed(known < 0 ? [c] : [known, c]);
+    placed = known = c;
     [planner.plan(), breadthFirst(walls)].forEach((plan, i) => {
       const b = boards[i]!;
       b.plan = plan;
       b.shown = 0;
+      if (i) b.to.fill(LOW);
       b.to[c] = LOW;
-      if (!i) return;
-      b.to.fill(LOW);
-      b.outTo = 0;
     });
     landedAt = clock;
     doneAt = Infinity;
   }
 
-  /** Expands the next cells of a plan, and lays the route when all are done. */
-  function expand(b: Board, upTo: number): void {
-    for (; b.shown < Math.min(upTo, b.plan.work.length); b.shown++) {
+  /** Shows the expansions of a map up to this number. */
+  function expand(b: Board, count: number): void {
+    for (; b.shown < Math.min(count, b.plan.work.length); b.shown++) {
       const w = b.plan.work[b.shown]!;
       b.to[w.cell] = w.known ? HIGH : LOW;
     }
   }
 
-  /** The cord is drawn in as far as the old and the new route agree, and laid again from there. */
-  function lay(b: Board, all: boolean, dt: number): boolean {
-    const next = b.plan.route;
-    if (b.shown === b.plan.work.length && b.route !== next) {
+  /**
+   * Moves the cord of a map toward where it belongs, and says whether it lies along the whole
+   * route. A new wall cuts it. Breadth-first search has no use for what is left and draws it in; D*
+   * Lite draws it in as far as the new route has another way, and lays it again from there.
+   */
+  function lay(b: Board, i: number, all: boolean, dt: number): boolean {
+    const { route } = b.plan;
+    const done = b.shown === b.plan.work.length;
+    const cut = b.route.indexOf(next);
+    let to = cut < 0 ? b.route.length - 1 : cut - 1;
+    if (!done && i) to = 0;
+    if (done && b.route !== route) {
       let same = 0;
-      while (same + 1 < next.length && next[same + 1] === b.route[same + 1]) same++;
-      b.outTo = Math.min(same, b.outTo);
-      if (all) b.out = b.outTo;
-      if (b.out <= b.outTo) {
-        b.route = next;
-        b.outTo = next.length - 1;
+      while (route[same + 1] === b.route[same + 1]) same++;
+      to = Math.min(to, same);
+      if (all) b.out = to;
+      if (b.out <= to) {
+        b.route = route;
+        to = route.length - 1;
       }
     }
-    b.out = all ? b.outTo : b.out + clamp(b.outTo - b.out, -FEED * 1.6 * dt, FEED * dt);
-    return b.route === next && b.out === b.outTo;
+    b.out = all ? to : b.out + clamp(to - b.out, -FEED * 1.6 * dt, FEED * dt);
+    return b.route === route && b.out === to;
   }
 
   function advance(dt: number, all: boolean): void {
@@ -398,102 +421,96 @@ function build(k: Kit): Rig {
       Object.assign(from, at);
       m.then?.();
     }
-    let laid = true;
+    const landed = landedAt < Infinity;
+    let laid = landed;
     boards.forEach((b, i) => {
-      if (landedAt >= 0) {
-        expand(b, all ? Infinity : (clock - landedAt - DROP) * RATE);
-        if (b.shown) counts.show(i, String(b.shown));
+      if (landed) {
+        expand(b, all ? Infinity : (clock - landedAt - PAUSE) * RATE);
+        counts.show(i, String(b.shown));
       }
-      if (!lay(b, all, dt)) laid = false;
+      if (!lay(b, i, all, dt)) laid = false;
     });
-    if (landedAt >= 0 && laid && doneAt === Infinity) doneAt = clock;
+    if (laid) doneAt = Math.min(doneAt, clock);
   }
 
   // ------------------------------------------------------------------ drawing it
+  let eye: Eye = { x: 0, y: 0, z: 1000 };
   /** The cell under a point of the page: where the line of sight through it meets the pins. */
   function cellAt(px: number, py: number): number {
-    const vh = window.innerHeight;
-    const eye: V3 = [(k.right - k.left) / 2, ((vh / k.scale + k.h) * (0.5 - seen)), Math.max(vh * 1.35, 900) / k.scale];
-    const up = Math.cos(TILT);
-    const out = Math.sin(TILT);
-    const off = (y: number, z: number) => (y - DESK_Y) * out + (z - DESK_Z) * up;
-    const t = (KEPT - off(eye[1], eye[2])) / (off(py, 0) - off(eye[1], eye[2]));
-    const x = mix(eye[0], px, t);
-    const y = (mix(eye[1], py, t) - DESK_Y) * up - (mix(eye[2], 0, t) - DESK_Z) * out;
-    const i = x < 0 ? 0 : 1;
-    const q = Math.floor((x - MAPS[i]!) / PITCH + N / 2);
+    // how far the eye and the point are above the slope, and where on it the line between them ends
+    const above = (y: number, z: number) => (y - DESK_Y) * Math.sin(TILT) + (z - DESK_Z) * Math.cos(TILT) - KEPT;
+    const t = above(eye.y, eye.z) / (above(eye.y, eye.z) - above(py, 0));
+    const x = mix(eye.x, px, t);
+    const y = (mix(eye.y, py, t) - DESK_Y) * Math.cos(TILT) - (mix(eye.z, 0, t) - DESK_Z) * Math.sin(TILT);
+    const q = Math.floor((x - MAPS[x < 0 ? 0 : 1]) / PITCH + N / 2);
     const w = Math.floor(N / 2 - y / PITCH);
     return q >= 0 && q < N && w >= 0 && w < N ? w * N + q : -1;
   }
-  let seen = 0.5;
 
   function draw(f: Frame, all: boolean): void {
+    // the shaft gives way as the arms turn, so that a block comes straight down on its cell
+    const shaftY = Math.min(PARK, at.y + foot(at.turn));
     const under = f.pointer.over ? cellAt(f.pointer.x, f.pointer.y) : -1;
     boards.forEach((b, i) => {
-      for (let c = 0; c < CELLS; c++) {
-        if (bare.has(c)) continue;
+      PINS.forEach((c, j) => {
         const to = b.to[c]! + (c === under && c !== placed ? 3 : 0);
-        if (all) {
-          b.z[c] = to;
-          b.v[c] = 0;
-        } else {
-          b.v[c]! += (260 * (to - b.z[c]!) - 26 * b.v[c]!) * f.dt;
-          b.z[c]! += b.v[c]! * f.dt;
-        }
-        const z = b.z[c]!;
-        pins.lift(i * CELLS + c, z - PIN);
-        pins.tint(i * CELLS + c, HUE.gray, z < KEPT ? mix(0.62, 0.3, clamp((z - LOW) / (KEPT - LOW))) : mix(0.3, 0, clamp((z - KEPT) / (HIGH - KEPT))));
-      }
-      const top = (c: number) => (c === START || c === GOAL ? 10 : b.z[c]!) + CORD - 0.6;
-      for (let j = 0; j < 40; j++) {
+        b.v[c] = all ? 0 : b.v[c]! + (260 * (to - b.z[c]!) - 26 * b.v[c]!) * f.dt;
+        const z = (b.z[c] = all ? to : b.z[c]! + b.v[c]! * f.dt);
+        pins.lift(i * PINS.length + j, z - PIN);
+        // the less a pin has to say, the grayer it is
+        pins.tint(i * PINS.length + j, HUE.gray, z < KEPT ? mix(0.92, 0.5, clamp((z - LOW) / (KEPT - LOW))) : mix(0.5, 0, clamp((z - KEPT) / (HIGH - KEPT))));
+      });
+      const top = (c: number) => (c === START || c === GOAL ? POST - 6.5 : b.z[c]! + CORD - 0.6);
+      for (let j = 0; j < LINKS; j++) {
         const q = clamp(b.out - j);
-        const n = i * 40 + j;
+        const n = i * LINKS + j;
         if (q <= 0) {
           cord.at(n, 0, 0, -900, 0);
           continue;
         }
         const a = b.route[j]!;
         const e = b.route[j + 1]!;
-        cord.aim(n, cellX(i, a), cellY(a), top(a), mix(cellX(i, a), cellX(i, e), q), mix(cellY(a), cellY(e), q), mix(top(a), top(e), q));
+        const x = MAPS[i]! + colX(a);
+        cord.aim(n, x, rowY(a), top(a), mix(x, MAPS[i]! + colX(e), q), mix(rowY(a), rowY(e), q), mix(top(a), top(e), q));
       }
       const x = MAPS[i]! + at.x;
-      arms.pose(i, x, at.y, SHAFT, -at.turn, 0, 0);
-      if (placed >= 0) return void blocks.at(i, cellX(i, placed), cellY(placed), 1);
-      // the foot of a block, seen from the shaft, turns with the arm that holds it
-      const down = DIP + BLOCK;
-      blocks.pose(i, x, at.y - REACH * Math.cos(at.turn) - down * Math.sin(at.turn), SHAFT + REACH * Math.sin(at.turn) - down * Math.cos(at.turn), -at.turn, 0, 0);
+      arms.pose(i, x, shaftY, SHAFT, -at.turn, 0, 0);
+      if (placed >= 0) blocks.at(i, MAPS[i]! + colX(placed), rowY(placed), 1);
+      else blocks.pose(i, x, shaftY - foot(at.turn), SHAFT + REACH * Math.sin(at.turn) - DROP * Math.cos(at.turn), -at.turn, 0, 0);
     });
-    shaft.position.y = at.y;
+    shaft.position.y = shaftY;
     counts.step(f.dt, all);
   }
+
+  /** the next of the walls in SITES */
+  const another = () => SITES[(site = (site + 1) % SITES.length)]!;
 
   for (const i of [0, 1]) counts.show(i, '0');
   counts.step(0, true);
   let settled = false;
   return {
     update(f) {
-      seen = f.seen;
+      eye = f.eye;
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        if (landedAt < 0) begin();
+        if (known < 0) begin(another());
         advance(0, true);
         draw(f, true);
         return false;
       }
       settled = false;
-      if (clock > doneAt + (chosen >= 0 ? 0 : HOLD) && !moves.length) begin();
+      if (!moves.length && clock > doneAt + HOLD) begin(another());
       advance(f.dt, false);
       draw(f, false);
       return true;
     },
     press(x, y) {
       const c = cellAt(x, y);
-      chosen = c >= 0 && !bare.has(c) && c !== placed ? c : -1;
+      begin(PINS.includes(c) && c !== known ? c : another());
       settled = false;
     },
   };
 }
-
 
 export default { ...SIZE.s, build } satisfies RigModule;

@@ -19,10 +19,9 @@
  * Where everything is follows from the clock alone (see `plan`), so nothing can get out of step.
  * A click on a page puts it into the next request, and any click lets this one finish faster.
  */
-import metaUrl from '../../generated/site-lm.json?url';
-import weightsUrl from '../../generated/site-lm.bin?url';
 import { concepts } from '../../content';
-import { SiteLm, type LmMeta, type StepView } from '../../lm/model';
+import { loadModel } from '../../lm/load';
+import type { StepView } from '../../lm/model';
 import { type Builder, sector } from '../build';
 import type { Print } from '../labels';
 import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule } from '../rig';
@@ -61,12 +60,7 @@ interface Draft {
   units: Float32Array;
 }
 async function write(terms: readonly string[]): Promise<{ drafts: Draft[]; layers: number; ff: number }> {
-  const [meta, weights] = await Promise.all([
-    fetch(metaUrl).then((r) => r.json() as Promise<LmMeta>),
-    fetch(weightsUrl).then((r) => r.arrayBuffer()),
-  ]);
-  // an instance of its own: the one on the first screen may be in the middle of a sentence
-  const lm = new SiteLm(meta, weights);
+  const lm = await loadModel();
   const { layers, ff } = lm.config;
   const drafts = terms.map((term) => {
     lm.reset();

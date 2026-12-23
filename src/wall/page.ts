@@ -9,7 +9,7 @@
  */
 import { Keys } from './keys';
 import { Pace } from './pace';
-import { Kit, type Frame, type Rig, type RigModule, Spring, clamp } from './rig';
+import { Kit, type Frame, type Rig, type RigModule, Spring, clamp, eyeDistance } from './rig';
 import { headingSurf, Raised } from './raise';
 import { Stage, type Quality } from './stage';
 
@@ -43,8 +43,8 @@ export interface WallOptions {
   calm: boolean;
   /** measured frame times may lower the resolution */
   adapt: boolean;
-  /** called when even the lowest resolution is too much for this machine */
-  tooSlow?(): void;
+  /** called when this machine cannot draw the page: it is too slow, or the first picture went wrong */
+  giveUp(why: string): void;
 }
 
 /** CSS colors the browser hands back are always rgb(): turn one into a number. */
@@ -114,7 +114,7 @@ export class Wall {
         rig: null,
         built: '',
         rise: new Spring(0, 0, 60, 0.85),
-        frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false } },
+        frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
         resting: false,
       });
     }
@@ -303,10 +303,19 @@ export class Wall {
       s.mod = (await RIGS[`./rigs/${s.name}.ts`]!()).default;
       s.state = 'loaded';
     } catch (err) {
-      s.state = 'failed';
-      console.warn(`[wall] ${s.name} could not be loaded`, err);
+      this.fail(s, err);
     }
     this.wake();
+  }
+
+  /** An instrument that cannot be fetched, built or moved makes room for its still picture. */
+  private fail(s: Slot, err: unknown): void {
+    console.warn(`[wall] ${s.name} is shown as a picture`, err);
+    s.kit?.dispose();
+    s.kit = s.rig = s.mod = null;
+    s.state = 'failed';
+    s.el.classList.remove('is-built');
+    s.el.classList.add('is-failed');
   }
 
   private async build(s: Slot, mod: RigModule): Promise<void> {
@@ -334,21 +343,21 @@ export class Wall {
         this.wake();
         return;
       }
-      kit.root.scale.set(scale, scale, scale * 0.001);
       s.kit = kit;
       s.rig = rig;
       s.built = key;
       s.state = 'ready';
       s.resting = false;
+      // it comes out of the wall as it scrolls into view; one that is out already stays out
       if (this.calm) s.rise.set(1);
+      kit.root.scale.set(scale, scale, scale * Math.max(0.001, s.rise.x));
       this.putAt(s);
       this.stage.scene.add(kit.root);
       s.el.classList.add('is-built');
       // a rig may show controls of its own: measure them too
       this.relayout();
     } catch (err) {
-      s.state = 'failed';
-      console.warn(`[wall] ${s.name} could not be built`, err);
+      this.fail(s, err);
     }
     this.wake();
   }
@@ -374,7 +383,7 @@ export class Wall {
     const dt = clamp(raw / 1000, 0.001, 0.05);
     if (this.o.adapt && !this.rested) {
       const verdict = this.pace.frame(raw);
-      if (verdict === 'stop') return this.o.tooSlow?.();
+      if (verdict === 'stop') return this.o.giveUp('too-slow');
       if (verdict === 'change') this.stale = true;
     }
     this.rested = false;
@@ -403,6 +412,7 @@ export class Wall {
     }
     const px = p.x - box.left;
     const py = p.y - box.top;
+    const far = eyeDistance(vh, this.calm);
 
     // headings
     for (const r of this.raised) {
@@ -441,6 +451,9 @@ export class Wall {
       f.pointer.over = inside && px > s.x && px < s.x + s.w && py > s.y && py < s.y + s.h;
       f.pointer.down = p.down && f.pointer.over;
       if (f.pointer.over) s.resting = false;
+      f.eye.x = (this.width / 2 + this.eyeX.x - s.x - s.w / 2) / kit.scale;
+      f.eye.y = (s.y + s.h / 2 - scroll - vh / 2 - this.eyeY.x) / kit.scale;
+      f.eye.z = far / kit.scale;
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
@@ -448,8 +461,12 @@ export class Wall {
       f.t += f.dt;
       if (s.resting && !this.dirty) continue;
       if (this.paused && !this.dirty) continue;
-      const more = s.rig!.update?.(f);
-      s.resting = more === false || this.calm;
+      try {
+        s.resting = s.rig!.update?.(f) === false || this.calm;
+      } catch (err) {
+        this.fail(s, err);
+        continue;
+      }
       if (!s.resting && !this.paused) busy = true;
     }
 
@@ -464,8 +481,10 @@ export class Wall {
     if (busy) this.dirty = Math.max(this.dirty, 1);
     if (this.dirty > 0) {
       this.dirty--;
-      this.draw(scroll, vh);
+      this.draw(scroll, vh, far);
       if (this.first) {
+        const fault = this.stage.fault();
+        if (fault) return this.o.giveUp(fault);
         this.first = false;
         document.documentElement.classList.add('is-solid');
       }
@@ -475,18 +494,17 @@ export class Wall {
     }
   };
 
-  private draw(scroll: number, vh: number): void {
+  private draw(scroll: number, vh: number, far: number): void {
     const H = Math.min(this.page, this.height + this.over * 2);
     const top = Math.round(clamp(scroll - (H - vh) / 2, 0, Math.max(0, this.page - H)));
     this.o.canvas.style.transform = `translate3d(0, ${top}px, 0)`;
-    const far = Math.max(vh, 640) * (this.calm ? 2.4 : 1.35);
     this.stage.render({
       top,
       width: this.width,
       height: H,
       eyeX: this.width / 2 + this.eyeX.x,
       eyeY: scroll + vh / 2 + this.eyeY.x,
-      eyeZ: Math.max(far, 900),
+      eyeZ: far,
     });
     this.frames++;
   }

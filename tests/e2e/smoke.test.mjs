@@ -63,7 +63,9 @@ const stills = async (page) => {
     const ok = await img.evaluate(async (el) => {
       await el.decode().catch(() => {});
       const r = el.getBoundingClientRect();
-      return el.naturalWidth > 0 && r.width > 0 && r.height > 0 && el.alt.length > 20;
+      // (it is described in words next to it, for the drawn instrument too)
+      const words = el.closest('[data-rig]').querySelector('.visually-hidden') ?? el.closest('figure').querySelector('figcaption');
+      return el.naturalWidth > 0 && r.width > 0 && r.height > 0 && words.textContent.length > 20;
     });
     if (!ok) missing.push(await img.getAttribute('src'));
   }

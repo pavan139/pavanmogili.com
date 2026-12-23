@@ -120,7 +120,7 @@ function build(k: Kit): Rig {
     for (const d of [-1, 1]) s.box(4, h * 0.45, 27, M.steel, { at: [X + d * 52, y, 13.5 + DECK / 2], bevel: 0.8 });
     return new Flips(k, 1, { w: 98, h, px, time: 0.35 }).at(0, X, y, DECK + 18);
   });
-  s.label('Clusters searched', 11.5, { at: [X, 95, DECK], ink: 'light', align: 'center' });
+  s.label('Clusters searched', 11.5, { at: [X, 97, DECK], ink: 'light', align: 'center' });
   s.label('Candidate limit', 11.5, { at: [X, 30, DECK], ink: 'light', align: 'center' });
   s.label('Recall@5 against', 11.5, { at: [X, -36, DECK], ink: 'light', align: 'center' });
   s.label('exhaustive search', 11.5, { at: [X, -50, DECK], ink: 'light', align: 'center' });

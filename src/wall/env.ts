@@ -14,7 +14,7 @@ in vec3 vD;
 out vec4 frag;
 float sq(float x) { return x * x; }
 float box(vec2 p, vec2 c, vec2 h, float s) {
-  vec2 d = smoothstep(h + s, h - s, abs(p - c));
+  vec2 d = 1. - smoothstep(h - s, h + s, abs(p - c));
   return d.x * d.y;
 }
 /** position on a card that faces the origin from direction f */

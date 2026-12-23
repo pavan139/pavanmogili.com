@@ -31,6 +31,27 @@ export interface Frame {
   /** 0 day, 1 night */
   night: number;
   pointer: Pointer;
+  /** where the eye is: across and up from the middle of the rig, and out from the wall */
+  eye: Eye;
+}
+export interface Eye {
+  x: number;
+  y: number;
+  z: number;
+}
+
+/** How far in front of the wall the eye is, in CSS px. (With motion off, tall things lean less.) */
+export const eyeDistance = (windowHeight: number, calm = false): number => Math.max(Math.max(windowHeight, 640) * (calm ? 2.4 : 1.35), 900);
+
+/** Where a point at (x, y), `z` above the wall, is seen against the wall. */
+export function seenAt(x: number, y: number, z: number, eye: Eye): { x: number; y: number } {
+  const out = z / (eye.z - z);
+  return { x: x + (x - eye.x) * out, y: y + (y - eye.y) * out };
+}
+/** The other way round: the point `z` above the wall that is seen at (x, y). */
+export function pointAt(x: number, y: number, z: number, eye: Eye): { x: number; y: number } {
+  const near = z / eye.z;
+  return { x: x + (eye.x - x) * near, y: y + (eye.y - y) * near };
 }
 
 export interface Rig {

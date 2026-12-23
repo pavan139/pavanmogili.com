@@ -13,9 +13,8 @@
  * project, and the locks are computed from them for every token. A click on a key that stands up
  * writes it, so whatever is typed here is a program the robot can carry out.
  */
-import type { Vector3 } from 'three';
 import { circle, rrect, slot, type V2 } from '../build';
-import { clamp, ease, mix, ramp, SIZE, Spring, type Kit, type Rig, type RigModule } from '../rig';
+import { clamp, ease, mix, pointAt, ramp, SIZE, Spring, type Eye, type Kit, type Rig, type RigModule } from '../rig';
 import { plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -149,15 +148,17 @@ class Writer {
 
 const KEY = 28;
 const GAP = 5;
-/** the face of a key that is held down and of one that stands up, from the top of its step */
-const DOWN = -3;
-const UP = 21;
-/** The keys lie on three steps: y of the middle of a row, and z of the top of its step. */
-const STEPS = [
+/** the console: its middle, its width, and its upper and lower edge */
+const CONSOLE = { x: -67, w: 218, high: 116, low: -48 };
+/** It has three tiers, with a row of keys on each: y of the row, and z of the top of the tier. */
+const TIERS = [
   { y: 90, top: 46 },
   { y: 38, top: 36 },
   { y: -14, top: 26 },
 ] as const;
+/** the face of a key that is held down and of one that stands up, from the top of its tier */
+const DOWN = -3;
+const UP = 21;
 
 interface Bar {
   part: Part;
@@ -173,22 +174,24 @@ interface Key extends Omit<Bar, 'part'> {
 }
 const BARS: Bar[] = [];
 const KEYS: Key[] = [];
-function lay(part: Part, { y, top }: (typeof STEPS)[number], left: number, w: number): void {
+/** The keys of one part, side by side, and the bar that holds them. */
+function lay(part: Part, { y, top }: (typeof TIERS)[number], left: number, w: number): void {
   const tokens = TOKENS[part];
   tokens.forEach((token, i) => KEYS.push({ token, bar: BARS.length, x: left + w / 2 + i * (w + GAP), y, w, top }));
   const width = tokens.length * (w + GAP) - GAP;
   BARS.push({ part, x: left + width / 2, y, w: width, top });
 }
-lay('command', STEPS[0], -169, 47.25);
-lay('direction', STEPS[1], -169, KEY);
-lay(';', STEPS[1], -32, 67);
-lay('steps', STEPS[2], -169, KEY);
-lay('item', STEPS[2], -59, KEY);
+lay('command', TIERS[0], -169, 47.25);
+lay('direction', TIERS[1], -169, KEY);
+lay(';', TIERS[1], -32, 67);
+lay('steps', TIERS[2], -169, KEY);
+lay('item', TIERS[2], -59, KEY);
 
 /** a bar covers the lower edge of its keys, or lies below them */
 const BAR = 14;
 const barY = (open: number): number => mix(-KEY / 2 + 4.6, -KEY / 2 - 1.2, open) - BAR / 2;
 /** the lock of a single key lies under the cover above it, or comes out over its upper edge */
+const COVER = 7;
 const lockY = (shut: number): number => KEY / 2 + mix(4.9, -1.7, shut);
 
 /** the board: a cell, the middle of the board, and z of its floor */
@@ -212,16 +215,18 @@ const RUN = 20;
 
 /** ground steel: it stays darker than the white keys under any light */
 const STEEL: Surf = { ...M.steel, c: 0x8d9094, r: 0.4 };
+/** the enamel of the keys, with little lacquer over it: under a bright reflection the red one would look pink */
+const ENAMEL: Surf = { ...M.white, k: 0.2 };
 /** a key that is held down, and a cell that is out of reach */
 const LOCKED = 0x77797d;
 const FLOOR = 0x55575b;
 
 /** Seconds: the first look, the time to read the locks (less when only one key is free), the time a visitor has, the end. */
 const OPEN = 1;
-const PAUSE = 0.66;
-const FORCED = 0.28;
+const PAUSE = 0.56;
+const FORCED = 0.24;
 const PATIENCE = 5;
-const REST = 2.05;
+const REST = 2.2;
 
 /** A color between two others. */
 const blend = (a: number, b: number, k: number): number =>
@@ -238,16 +243,19 @@ function build(k: Kit): Rig {
   const s = k.still;
   plate(s, 0, 0, 352, 236, { t: 6, screws: false });
 
-  // the console: three steps with a well for every key, covers for the locks, and guides for the bars
-  STEPS.forEach(({ y, top }, i) => {
-    const high = i ? y + 22.3 : 116;
-    const low = i < 2 ? y - 29.7 : -48;
+  // the console: a well for every key, covers for the locks, and guides for the bars
+  const { x: midX, w: wide } = CONSOLE;
+  const coverY = (y: number): number => y + KEY / 2 + 4.8;
+  TIERS.forEach(({ y, top }, i) => {
+    // (a tier reaches down to the cover of the next)
+    const high = i ? coverY(y) + COVER / 2 : CONSOLE.high;
+    const low = TIERS[i + 1] ? coverY(TIERS[i + 1]!.y) + COVER / 2 : CONSOLE.low;
     const wells = KEYS.filter((key) => key.top === top).map((key) => rrect(key.w + 1.8, KEY + 1.8, 4.6, key.x, key.y));
-    s.prism(rrect(218, high - low, 4, -67, (high + low) / 2), top - 6, M.black, { at: [0, 0, 6], bevel: 1.2, holes: wells });
-    s.box(206, 7, 7, M.graphite, { at: [-67, y + 18.8, top + 3.5], bevel: 0.8 });
-    for (const d of [-1, 1]) s.screw(-67 + d * 98, y + 18.8, top + 7, 2.2, STEEL);
+    s.prism(rrect(wide, high - low, 4, midX, (high + low) / 2), top - 6, M.black, { at: [0, 0, 6], bevel: 1.2, holes: wells });
+    s.box(wide - 12, COVER, 7, M.graphite, { at: [midX, coverY(y), top + 3.5], bevel: 0.8 });
+    for (const d of [-1, 1]) s.screw(midX + d * (wide / 2 - 11), coverY(y), top + 7, 2.2, STEEL);
   });
-  s.box(212, 158, 1, M.rubber, { at: [-67, 34, 7], bevel: 0 });
+  s.box(wide - 6, CONSOLE.high - CONSOLE.low - 6, 1, M.rubber, { at: [midX, (CONSOLE.high + CONSOLE.low) / 2, 7], bevel: 0 });
   for (const { x, y, w, top } of BARS) for (const d of [-1, 1]) s.box(5, 20, 7, M.black, { at: [x + d * (w / 2 + 0.6), y - KEY / 2 - 5, top + 3.5], bevel: 0.8 });
 
   // the board
@@ -276,7 +284,7 @@ function build(k: Kit): Rig {
   s.box(15, 13, 14, M.black, { at: [111, CRANK.y, CRANK.z + 7], bevel: 1 });
 
   // ------------------------------------------------------------------ what moves
-  const caps = k.copies(KEYS.length, (b) => void b.slab(KEY, KEY, 28, M.white, { at: [0, 0, -28], r: 4, bevel: 2 }));
+  const caps = k.copies(KEYS.length, (b) => void b.slab(KEY, KEY, 28, ENAMEL, { at: [0, 0, -28], r: 4, bevel: 2 }));
   const dark = k.prints(KEYS.length, 'dark');
   const light = k.prints(1, 'light');
   const px = ({ token }: Key): number => (token.length > 1 ? 12.5 : 16);
@@ -373,9 +381,9 @@ function build(k: Kit): Rig {
   let idle = 0;
 
   const car = { x: START[0], y: START[1], turn: 0, spent: 0 };
-  const lifts = ITEMS.map(() => 0);
-  const carried = ITEMS.map(() => false);
-  const lies = ITEMS.map(([x, y]) => ({ x, y }));
+  /** the items: how far the robot has lifted them, and how many lie under them. The one that `came` last is on top */
+  const items = ITEMS.map(([x, y]) => ({ x, y, carried: false, up: 0, came: 0, level: 0 }));
+  let moments = 0;
 
   const plan: Move[] = [];
   let clock = 0;
@@ -401,7 +409,7 @@ function build(k: Kit): Rig {
       if (to.turn !== from.turn) then(0.2, (t) => (car.turn = mix(from.turn, to.turn, ramp(0, 1, t))));
     };
     if (!reverse) turn();
-    then(0.15 + Math.abs(to.spent - from.spent) * (reverse ? 0.14 : 0.27), (t) => {
+    then(0.12 + Math.abs(to.spent - from.spent) * (reverse ? 0.14 : 0.24), (t) => {
       const way = ramp(0, 1, t);
       car.x = mix(from.x, to.x, way);
       car.y = mix(from.y, to.y, way);
@@ -409,12 +417,10 @@ function build(k: Kit): Rig {
     });
     if (reverse) turn();
   }
-  function carry(item: number, up: boolean): void {
-    then(0.3, (t) => {
-      lifts[item] = up ? ramp(0, 1, t) : ramp(1, 0, t);
-      carried[item] = up || t < 1;
-      if (t === 1) Object.assign(lies[item]!, { x: Math.round(car.x), y: Math.round(car.y) });
-    });
+  function carry(i: number, up: boolean): void {
+    const item = items[i]!;
+    then(0, () => void Object.assign(item, { x: car.x, y: car.y, carried: up, came: ++moments }));
+    then(0.3, (t) => (item.up = up ? ramp(0, 1, t) : ramp(1, 0, t)));
   }
   function perform(act: Act): void {
     if (act.verb === 'MOVE') {
@@ -463,14 +469,14 @@ function build(k: Kit): Rig {
       light.print(0, faces[i]!, px(KEYS[i]!), x, y, 0);
     });
     // the first half of the round presses the token on, the second pulls the plunger back
-    then(0.24, (t) => (turned = Math.PI * ramp(0, 1, t)));
+    then(0.22, (t) => (turned = Math.PI * ramp(0, 1, t)));
     const space = part === 'command' || part === ';' ? 0 : SPACE;
     const at = end.fed + space;
     then(0, () => {
       open = null;
       print(i, at);
     });
-    feed(0.36, space + type[i]!.w * TYPE + (part === ';' ? 2 : 0), (t) => (turned = Math.PI * (1 + ramp(0, 1, t))));
+    feed(0.32, space + type[i]!.w * TYPE + (part === ';' ? 2 : 0), (t) => (turned = Math.PI * (1 + ramp(0, 1, t))));
     const act = writer.write(token);
     if (act) perform(act);
     if (writer.part) return then(0, unlock);
@@ -519,30 +525,25 @@ function build(k: Kit): Rig {
 
   /** z of the face of a key */
   const faceZ = (i: number): number => KEYS[i]!.top + mix(DOWN, UP, rise[i]!.x);
+  let eye: Eye = { x: 0, y: 0, z: 1000 };
   /** The key at a point of the page, or -1. Keys stand out of the page: the line from the eye meets them before it. */
   function keyAt(x: number, y: number): number {
-    const eye = k.stage.solid.uniforms.uEye!.value as Vector3;
-    const eyeX = (eye.x - k.root.position.x) / k.scale;
-    const eyeY = (eye.y - k.root.position.y) / k.scale;
-    for (let i = 0; i < KEYS.length; i++) {
-      const key = KEYS[i]!;
-      const up = (faceZ(i) * k.scale) / eye.z;
-      if (Math.abs(mix(x, eyeX, up) - key.x) < (key.w + GAP) / 2 && Math.abs(mix(y, eyeY, up) - key.y) < KEY / 2 + 2) return i;
-    }
-    return -1;
+    return KEYS.findIndex((key, i) => {
+      const at = pointAt(x, y, faceZ(i), eye);
+      return Math.abs(at.x - key.x) < (key.w + GAP) / 2 && Math.abs(at.y - key.y) < KEY / 2 + 2;
+    });
   }
 
   // ------------------------------------------------------------------ drawing it
   const paint = KEYS.map(() => 0);
   const target = cells.map(() => 0);
   const used = new Float32Array(BUDGET);
-  function show(dt: number, all: boolean): void {
-    const near = (now: number, to: number, rate: number): number => (all ? to : ease(now, to, rate, dt));
-
+  /** dt: seconds since the last frame. (After Infinity every color is what it is to become.) */
+  function show(dt: number): void {
     for (let i = 0; i < KEYS.length; i++) {
       const { x, y } = KEYS[i]!;
       const z = faceZ(i);
-      paint[i] = near(paint[i]!, +(i === red), 22);
+      paint[i] = ease(paint[i]!, +(i === red), 22, dt);
       caps.lift(i, z);
       caps.tint(i, blend(blend(LOCKED, HUE.white, clamp(rise[i]!.x * 1.5)), HUE.red, paint[i]!));
       const white = i === red && paint[i]! > 0.5;
@@ -560,22 +561,29 @@ function build(k: Kit): Rig {
 
     for (let i = 0; i < cells.length; i++) {
       const up = raised[i]!.x;
-      target[i] = near(target[i]!, +(i === goal), 16);
+      target[i] = ease(target[i]!, +(i === goal), 16, dt);
       floors.lift(i, GROUND + 7 * up);
       floors.tint(i, blend(blend(FLOOR, HUE.white, clamp(up)), HUE.red, target[i]!));
     }
-    for (let i = 0; i < ITEMS.length; i++) {
-      const { x, y } = carried[i] ? car : lies[i]!;
-      const floor = raised[Math.round(y) * SIDE + Math.round(x)]!.x;
-      const z = GROUND + 0.3 + 7 * floor + 9 * lifts[i]!;
-      discs.at(i, cellX(x), cellY(y), z);
-      letters.slide(i, cellX(x), cellY(y) + letterY[i]!);
+    for (let i = 0; i < items.length; i++) {
+      const item = items[i]!;
+      if (item.carried) {
+        item.x = car.x;
+        item.y = car.y;
+      }
+      let below = 0;
+      for (const other of items) if (other.came < item.came && other.carried === item.carried && other.x === item.x && other.y === item.y) below++;
+      item.level = ease(item.level, below, 14, dt);
+      const floor = raised[Math.round(item.y) * SIDE + Math.round(item.x)]!.x;
+      const z = GROUND + 0.3 + 7 * floor + 9 * item.up + 3.8 * item.level;
+      discs.at(i, cellX(item.x), cellY(item.y), z);
+      letters.slide(i, cellX(item.x), cellY(item.y) + letterY[i]!);
       letters.lift(i, z + 3.9);
     }
     robot.position.set(cellX(car.x), cellY(car.y), GROUND + 0.3);
     robot.rotation.z = car.turn;
     for (let i = 0; i < BUDGET; i++) {
-      used[i] = near(used[i]!, +(car.spent > i + 0.5), 14);
+      used[i] = ease(used[i]!, +(car.spent > i + 0.5), 14, dt);
       floors.lift(cells.length + i, PURSE.z + mix(1.6, -1.6, used[i]!));
       floors.tint(cells.length + i, blend(HUE.white, FLOOR, used[i]!));
     }
@@ -593,6 +601,7 @@ function build(k: Kit): Rig {
       newest.slide(0, x, newest.y[3]!);
       newest.lift(0, on ? TAPE.z + 0.3 : -900);
     }
+    // the holes in the edge of the tape: the first comes after the last, under the cover
     const loop = dots.max * 7;
     for (let i = 0; i < dots.max; i++) dots.at(i, TAPE.left - 8 + ((((i * 7 - fed) % loop) + loop) % loop), TAPE.y - 10, TAPE.z - 0.2);
   }
@@ -613,7 +622,7 @@ function build(k: Kit): Rig {
       choose(next());
       settle();
     }
-    show(0, true);
+    show(Infinity);
   }
 
   begin();
@@ -623,6 +632,7 @@ function build(k: Kit): Rig {
   let settled = false;
   return {
     update(f) {
+      eye = f.eye;
       under = f.pointer.over && !f.calm ? keyAt(f.pointer.x, f.pointer.y) : -1;
       if (f.calm) {
         if (!settled) pose();
@@ -633,7 +643,7 @@ function build(k: Kit): Rig {
       step(f.dt);
       interlock();
       for (const spring of springs) spring.step(f.dt);
-      show(f.dt, false);
+      show(f.dt);
       return true;
     },
     press(x, y) {
@@ -645,6 +655,7 @@ function build(k: Kit): Rig {
         byHand = true;
         choose(i);
       } else if (i >= 0) rise[i]!.v += 4.5;
+      // beside the keys: the next program, or the next token, at once
       else if (plan[0] === rest) clock = REST;
       else idle = PATIENCE;
     },

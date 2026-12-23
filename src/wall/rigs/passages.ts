@@ -15,7 +15,7 @@ import { ask } from '../../content';
 import { watch, type Reading } from '../../page/search/live';
 import type { Answer } from '../../page/search/search';
 import { rrect, type V2 } from '../build';
-import { SIZE, Spring, clamp, ease, mix, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { SIZE, Spring, clamp, ease, mix, seenAt, type Eye, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -155,8 +155,7 @@ async function build(k: Kit): Promise<Rig> {
   let over = -1;
   let hovered = 0;
   let picked = -1;
-  /** how far the wall has come through the window (see Frame) */
-  let seen = 0.5;
+  let eye: Eye = { x: 0, y: 0, z: 1000 };
 
   /** Every tile learns how tall it is to be, those near the best match first. */
   function read(r: Reading): void {
@@ -212,33 +211,28 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   // ------------------------------------------------------------------ drawing it
-  // the eye is in front of the middle of the window: see Wall in ../page.ts
-  const far = Math.max(Math.max(window.innerHeight, 640) * 1.35, 900) / k.scale;
-  const middle = (k.right - k.left) / 2;
-
   /**
    * Which tile is seen at this place: the tallest of those whose top covers it, or -1. A tile that
    * rises under the pointer moves aside a little, so this goes by the height it had before.
    */
   function look(px: number, py: number): number {
-    const eyeX = middle + (px - middle) * 0.16;
-    const midY = (window.innerHeight / k.scale + k.h) * (0.5 - seen);
-    const eyeY = midY + (py - midY) * 0.16;
     let found = -1;
     for (let i = 0; i < n; i++) {
-      const out = goal[i]! / (far - goal[i]!);
-      const dx = Math.abs(x[i]! + (x[i]! - eyeX) * out - px);
-      const dy = Math.abs(y[i]! + (y[i]! - eyeY) * out - py);
+      const at = seenAt(x[i]!, y[i]!, goal[i]!, eye);
+      const dx = Math.abs(at.x - px);
+      const dy = Math.abs(at.y - py);
       if (dx < stepX * 0.55 && dy < stepY * 0.55 && (found < 0 || goal[i]! > goal[found]!)) found = i;
     }
     return found;
   }
 
+  /** the middle of the page, where the eye is most of the time */
+  const middle = (k.right - k.left) / 2;
   /** Where the head has to be for the top of a tile at `v` to be seen in the middle of its ring. */
-  const above = (v: number, eye: number, top: number): number => {
-    const a = top / (far - top);
-    const b = beamZ / (far - beamZ);
-    return (v + (v - eye) * a + eye * b) / (1 + b);
+  const above = (v: number, from: number, top: number): number => {
+    const a = top / (eye.z - top);
+    const b = beamZ / (eye.z - beamZ);
+    return (v + (v - from) * a + from * b) / (1 + b);
   };
 
   /** The highest a tile can stand: the reading ring passes just over it. */
@@ -304,6 +298,7 @@ async function build(k: Kit): Promise<Rig> {
   for (const bar of flips) bar.step(0, true);
   return {
     update(f) {
+      eye = f.eye;
       const used = page.scores !== null || page.quoted.length > 0;
       if (f.calm) {
         // what the page has asked, or else the first example, answered
@@ -326,7 +321,6 @@ async function build(k: Kit): Promise<Rig> {
       }
       if (!used) demonstrate(f.dt);
       const was = over;
-      seen = f.seen;
       over = f.pointer.over ? look(f.pointer.x, f.pointer.y) : -1;
       hovered = over === was ? hovered + f.dt : 0;
       return show(f, false) || !used;

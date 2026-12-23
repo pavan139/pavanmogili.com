@@ -175,14 +175,25 @@ function build(k: Kit): Rig {
   let clock = 0;
   /** a click hurries the batch into the table, or starts the next one */
   let rush = false;
-  /** how far each row stands out under the pointer */
-  const out = Array.from({ length: GOOD + PUBLISHED + 1 + ASIDE }, () => 0);
+  /** which copies are the rows of the batch, from the bottom up, and those published before */
+  const inTable = Array.from({ length: GOOD + PUBLISHED }, (_, i) => i);
+  /** which copies are the row that breaks the schema, and those set aside before */
+  const inRack = Array.from({ length: 1 + ASIDE }, (_, i) => i);
+  /** how far each row stands out under the pointer: first those that fit, then the others */
+  const out = Array.from({ length: inTable.length + inRack.length }, () => 0);
 
   /** A row falls the last part of its way, and settles on the one below it. */
   function fall(from: number, to: number, time: number): number {
     const share = clamp(time / 0.42);
     const after = Math.max(0, time - 0.42);
     return mix(from, to, share * share) + 2.4 * Math.exp(-13 * after) * Math.abs(Math.sin(24 * after));
+  }
+
+  /** Every row stays where it is, and those that went out of sight come in again as new ones. */
+  function startOver(): void {
+    clock -= CYCLE;
+    for (let i = 0; i < PUBLISHED; i++) inTable.push(inTable.shift()!);
+    inRack.unshift(inRack.pop()!);
   }
 
   /** A row that has come to rest, and is not locked, stands out a little under the pointer. */
@@ -198,7 +209,7 @@ function build(k: Kit): Rig {
     const back = ramp(RESET, RESET + 1, t);
     // When the carriage is back, everything makes room for the next batch: in the table the rows
     // move up behind the header, and in the rack down behind its front. Rows that nobody can see,
-    // there or in the hood, are left out, so the next batch can begin with the same ones.
+    // there or in the hood, are left out.
     const shift = ramp(RESET + 1, CYCLE - 0.1, t);
 
     let n = 0;
@@ -206,25 +217,29 @@ function build(k: Kit): Rig {
       const since = t - starts[i]!;
       const down = mix(Y.hood, Y.gauge, ramp(0, 0.3, since));
       if (fits) {
+        const row = inTable[n]!;
         const x = X.staged + go * STROKE;
         const y = (since < 0.4 ? down : fall(Y.gauge, layer(n), since - 0.4)) + shift * stack;
-        rows.at(n, x, y, touch(f, n, x, y, since > DROP && t < PUBLISH), since > 0 && (go < 1 || y < behind) ? 1 : 0);
+        rows.at(row, x, y, touch(f, row, x, y, since > DROP && t < PUBLISH), since > 0 && (go < 1 || y < behind) ? 1 : 0);
         n++;
       } else {
+        const row = inRack[0]!;
         const aside = ramp(0.8, 1.45, since);
         const y = down - shift * ROW.pitch;
-        wrong.at(0, mix(X.staged, X.aside, aside), y, touch(f, GOOD + PUBLISHED, X.aside, y, aside === 1), since > 0 && y > rackY[3] ? 1 : 0);
+        wrong.at(row, mix(X.staged, X.aside, aside), y, touch(f, rows.max + row, X.aside, y, aside === 1), since > 0 && y > rackY[3] ? 1 : 0);
         const home = ramp(1.5, REJECT + 0.1, since);
         pusher.position.set(mix(X.staged, X.aside, aside - home) + ROW.w / 2 + 8, Y.gauge, 0);
       }
     });
     for (let i = 0; i < PUBLISHED; i++) {
+      const row = inTable[GOOD + i]!;
       const y = layer(GOOD + i) + shift * stack;
-      rows.at(GOOD + i, X.table, y, touch(f, GOOD + i, X.table, y, true), y < behind ? 1 : 0);
+      rows.at(row, X.table, y, touch(f, row, X.table, y, true), y < behind ? 1 : 0);
     }
-    for (let i = 0; i < ASIDE; i++) {
-      const y = rackY[i + 1]! - shift * ROW.pitch;
-      wrong.at(1 + i, X.aside, y, touch(f, GOOD + PUBLISHED + 1 + i, X.aside, y, true), y > rackY[3] ? 1 : 0);
+    for (let i = 1; i <= ASIDE; i++) {
+      const row = inRack[i]!;
+      const y = rackY[i]! - shift * ROW.pitch;
+      wrong.at(row, X.aside, y, touch(f, rows.max + row, X.aside, y, true), y > rackY[3] ? 1 : 0);
     }
 
     carriage.position.x = (go - back) * STROKE;
@@ -246,7 +261,7 @@ function build(k: Kit): Rig {
       const before = clock;
       clock += f.dt * (rush ? 3 : 1);
       if (rush && before < LOCKED && clock >= LOCKED) rush = false;
-      if (clock >= CYCLE) clock -= CYCLE;
+      if (clock >= CYCLE) startOver();
       draw(f, fresh);
       fresh = false;
       return true;

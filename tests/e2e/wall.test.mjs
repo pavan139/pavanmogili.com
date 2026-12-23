@@ -195,6 +195,48 @@ describe('when the graphics fail', () => {
       still: document.querySelector('[data-rig="model"] .still').getBoundingClientRect().width > 100,
     }));
     assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(28, 29, 32)', still: true });
+    assert.equal(await page.locator('[data-motion-switch]').isVisible(), false, 'nothing is left that could stand still');
     await clean(p);
+  });
+
+  it('shows the flat page when the driver refuses a shader', async () => {
+    const refuse = () => {
+      const { shaderSource } = WebGL2RenderingContext.prototype;
+      WebGL2RenderingContext.prototype.shaderSource = function (shader, source) {
+        shaderSource.call(this, shader, source.includes('uEnv') ? `${source}\nthis is no shader` : source);
+      };
+    };
+    const p = await openPage(h, { viewport: { width: 1280, height: 800 }, init: [refuse] });
+    const { page } = p;
+    await page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
+    await page.waitForSelector('html.is-flat', { state: 'attached', timeout: SLOW });
+    assert.equal(await page.evaluate(() => document.documentElement.dataset.flat), 'shader-refused');
+    assert.equal(await page.locator('[data-rig="model"] .still').isVisible(), true);
+    assert.equal(await page.locator('[data-motion-switch]').isVisible(), false);
+    // (the console says why, and that is all that went wrong)
+    const problems = (await p.collect()).filter((s) => !/\[wall\] no shader|program not valid/.test(s));
+    await p.close();
+    assert.deepEqual(problems, []);
+  });
+
+  it('shows a picture of one instrument that breaks, and draws the others', async () => {
+    const p = await openPage(h, { viewport: { width: 1280, height: 800 } });
+    const { page } = p;
+    const broken = (body) => (route) => route.fulfill({ contentType: 'text/javascript', body: `export default { size: [760, 560], ${body} };` });
+    await page.route(/\/plandesk-[^/]*\.js$/, broken("build() { throw new Error('on purpose'); }"));
+    await page.route(/\/lineages-[^/]*\.js$/, broken("build: () => ({ update() { throw new Error('on purpose'); } })"));
+    await page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
+    await drawn(page);
+    for (const name of ['plandesk', 'lineages']) {
+      await page.locator(`[data-rig="${name}"]`).scrollIntoViewIfNeeded();
+      await page.waitForSelector(`[data-rig="${name}"].is-failed`, { state: 'attached', timeout: SLOW });
+      assert.equal(await page.locator(`[data-rig="${name}"] .still`).isVisible(), true, `the picture of ${name}`);
+    }
+    assert.equal(await bring(page, 'turtledove', 2), 'ready');
+    await frames(page);
+    const problems = await p.collect();
+    await p.close();
+    assert.equal(problems.length, 2, problems.join('\n'));
+    for (const s of problems) assert.match(s, /\[wall\] (plandesk|lineages) is shown as a picture/);
   });
 });

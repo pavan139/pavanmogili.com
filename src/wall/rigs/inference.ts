@@ -12,13 +12,13 @@
  * transformer was trained on, and the next step is worked out while the last one is played.
  */
 import { concepts } from '../../content';
-import { SiteLm } from '../../lm/model';
+import { loadModel } from '../../lm/load';
+import type { SiteLm } from '../../lm/model';
 import { circle, rrect, slot, soften, type V2, type V3 } from '../build';
 import type { Print } from '../labels';
 import { clamp, ease, mix, ramp, SIZE, type Frame, type Kit, type Rig, type RigModule } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
-import { loadModel } from './model';
 
 /** tokens drafted before each check */
 const DRAFTS = 4;
@@ -124,9 +124,6 @@ function* decode(lm: SiteLm, pairs: Pairs): Generator<Step | null, never> {
   }
 }
 
-/** The first screen is always in the middle of a text. This is its model with a memory of its own. */
-const copyOf = (lm: SiteLm): SiteLm => Object.assign(Object.create(SiteLm.prototype) as SiteLm, structuredClone(lm));
-
 /** Lets the page draw a frame. */
 const breathe = () => new Promise<void>((done) => setTimeout(done));
 
@@ -170,7 +167,7 @@ function rack(from: number, to: number, h: number, step: number): V2[] {
 // ---------------------------------------------------------------------------------------
 
 async function build(k: Kit): Promise<Rig> {
-  const lm = copyOf(await loadModel());
+  const lm = await loadModel();
   const { end, params } = lm.config;
   const pairs = new Pairs();
   for (const c of concepts) pairs.read([...lm.encode(c.term), ...lm.encode(c.plain), end]);
