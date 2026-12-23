@@ -172,6 +172,15 @@ export class Wall {
     if (this.able) this.relayout();
   }
 
+  /** Takes away what `add` has brought. */
+  remove(el: HTMLElement): void {
+    const s = this.slots.find((q) => q.el === el);
+    if (!s) return;
+    this.drop(s);
+    for (const list of [this.slots, this.near] as Slot[][]) if (list.includes(s)) list.splice(list.indexOf(s), 1);
+    this.wake();
+  }
+
   /** How large the canvas is for a window of this size, and how many pixels are drawn for each px. */
   private canvasSize(width: number, height: number): [width: number, height: number, ratio: number, share: number] {
     const H = Math.min(this.page, height + this.over * 2);

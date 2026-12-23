@@ -345,6 +345,36 @@ describe('sound', () => {
     assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [1, struck]);
     await clean(p);
   });
+
+  it('is offered by a sign, which leaves right after any answer and does not come back', async () => {
+    for (const [answer, word] of [['yes', 'Mute'], ['no', 'Sound'], ['a press beside it', 'Sound']]) {
+      const p = await openPage(h, { viewport: { width: 700, height: 700 } });
+      const { page } = p;
+      const sign = page.locator('[data-offer]');
+      await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
+      await sign.waitFor({ timeout: SLOW });
+      await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'offer')?.state === 'ready', null, { timeout: SLOW, polling: 60 });
+      await page.evaluate(() => window.wall.skip('offer', 3));
+      // (it swings a little, so it is pressed where it is just now)
+      const at = await page.evaluate((a) => {
+        const r = document.querySelector(`[data-offer-${a}]`)?.getBoundingClientRect();
+        return r ? [r.left + r.width / 2, r.top + r.height / 2] : [4, 420];
+      }, answer.replace(/ .*/, ''));
+      await page.mouse.click(...at);
+      // it goes by the clock, however slowly the page is drawn
+      await sign.waitFor({ state: 'hidden', timeout: 15_000 });
+      await page.waitForFunction(() => !window.wall.slots.some((s) => s.name === 'offer'), null, { timeout: 5000 });
+      assert.equal(await page.locator('.hero').evaluate((el) => el.style.clipPath), '', 'the words under it are whole again');
+      assert.equal(await page.locator('[data-sound]').textContent(), word, `after ${answer}`);
+      if (answer === 'no') {
+        await page.reload({ waitUntil: 'load' });
+        await drawn(page);
+        await page.waitForTimeout(1600);
+        assert.ok(await sign.isHidden(), 'it asks once in each tab');
+      }
+      await clean(p);
+    }
+  });
 });
 
 describe('when the graphics fail', () => {

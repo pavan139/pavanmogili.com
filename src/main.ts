@@ -73,10 +73,15 @@ sound?.addEventListener('click', () => {
 // Once in each visit a sign comes down and asks (src/wall/rigs/offer.ts)
 const yes = offer?.querySelector<HTMLButtonElement>('[data-offer-yes]');
 yes?.addEventListener('click', () => !loud && sound?.click());
-offer?.addEventListener('gone', () => (offer.hidden = true));
-addEventListener('keydown', (e) => {
-  if (e.key === 'Escape' && offer && !offer.hidden) offer.querySelector<HTMLButtonElement>('[data-offer-no]')?.click();
+offer?.addEventListener('gone', () => {
+  offer.hidden = true;
+  // (once the picture is drawn in which it left)
+  setTimeout(() => wall?.remove(offer));
 });
+const no = () => offer && !offer.hidden && offer.querySelector<HTMLButtonElement>('[data-offer-no]')?.click();
+addEventListener('keydown', (e) => e.key === 'Escape' && no());
+// (whoever goes on with something else has answered too)
+addEventListener('pointerdown', (e) => !(e.target as Element).closest('[data-offer], [data-sound]') && no(), { passive: true });
 function ask(): void {
   if (!offer || !wall || loud || still || sound?.hidden !== false) return;
   // (not to somebody who is already reading on, nor where there is no room for it)
@@ -160,6 +165,7 @@ function giveUp(why: string): void {
   if (canvas) canvas.hidden = true;
   if (motion) motion.hidden = true;
   if (sound) sound.hidden = true;
+  if (offer) offer.hidden = true;
   html.classList.remove('is-solid');
   // (the reason is kept on the page, for whoever wonders)
   html.dataset.flat = why;

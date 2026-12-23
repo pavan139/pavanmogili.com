@@ -701,9 +701,9 @@ export const contact = {
 /** The sign that is let down over the first window: src/wall/rigs/offer.ts */
 export const offer = {
   title: 'This page has sound',
-  text: 'Each part that moves makes its own soft noise.',
+  text: 'Soft steel tones, in step with each part that moves.',
   /** the same, broken for a phone */
-  lines: ['Each part that moves', 'makes its own soft noise.'],
+  lines: ['Soft steel tones, in step', 'with each part that moves.'],
   yes: 'Turn on sound',
   no: 'Not now',
 };

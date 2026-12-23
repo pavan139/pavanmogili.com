@@ -3,9 +3,9 @@
  *
  * It carries a loudspeaker made of rings. While it waits, one slow ripple after another runs from
  * the middle to the rim, and a steel ball lies at the rim behind a red latch. When the sound is
- * switched on the latch opens, the rings sink into a funnel, and the ball rolls round and round,
- * over one ring after another, into the cup in the middle. The splash runs out through the rings
- * and on across the page. Then the sign is pulled up again.
+ * switched on the cup in the middle rings, and the ripple runs out through the rings and on across
+ * the page. The latch opens, the rings sink into a funnel, and the ball rolls in, over one ring
+ * after another. All the while the sign is pulled up again: whoever has answered wants to go on.
  *
  * The words and the two buttons are in the page (see offer() in src/page/render.ts). They are drawn
  * here, and the buttons are kept exactly over their keys.
@@ -34,11 +34,15 @@ const NARROW = 360;
 /** the ball lies here, as an angle, and rolls clockwise */
 const START = 2.2;
 
-/** seconds after "yes": the latch opens, the ball starts */
-const OPENS = 0.25;
-const ROLLS = 0.85;
-/** how long it stays in the outermost groove, and what share of that in each one after it */
-const FIRST = 0.98;
+/** seconds after "yes": the cup rings, the latch opens, and the ball starts */
+const RINGS = 0.14;
+const OPENS = 0.05;
+const ROLLS = 0.3;
+/** seconds after an answer until the sign begins to rise, and until it is out of the window */
+const STAYS = { yes: 0.5, no: 0.12 };
+const RISES = 1.15;
+/** how long the ball stays in the outermost groove, and what share of that in each one after it */
+const FIRST = 0.5;
 const LESS = 0.845;
 /** seconds the ripple takes from one ring to the next */
 const RUNS = 0.085;
@@ -76,16 +80,16 @@ class Offer implements Rig {
   private readonly low: number;
   /** the two buttons: middle, size, and how far each is pressed */
   private readonly spots: { el: HTMLElement; x: number; y: number; w: number; up: Spring; left: number }[];
-  /** when it was answered, and what with */
+  /** when the sound was asked for, and when the sign begins to rise */
   private yes = -1;
   private gone = -1;
+  /** the moment of the answer, on this clock and on that of the browser */
+  private readonly answered = { t: 0, at: 0 };
   /** how far it hangs above its place, and how it swings */
   private drop = 1;
   private t = 0;
   private readonly leanX = new Spring(0, 0, 26, 0.5);
   private readonly leanY = new Spring(0, 0, 26, 0.5);
-  /** when the ball fell into the cup, and whether the page has heard of it */
-  private hit = -1;
   private night = -1;
   private readonly over: HTMLElement | null;
   private readonly from = { x: 0, y: 0 };
@@ -182,7 +186,12 @@ class Offer implements Rig {
     if (this.yes >= 0 || this.gone >= 0) return;
     this.spots[yes ? 0 : 1]!.left = 0.3;
     if (yes) this.yes = this.t;
-    else this.gone = this.t + 0.3;
+    this.leave(yes ? STAYS.yes : STAYS.no);
+  }
+  private leave(after: number): void {
+    this.gone = this.t + after;
+    this.answered.t = this.t;
+    this.answered.at = performance.now();
     this.kit.wake();
   }
   /** A press on the loudspeaker is a "yes" too. */
@@ -191,7 +200,7 @@ class Offer implements Rig {
   }
 
   /** Where the ball is, this long after it was let go: how far out, how far round, and in which groove. */
-  private path(t: number): { r: number; a: number; groove: number; out: boolean } {
+  private path(t: number): { r: number; a: number; groove: number } {
     let left = t;
     let stay = FIRST;
     let a = START;
@@ -203,14 +212,11 @@ class Offer implements Rig {
       const speed = mix(250, 470, (n - k) / n);
       const way = k === n ? speed * stay * (q * q * q * (1 - q / 2)) * 1.1 : speed * stay * q;
       a -= way / r;
-      if (left < stay || k === 1) {
-        const hop = ramp(0.62, 1, q);
-        return { r: r - PITCH * hop, a, groove: k, out: k === 1 && left >= stay };
-      }
+      if (left < stay) return { r: r - PITCH * ramp(0.62, 1, q), a, groove: k };
       left -= stay;
       stay *= LESS;
     }
-    return { r: 0, a, groove: 1, out: true };
+    return { r: CUP, a, groove: 1 };
   }
 
   update(f: Frame): boolean {
@@ -218,14 +224,16 @@ class Offer implements Rig {
     const { w, h } = this.kit;
     const small = w < NARROW;
     this.t += dt;
+    // (once it is answered it goes by the clock, however slowly this machine draws)
+    if (this.gone >= 0) this.t = Math.max(this.t, this.answered.t + (performance.now() - this.answered.at) / 1000);
     const t = this.t;
     if (!this.asked) this.asked = f.eye.y;
     // whoever goes on reading does not have to answer
-    if (this.yes < 0 && this.gone < 0 && Math.abs(f.eye.y - this.asked) > 420) this.gone = t;
+    if (this.gone < 0 && Math.abs(f.eye.y - this.asked) > 420) this.leave(0);
 
     // let down, and pulled up again
     const down = since(t, 0.15, 2.1);
-    const up = this.gone < 0 ? 0 : since(t, this.gone, this.gone + 1.5);
+    const up = this.gone < 0 ? 0 : since(t, this.gone, this.gone + RISES);
     this.drop = (1 - down) * (h + 420) + up * (h + 620);
     if (up === 1 && !this.done) {
       this.done = true;
@@ -234,21 +242,26 @@ class Offer implements Rig {
       return false;
     }
 
-    // the rings: a ripple while it waits, then a funnel, then the splash
+    // the rings: a slow wave while it waits, then the ripple, and the funnel
     const n = this.rings.length;
     const y = this.yes < 0 ? -1 : t - this.yes;
-    const funnel = y < 0 ? 0 : 1 - (this.hit < 0 ? 0 : since(t, this.hit + 0.25, this.hit + 1.3));
     // they turn in a wave while it waits, and come to rest one after the other, from the outside in
     const idle = (i: number) => (y < 0 ? since(t, 1.5 + i * 0.05, 3.8 + i * 0.05) : 1 - since(y, (n - 1 - i) * 0.07, 0.62 + (n - 1 - i) * 0.07));
     const px = f.pointer.x;
     const py = f.pointer.y - this.my;
     const reach = f.pointer.over ? Math.hypot(px, py) : 1e4;
     const roll = y < ROLLS ? null : this.path(y - ROLLS);
-    const splash = this.hit < 0 ? -1 : t - this.hit;
+    const splash = y - RINGS;
+    if (splash >= 0 && !this.rung) {
+      this.rung = true;
+      this.kit.note?.('cup', 0, this.my);
+      this.kit.splash(0, this.my);
+      this.cupAt.v -= 90;
+    }
     const at = (i: number): number => {
       // (0 is the cup, 1 the innermost ring)
       const share = i / n;
-      let z = -DEEP * (1 - share) * (y < 0 ? 0 : funnel * since(y, 0.1 + share * 0.35, 0.95 + share * 0.35));
+      let z = -DEEP * (1 - share) * (y < 0 ? 0 : since(y, 0.1 + share * 0.2, 0.8 + share * 0.2));
       if (splash >= 0) {
         const q = splash - i * RUNS;
         if (q > 0) z += 13 * Math.sin(q * 5.4) * Math.exp(-q * 2.1) * (1 - Math.exp(-q * 9));
@@ -259,7 +272,7 @@ class Offer implements Rig {
       const r = this.middle(i);
       let z = at(i + 1);
       // a ring gives way under the ball
-      if (roll && !roll.out) z -= 2.4 * Math.exp(-(((roll.r - r) / PITCH) ** 2) * 1.4);
+      if (roll) z -= 2.4 * Math.exp(-(((roll.r - r) / PITCH) ** 2) * 1.4);
       s.to = z;
       const now = s.step(dt);
       // the wave goes round, each ring a little behind the one outside it; a finger pushes them down
@@ -280,51 +293,27 @@ class Offer implements Rig {
     this.cup.position.z = THICK + cup;
 
     // the ball
-    const ball = this.ball.position;
-    let bx = 0;
-    let by = 0;
-    if (!roll?.out) {
-      const { r, a } = roll ?? { r: this.rim, a: START };
-      bx = r * Math.cos(a);
-      by = r * Math.sin(a);
-      // it lies on whichever of the rings it touches
-      let z = -1e3;
-      const touch = (m: number, on: number) => {
-        const d = r - m;
-        const q = (BALL + ROUND) ** 2 - d * d;
-        if (q > 0) z = Math.max(z, on - ROUND + Math.sqrt(q));
-      };
-      heights.forEach((on, i) => touch(this.middle(i), on));
-      touch(this.rim + 1.5 + ROUND, 0);
-      ball.set(bx, this.my + by, THICK + z);
-      this.fell = THICK + z;
-      if (roll && roll.groove < this.groove) {
-        this.kit.note?.(TUNE[TUNE.length - roll.groove]!, bx, by, 0.8 + 0.2 * (1 - roll.groove / n));
-        this.kit.note?.('ball', bx, by, 0.12);
-      }
-      this.groove = roll?.groove ?? n;
-    } else {
-      // over the edge of the innermost ring and into the cup
-      if (this.hit < 0) {
-        this.hit = t + 0.2;
-        this.edge = { x: roll.r * Math.cos(roll.a), y: roll.r * Math.sin(roll.a) };
-      }
-      const q = clamp(1 - (this.hit - t) / 0.2);
-      const rest = THICK + cup - 8.6 + BALL;
-      bx = this.edge.x * (1 - ramp(0, 1, q));
-      by = this.edge.y * (1 - ramp(0, 1, q));
-      ball.set(bx, this.my + by, mix(this.fell, rest, q * q));
-      if (q === 1 && !this.told) {
-        this.told = true;
-        this.kit.note?.('cup', 0, this.my);
-        this.kit.splash(0, this.my);
-        this.cupAt.v -= 90;
-        this.gone = t + 1.5;
-      }
+    const { r, a } = roll ?? { r: this.rim, a: START };
+    const bx = r * Math.cos(a);
+    const by = r * Math.sin(a);
+    // it lies on whichever of the rings it touches
+    let z = -1e3;
+    const touch = (m: number, on: number) => {
+      const d = r - m;
+      const q = (BALL + ROUND) ** 2 - d * d;
+      if (q > 0) z = Math.max(z, on - ROUND + Math.sqrt(q));
+    };
+    heights.forEach((on, i) => touch(this.middle(i), on));
+    touch(this.rim + 1.5 + ROUND, 0);
+    this.ball.position.set(bx, this.my + by, THICK + z);
+    if (roll && roll.groove < this.groove) {
+      this.kit.note?.(TUNE[TUNE.length - roll.groove]!, bx, by, 0.8 + 0.2 * (1 - roll.groove / n));
+      this.kit.note?.('ball', bx, by, 0.12);
     }
+    this.groove = roll?.groove ?? n;
 
     // the latch swings out of the way
-    const open = y < 0 ? 0 : since(y, OPENS, OPENS + 0.7);
+    const open = y < 0 ? 0 : since(y, OPENS, OPENS + 0.45);
     this.latch.rotation.z = START - 0.2 + Math.PI / 2 + 0.1 - 1.15 * open;
     if (open > 0.4 && !this.opened) {
       this.opened = true;
@@ -365,11 +354,9 @@ class Offer implements Rig {
     this.makeWay(f, w, h, small);
     return true;
   }
-  private told = false;
+  private rung = false;
   private opened = false;
   private groove = 0;
-  private fell = 0;
-  private edge = { x: 0, y: 0 };
 
   /** Nothing that is written on the page shows through the sign. */
   private makeWay(f: Frame, w: number, h: number, small: boolean): void {
