@@ -336,8 +336,8 @@ describe('sound', () => {
     await bring(page, 'model', 2);
     assert.equal(await page.evaluate(() => window.heard.contexts), 0, 'nothing is made before the click');
     await page.getByRole('button', { name: 'Turn sound on' }).click();
-    // the press itself is heard first, and then the instrument in the window
-    await page.waitForFunction(() => window.heard.struck > 4 && window.heard.audio.state === 'running', null, { timeout: SLOW, polling: 100 });
+    // the press itself is heard first, and then the instrument in the window (about once a second)
+    await page.waitForFunction(() => window.heard.struck > 2 && window.heard.audio.state === 'running', null, { timeout: SLOW, polling: 100 });
     await page.getByRole('button', { name: 'Mute all sound' }).click();
     await page.waitForFunction(() => window.heard.audio.state === 'suspended', null, { timeout: SLOW, polling: 100 });
     const struck = await page.evaluate(() => window.heard.struck);

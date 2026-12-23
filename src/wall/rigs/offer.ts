@@ -42,6 +42,9 @@ const FIRST = 0.98;
 const LESS = 0.845;
 /** seconds the ripple takes from one ring to the next */
 const RUNS = 0.085;
+/** The tune: a note for each groove that the ball hops into, from the outermost to the last. (Steps
+    of a scale: see Note in sound.ts. On a phone there are fewer rings, and it begins further on.) */
+const TUNE = [2, 4, 5, 4, 6, 7, 9, 8, 10];
 
 /** what the sign is painted with, by day and by night */
 const PAINT = [
@@ -188,7 +191,7 @@ class Offer implements Rig {
   }
 
   /** Where the ball is, this long after it was let go: how far out, how far round, and in which groove. */
-  private path(t: number): { r: number; a: number; out: boolean } {
+  private path(t: number): { r: number; a: number; groove: number; out: boolean } {
     let left = t;
     let stay = FIRST;
     let a = START;
@@ -202,12 +205,12 @@ class Offer implements Rig {
       a -= way / r;
       if (left < stay || k === 1) {
         const hop = ramp(0.62, 1, q);
-        return { r: r - PITCH * hop, a, out: k === 1 && left >= stay };
+        return { r: r - PITCH * hop, a, groove: k, out: k === 1 && left >= stay };
       }
       left -= stay;
       stay *= LESS;
     }
-    return { r: 0, a, out: true };
+    return { r: 0, a, groove: 1, out: true };
   }
 
   update(f: Frame): boolean {
@@ -295,6 +298,11 @@ class Offer implements Rig {
       touch(this.rim + 1.5 + ROUND, 0);
       ball.set(bx, this.my + by, THICK + z);
       this.fell = THICK + z;
+      if (roll && roll.groove < this.groove) {
+        this.kit.note?.(TUNE[TUNE.length - roll.groove]!, bx, by, 0.8 + 0.2 * (1 - roll.groove / n));
+        this.kit.note?.('ball', bx, by, 0.12);
+      }
+      this.groove = roll?.groove ?? n;
     } else {
       // over the edge of the innermost ring and into the cup
       if (this.hit < 0) {
@@ -308,6 +316,7 @@ class Offer implements Rig {
       ball.set(bx, this.my + by, mix(this.fell, rest, q * q));
       if (q === 1 && !this.told) {
         this.told = true;
+        this.kit.note?.('cup', 0, this.my);
         this.kit.splash(0, this.my);
         this.cupAt.v -= 90;
         this.gone = t + 1.5;
@@ -315,7 +324,12 @@ class Offer implements Rig {
     }
 
     // the latch swings out of the way
-    this.latch.rotation.z = START - 0.2 + Math.PI / 2 + 0.1 - 1.15 * (y < 0 ? 0 : since(y, OPENS, OPENS + 0.7));
+    const open = y < 0 ? 0 : since(y, OPENS, OPENS + 0.7);
+    this.latch.rotation.z = START - 0.2 + Math.PI / 2 + 0.1 - 1.15 * open;
+    if (open > 0.4 && !this.opened) {
+      this.opened = true;
+      this.kit.note?.('latch', this.latch.position.x, this.latch.position.y, 0.5);
+    }
 
     // the sign hangs on wires: it gives a little toward the ball and the pointer
     const heavy = y >= 0 ? 0.016 : 0.006;
@@ -352,6 +366,8 @@ class Offer implements Rig {
     return true;
   }
   private told = false;
+  private opened = false;
+  private groove = 0;
   private fell = 0;
   private edge = { x: 0, y: 0 };
 

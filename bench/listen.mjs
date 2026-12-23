@@ -2,12 +2,13 @@
  * Listens to the instruments without a loudspeaker: runs them frame by frame, records what the
  * page would play, and measures it.
  *
- *   node bench/listen.mjs [name ...] [--seconds 40] [--out folder] [--small] [--port 5174]
+ *   node bench/listen.mjs [name ...] [--seconds 40] [--out folder] [--small] [--hz 60] [--port 5174]
  *
- * One line for each: how many contacts are heard in a second, on average and in the busiest one,
- * the longest silence, the highest peak, and how loud it is (LUFS, as broadcasters measure it: speech
- * on a podcast is at -16, and this should stay far below that). With --out it writes the
- * recordings as WAV files, to be listened to with headphones.
+ * For each: how many contacts are heard in a second, on average and in the busiest one (the teeth
+ * of wheels apart), the longest silence, the highest peak, and how loud it is (LUFS, as
+ * broadcasters measure it: speech on a podcast is at -16; here it should be -32 to -26). And below that what the parts were heard as, with the voice first that was heard most: if
+ * that is not what one sees, the row of the instrument in src/wall/foley.ts has to be changed. With
+ * --out it writes the recordings as WAV files, to be listened to with headphones.
  */
 import { readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -17,10 +18,12 @@ const { chromium } = createRequire(import.meta.url)('playwright-core');
 const args = process.argv.slice(2);
 const has = (n) => args.includes(`--${n}`);
 const opt = (n, d) => (has(n) ? args[args.indexOf(`--${n}`) + 1] : d);
-const values = ['seconds', 'port', 'out'];
+const values = ['seconds', 'port', 'out', 'hz'];
 const names = args.filter((a, i) => !a.startsWith('--') && !values.includes((args[i - 1] ?? '').slice(2)));
-const list = names.length ? names : readdirSync(new URL('../src/wall/rigs/', import.meta.url)).filter((f) => f.endsWith('.ts')).map((f) => f.slice(0, -3));
+// (the lift needs a page to run along)
+const list = names.length ? names : readdirSync(new URL('../src/wall/rigs/', import.meta.url)).filter((f) => f.endsWith('.ts') && f !== 'lift.ts').map((f) => f.slice(0, -3));
 const seconds = Number(opt('seconds', 40));
+const hz = Number(opt('hz', 60));
 const out = opt('out', '');
 if (out) mkdirSync(out, { recursive: true });
 const RATE = 48_000;
@@ -37,31 +40,45 @@ for (const name of list) {
   const small = has('small');
   await page.goto(`${base}?rig=${name}&w=${small ? 390 : 1440}&h=800&dpr=0.2&q=low${small ? '&small=1' : ''}`);
   await page.waitForFunction(() => window.bench, null, { timeout: 120_000 });
-  const r = await page.evaluate(async ([seconds, RATE, W]) => {
+  const r = await page.evaluate(async ([name, seconds, hz, RATE, W]) => {
     const { bench } = window;
     if (bench.error) return { error: bench.error };
     const { Sound } = await import('/src/wall/sound.ts');
     const { Voice } = await import('/src/wall/voice.ts');
-    const { kit } = bench;
+    const { kit, frame } = bench;
     const marks = [];
     const strike = Voice.prototype.strike;
-    Voice.prototype.strike = function (h, x, y, loud, at) {
-      marks.push([at, h.kind, h.force * loud]);
-      return strike.call(this, h, x, y, loud, at);
+    Voice.prototype.strike = function (c, x, loud, ...rest) {
+      marks.push([rest[1], c.thing === 'tooth' ? 'tooth' : 'one', `${c.thing} on ${c.bed}`, 20 * Math.log10(loud)]);
+      return strike.call(this, c, x, loud, ...rest);
+    };
+    /** Somebody is there: the sign is answered, and the page is scrolled past the career path. */
+    const visit = (t) => {
+      if (name === 'offer' && Math.abs(t - 3.5) < 0.4 / hz) document.querySelector('button').click();
+      if (name !== 'path') return;
+      const stops = [0.05, 0.02, 0.07, 0.11, 0.14, 0.18, 0.12, 0.08];
+      const [from, to] = [stops[Math.floor(t / 4) % 8], stops[(Math.floor(t / 4) + 1) % 8]];
+      const q = Math.min(1, (t % 4) / 0.8);
+      frame.seen = from + (to - from) * q * q * (3 - 2 * q);
     };
     const ctx = new OfflineAudioContext(2, (seconds + 0.5) * RATE, RATE);
     const t0 = performance.now();
     const sound = new Sound(ctx);
+    sound.turn(true, 0);
     const made = performance.now() - t0;
     const [w, h] = [kit.w * kit.scale, kit.h * kit.scale];
-    const near = [{ kit, x: kit.root.position.x - w / 2, y: -kit.root.position.y - h / 2, w, h }];
+    const near = [{ name, kit, x: kit.root.position.x - w / 2, y: -kit.root.position.y - h / 2, w, h }];
     let cost = 0;
-    for (let q = 0; q < seconds * 60; q++) {
-      bench.step(1 / 60);
+    let most = 0;
+    for (let q = 0; q < seconds * hz; q++) {
+      visit(q / hz);
+      bench.step(1 / hz);
       kit.root.updateMatrixWorld(true);
       const t1 = performance.now();
-      sound.listen(1 / 60, near, { top: 0, width: W, height: 800, pointer: null }, q / 60);
-      cost += performance.now() - t1;
+      sound.listen(1 / hz, near, { top: 0, width: W, height: 800, pointer: null }, q / hz);
+      const ms = performance.now() - t1;
+      cost += ms;
+      most = Math.max(most, ms);
     }
     const b = await ctx.startRendering();
     // two channels, 16 bits
@@ -104,27 +121,31 @@ for (const name of list) {
     const bytes = new Uint8Array(pcm.buffer);
     let s = '';
     for (let i = 0; i < bytes.length; i += 32768) s += String.fromCharCode(...bytes.subarray(i, i + 32768));
-    return { marks, made, cost: cost / (seconds * 60), peak: 20 * Math.log10(peak || 1e-9), loud: lufs(mean(gated)), top: lufs(Math.max(...blocks)), pcm: btoa(s) };
-  }, [seconds, RATE, small ? 390 : 1440]);
+    return { marks, made, cost: cost / (seconds * hz), most, peak: 20 * Math.log10(peak || 1e-9), loud: lufs(mean(gated)), top: lufs(Math.max(...blocks)), pcm: btoa(s) };
+  }, [name, seconds, hz, RATE, small ? 390 : 1440]);
   if (r.error) {
     console.log(`${name}: ${r.error.slice(0, 300)}`);
     continue;
   }
-  const at = r.marks.map((m) => m[0]).sort((a, b) => a - b);
-  const kinds = {};
-  for (const m of r.marks) kinds[m[1]] = (kinds[m[1]] ?? 0) + 1;
-  let most = 0;
+  const at = r.marks.filter((m) => m[1] === 'one').map((m) => m[0]).sort((a, b) => a - b);
+  const count = (kind) => (r.marks.filter((m) => m[1] === kind).length / seconds).toFixed(1);
+  let busiest = 0;
   let gap = 0;
   for (let i = 0, j = 0; i < at.length; i++) {
     while (at[i] - at[j] > 1) j++;
-    most = Math.max(most, i - j + 1);
+    busiest = Math.max(busiest, i - j + 1);
     gap = Math.max(gap, at[i] - (at[i - 1] ?? 0));
   }
-  if (at.length) gap = Math.max(gap, seconds - at.at(-1));
-  else gap = seconds;
+  gap = at.length ? Math.max(gap, seconds - at.at(-1)) : seconds;
   console.log(
-    `${name.padEnd(26)} ${(at.length / seconds).toFixed(1).padStart(5)} a second, ${String(most).padStart(2)} at the most, silent for ${gap.toFixed(1).padStart(4)} s; peak ${r.peak.toFixed(1).padStart(6)} dB, ${r.loud.toFixed(1).padStart(6)} LUFS (${r.top.toFixed(1)} at its loudest); ${Object.entries(kinds).map((k) => k.join(' ')).join(', ') || 'nothing'}; ${r.cost.toFixed(2)} ms a frame, made in ${r.made.toFixed(0)} ms`,
+    `${name.padEnd(26)} ${count('one').padStart(4)} a second, ${busiest} at the most, silent for ${gap.toFixed(1).padStart(4)} s (and ${count('tooth')} teeth); peak ${r.peak.toFixed(1).padStart(6)} dB, ${r.loud.toFixed(1).padStart(6)} LUFS (${r.top.toFixed(1)} at its loudest); ${r.cost.toFixed(2)} ms a frame, ${r.most.toFixed(1)} at the most, made in ${r.made.toFixed(0)} ms`,
   );
+  // what it was heard as: how often, and how loud on average
+  const voices = {};
+  for (const [, , what, db] of r.marks) (voices[what] ??= []).push(db);
+  const energy = (l) => l.reduce((s, v) => s + 10 ** (v / 10), 0);
+  for (const [what, l] of Object.entries(voices).sort((a, b) => energy(b[1]) - energy(a[1])))
+    console.log(`    ${what.padEnd(30)} ${String(l.length).padStart(4)} times, ${(10 * Math.log10(energy(l) / l.length)).toFixed(0).padStart(3)} dB`);
   if (!out) continue;
   const pcm = Buffer.from(r.pcm, 'base64');
   const head = Buffer.alloc(44);

@@ -89,6 +89,7 @@ export class Keys {
   private slots: Copies | null = null;
   private knobs: Copies | null = null;
   private pressed: HTMLElement | null = null;
+  private finger = false;
   private sent = false;
   private night: 0 | 1 = 0;
 
@@ -99,20 +100,31 @@ export class Keys {
     /** the words on a key have changed, and with them perhaps the place of everything next to it */
     private readonly changed: () => void,
     /** a key goes down or comes up, or a slider passes a mark, here on the page */
-    private readonly touched: (what: 'down' | 'up' | 'mark', x: number, y: number) => void,
+    private readonly touched: (what: 'down' | 'up' | 'mark', x: number) => void,
   ) {
     stage.scene.add(this.group);
-    root.addEventListener('pointerdown', (e) => this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]')), { passive: true });
+    root.addEventListener('pointerdown', (e) => {
+      this.finger = e.pointerType === 'touch';
+      this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]'));
+    }, { passive: true });
+    // (a finger that scrolls the page begins with a press as well: a key is only heard if it was a tap)
+    root.addEventListener('click', (e) => {
+      const el = (e.target as HTMLElement).closest('[data-key]');
+      const k = this.finger && this.keys.find((q) => q.el === el);
+      if (k) this.touched('down', k.x);
+    });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => this.press(null), { passive: true });
     root.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' || e.key === ' ') this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]'));
+      if (e.key !== 'Enter' && e.key !== ' ') return;
+      this.finger = false;
+      this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]'));
     });
     // (not on the page: a link inside it takes the focus somewhere else before the key comes up)
     for (const n of ['keyup', 'blur']) addEventListener(n, () => this.press(null));
     root.addEventListener('input', (e) => {
       const f = this.faders.find((q) => q.el === e.target);
       if (!f) return;
-      this.touched('mark', f.x + f.w * this.share(f.el), f.y);
+      this.touched('mark', f.x + f.w * this.share(f.el));
       this.wake();
     });
   }
@@ -125,7 +137,7 @@ export class Keys {
   private press(el: HTMLElement | null): void {
     if (el === this.pressed) return;
     const k = this.keys.find((q) => q.el === (el ?? this.pressed));
-    if (k) this.touched(el ? 'down' : 'up', k.x, k.y);
+    if (k && !this.finger) this.touched(el ? 'down' : 'up', k.x);
     if (k && el) k.left = PRESS;
     this.pressed = el;
     this.wake();

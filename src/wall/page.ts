@@ -138,7 +138,7 @@ export class Wall {
     this.page = o.root.offsetHeight;
     this.stage = new Stage(o.canvas, o.quality, this.canvasSize(o.root.clientWidth, innerHeight));
     this.explainer = new Explainer(this.stage);
-    this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x, y) => this.touched(what, x, y));
+    this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x) => this.touched(what, x));
     for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) this.add(el, el.dataset.rig!);
     this.lift.className = 'lift';
     this.lift.ariaHidden = 'true';
@@ -211,11 +211,6 @@ export class Wall {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
       this.pointer.down = true;
-      if (this.loud) {
-        const box = this.o.root.getBoundingClientRect();
-        const [x, y] = [e.clientX - box.left, e.clientY - box.top];
-        if (this.raised.some((r) => r.group.visible && r.holds(x, y))) this.touched('letter', x, y);
-      }
       this.visited();
     }, { passive: true });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {
@@ -270,13 +265,13 @@ export class Wall {
           this.sound = new Sound(audio);
           this.sound.turn(this.loud);
           // the first thing to be heard, so nobody has to wait to find out whether it works
-          this.sound.touch('down', 0.5, 0.9);
+          this.sound.touch('down', 0.5);
         },
         (err) => console.warn('[wall] the sounds could not be fetched', err),
       );
     }
     this.sound?.turn(on);
-    if (on) this.sound?.touch('down', 0.5, 0.9);
+    if (on) this.sound?.touch('down', 0.5);
     this.hear();
   }
   /** The loudspeaker is only held on to while there is something to hear. */
@@ -286,10 +281,9 @@ export class Wall {
     if (this.loud && !document.hidden) void audio.resume();
     else setTimeout(() => (!this.loud || document.hidden) && audio.state === 'running' && void audio.suspend(), document.hidden ? 0 : 400);
   }
-  /** One of the page's own controls was touched, here on the page. */
-  private touched(what: Touch, x: number, y: number): void {
-    if (!this.loud || this.audio?.state !== 'running') return;
-    this.sound?.touch(what, (x / this.width) * 2 - 1, 1 - ((y - Math.max(0, this.lastScroll)) / this.height) * 2);
+  /** One of the page's own controls was touched, so far from the left. */
+  private touched(what: Touch, x: number): void {
+    if (this.loud && this.audio?.state === 'running') this.sound?.touch(what, (x / this.width) * 2 - 1);
   }
 
   /** Less motion: instruments show a settled state and stand still. */
@@ -358,7 +352,6 @@ export class Wall {
   private stop(): void {
     cancelAnimationFrame(this.raf);
     this.running = false;
-    this.sound?.rest();
   }
 
   /** (Done in the tick, just before it draws: a canvas that changes size loses its picture.) */
@@ -569,6 +562,8 @@ export class Wall {
     const box = this.o.root.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
+    // (a letter that is pushed in has a note; a finger that only scrolls past does not play it)
+    if (this.raised.some((r) => r.group.visible && r.holds(x, y))) this.touched('letter', x);
     for (const s of this.slots) {
       if (!s.rig || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
       const k = s.kit!.scale;

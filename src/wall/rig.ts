@@ -9,6 +9,7 @@ import { Builder, type Ink, type Place } from './build';
 import type { Print } from './labels';
 import { Copies, Part } from './parts';
 import { Group } from './solid';
+import type { Note } from './sound';
 import type { Stage } from './stage';
 
 /** Where the pointer is, in the rig's own units. */
@@ -139,6 +140,8 @@ export class Kit {
   tempo = 0.35;
   /** Something heavy was set down here: a wave runs out from it, over the letters and keys of the page. */
   splash: (x: number, y: number) => void = () => {};
+  /** Asks for a sound that does not follow from how the parts move, if the sound is on: `note?.(3, x, y)`. */
+  note?: Note;
 
   constructor(
     readonly stage: Stage,
