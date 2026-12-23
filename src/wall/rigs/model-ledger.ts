@@ -1,12 +1,12 @@
 /**
  * model-ledger: two release jobs want to publish a model on the same ledger.
  *
- * The ledger is the tower in the middle, one plate for each revision, and no two of its joints are
- * cut alike. Red marks the crown of the current revision: a block only goes in when its teeth were
- * cut for that crown. Both jobs have read the same revision, so their blocks have the same teeth.
- * The one that gets there first goes in, and the crown that rises from it has another shape. The
- * second block comes down on teeth it does not fit, and stays up: stale_revision. The job lifts it,
- * reads the ledger again, sets the teeth for the new crown, and publishes the revision after that.
+ * The ledger is the tower in the middle, one plate for each revision, which sinks into the base as
+ * it grows. The crown on top is red, and a block goes in only when its teeth are set for that crown.
+ * Both jobs have read the same revision, so their blocks have the same teeth. The one that gets there
+ * first goes in, and the crown that rises from it has another shape. The second block comes down on
+ * teeth it does not fit, and stays up: stale_revision. Its job lifts it, reads the ledger again, sets
+ * the teeth for the new crown, and publishes the revision after that.
  *
  * This is the project's compare and swap: promote() names the revision it expects, is refused with
  * stale_revision when the ledger has moved on, and otherwise writes the next one. Each row of the
@@ -15,9 +15,10 @@
  */
 import { Group } from 'three';
 import { rrect, soften, type V2 } from '../build';
+import type { Copies } from '../parts';
 import { dice, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips } from '../shared';
-import { HUE, M } from '../surf';
+import { HUE, M, type Surf } from '../surf';
 
 // ------------------------------------------------------------------ the machine, in its own frame
 /** it leans toward the viewer, who looks down on the teeth */
@@ -29,64 +30,89 @@ const W = 76;
 const BODY = 20;
 const DEPTH = 30;
 const BACK = 22;
-/** the joint between two bodies: its height, the number of teeth, and the step between their heights */
-const JOINT = 12.5;
+/** the joint between two bodies: its height, the number of teeth, their least height and the step to the next */
+const JOINT = 13.4;
 const TEETH = 7;
-const STEP = 4.5;
 const LOWEST = 2;
+const STEP = 4.5;
 const PITCH = BODY + JOINT;
 const TOOTH = (W - 2) / TEETH;
+/** the least a tooth is made: it is stretched from there */
+const TIP = 1.5;
 /** the middle of the current plate, and of a block that has just gone in on top of it */
 const TOP = 7;
 const SEAT = TOP + PITCH;
 /** how far above its seat a block travels, and how far above it one stops that does not fit */
 const RISE = 19;
 const STUCK = 2 * STEP;
-/** plates that have gone down into the base stay there */
-const SUNK = -91;
+/** the plates of the tower that are in sight at the start of a round */
+const TOWER = 3;
 /** where the jobs have their blocks, and where one waits until the other has left */
 const HOME = 120;
 const WAIT = W + 8;
-/** the blanks in a magazine: how far apart, and how many there are (the last one is out of sight) */
-const BLANK = BODY + 1;
+/** how far apart the blocks in a magazine are, and how many it needs (the last one is out of sight) */
+const NEXT = BODY + 3;
 const STORE = 4;
-/** plates and blocks in all: three in the tower, one in each hand, and the magazines */
-const BLOCKS = 3 + 2 + 2 * STORE;
-/** the ends of the frame */
+const BLOCKS = TOWER + 2 + 2 * STORE;
+/** the frame: its lower and upper end */
 const FLOOR = -103;
 const HEAD = 109;
-const BASE = -76;
+/** the base: its bottom, its top, its front, how far back its lid goes, and where the counter is */
+const FOOT = -99;
+const BASE = -69;
+const FRONT = 76;
+const LID = BACK + DEPTH + 0.6;
+const COUNT_X = 30;
+/** where a plate comes to rest on the floor of the base */
+const REST = FOOT + 3.2 + BODY / 2;
 /** the pinions on the carriages, and the pitch line of the rack they run along */
 const PINION = 9;
 const COGS = 14;
 const RACK = 100;
 
 // ------------------------------------------------------------------ one round, in seconds
-/** both jobs read, and set off */
-const READ = 0;
-const GO = 1;
-/** the first one goes down and is in; the tower sinks, and the first job makes way for the second */
-const DOWN = 2.05;
-const IN = 2.5;
-const SINK = 2.95;
-const SWAP = 3.5;
-/** the second one goes down, and is refused */
-const DOWN2 = 4.55;
-const REFUSED = 4.85;
-/** it is lifted, its job reads again, and it goes down once more */
-const UP = 6.3;
-const AGAIN = 6.7;
-const DOWN3 = 7.8;
-const IN2 = 8.25;
-const SINK2 = 8.7;
-const LEAVE = 9.3;
-/** both take a new block from the magazine; the result stands still; the round is over */
-const TAKE = [9.4, 10.3];
-const DONE = 11.4;
-const END = 13.5;
-/** the first round begins with everything read, this long before the jobs set off */
-const REST = 0.9;
+/** both jobs read the ledger (at 0 this has been done), and set off */
+const READ = -0.95;
+const GO = 0.8;
+/** the first one is in; the second one is refused, reads again, and is in; all is done; the next round */
+const IN = 2.3;
+const REFUSED = 4.55;
+const AGAIN = 6.4;
+const IN2 = 7.9;
+const DONE = 10.7;
+const END = 12.8;
 
+/** Times and values: it eases from each to the next. */
+type Keys = readonly (readonly [time: number, value: number])[];
+const at = (keys: Keys, t: number) => {
+  let v = keys[0]![1];
+  for (let i = 1; i < keys.length; i++) v += (keys[i]![1] - keys[i - 1]![1]) * ramp(keys[i - 1]![0], keys[i]![0], t);
+  return v;
+};
+/** how many plates the tower has sunk */
+const SINKS: Keys = [[2.75, 0], [3.3, 1], [8.35, 1], [8.9, 2]];
+/** the first way down of the second job, until the crown stops it */
+const DOWN2 = 4.3;
+/**
+ * What the first job does and what the second: how far out its carriage is, how far its hand is
+ * above the seat, how far its magazine has risen, and when the hand takes the next block from it.
+ */
+const JOBS: readonly { x: Keys; hand: Keys; feed: Keys; taken: number }[] = [
+  {
+    x: [[GO, HOME], [1.85, 0], [3.3, 0], [4.3, HOME]],
+    hand: [[1.85, RISE], [IN, 0], [2.75, 0], [3.15, RISE], [8.9, RISE], [9.25, 0], [9.3, 0], [9.7, RISE]],
+    feed: [[8.6, 0], [8.9, NEXT]],
+    taken: 9.28,
+  },
+  {
+    x: [[GO + 0.1, HOME], [GO + 0.8, WAIT], [3.35, WAIT], [DOWN2, 0], [8.65, 0], [9.65, HOME]],
+    hand: [[6, STUCK], [6.35, RISE], [7.45, RISE], [IN2, 0], [8.35, 0], [8.75, RISE], [9.9, RISE], [10.25, 0], [10.3, 0], [DONE, RISE]],
+    feed: [[9.6, 0], [9.9, NEXT]],
+    taken: 10.28,
+  },
+];
+
+// ------------------------------------------------------------------ the teeth
 /** How high the teeth of a crown are, 0 to 2, from left to right. */
 type Cut = readonly number[];
 const cuts: Cut[] = [];
@@ -106,6 +132,9 @@ function crown(n: number): Cut {
   }
   return cuts[n]!;
 }
+const high = (cut: Cut, c: number) => LOWEST + STEP * cut[c]!;
+/** the tooth of a block that fills the gap over a crown */
+const low = (cut: Cut, c: number) => JOINT - 0.7 - high(cut, c);
 
 function build(k: Kit): Rig {
   const frame = new Group();
@@ -116,6 +145,7 @@ function build(k: Kit): Rig {
   const inFrame = (y: number, z: number): V2 => [(y - MIDDLE_Y) * Math.cos(LEAN) + (z - MIDDLE_Z) * Math.sin(LEAN), (z - MIDDLE_Z) * Math.cos(LEAN) - (y - MIDDLE_Y) * Math.sin(LEAN)];
 
   // ------------------------------------------------------------------ what stands still
+  const baseY = (BASE + FOOT) / 2;
   k.part((b) => {
     const outline: V2[] = [[-160, FLOOR], [160, FLOOR], [160, BASE], [54, BASE], [54, 66], [160, 66], [160, HEAD], [-160, HEAD], [-160, 66], [-54, 66], [-54, BASE], [-160, BASE]];
     b.prism(soften(outline, 5), 7, M.graphite, { at: [0, 0, -7], bevel: 1.2, back: true });
@@ -124,86 +154,82 @@ function build(k: Kit): Rig {
     const [hy, hz] = inFrame(108, 0.5);
     for (const d of [-1, 1]) b.prism([[-lz, ly], [6.5, FLOOR + 3], [6.5, HEAD - 3], [-hz, hy]], 6, M.black, { at: [d * 46 - 3, 0, 0], rot: [0, Math.PI / 2, 0], bevel: 1, back: true });
 
-    // the base, with the window for the counter
-    b.prism(rrect(124, BASE - FLOOR, 3), 6, M.black, { at: [0, (BASE + FLOOR) / 2, 56], bevel: 1, holes: [rrect(46, 21, 2, 30, 0)] });
+    // the base: the tower goes down into it, behind the housing of the counter
+    b.prism(rrect(124, BASE - FOOT, 3), 6, M.black, { at: [0, baseY, FRONT - 6], bevel: 1.1, holes: [rrect(47, 22, 2, COUNT_X, -0.4)] });
+    b.box(114, 3, FRONT - 6 - LID, M.black, { at: [0, BASE - 1.6, (FRONT - 6 + LID) / 2], bevel: 0 });
+    b.box(114, BASE - FOOT, 1.4, M.black, { at: [0, baseY, LID + 0.7], bevel: 0 });
+    b.box(114, 3, FRONT - 6, M.black, { at: [0, FOOT + 1.6, (FRONT - 6) / 2], bevel: 0 });
     for (const d of [-1, 1]) {
-      b.box(10, BASE - FLOOR, 56, M.black, { at: [d * 57, (BASE + FLOOR) / 2, 28], bevel: 0 });
+      b.box(10, BASE - FOOT - 0.4, FRONT - 6, M.black, { at: [d * 56.8, baseY, (FRONT - 6) / 2], bevel: 0.8 });
       // the columns that guide the plates; a block comes down between their tips
-      b.lathe([[4.6, 0], [4.6, SEAT - 6 - FLOOR], [1.6, SEAT + 1 - FLOOR], [0, SEAT + 1 - FLOOR]], M.rod, { at: [d * (W / 2 + 5.8), FLOOR, BACK + DEPTH / 2], rot: [-Math.PI / 2, 0, 0], bevel: 0.5, segs: 16 });
+      b.lathe([[4.6, 0], [4.6, SEAT - 11 - FOOT], [1.6, SEAT - 4 - FOOT], [0, SEAT - 4 - FOOT]], M.rod, { at: [d * (W / 2 + 5.8), FOOT, BACK + DEPTH / 2], rot: [-Math.PI / 2, 0, 0], bevel: 0.5, segs: 16 });
     }
-    b.label('current', 11, { at: [-50, (BASE + FLOOR) / 2 + 2.6, 62], ink: 'light' });
-    b.label('revision', 11, { at: [-50, (BASE + FLOOR) / 2 - 10.4, 62], ink: 'light' });
+    b.label('current', 11.5, { at: [-52, baseY + 2.6, FRONT], ink: 'light' });
+    b.label('revision', 11.5, { at: [-52, baseY - 11, FRONT], ink: 'light' });
 
     // the magazines
-    for (const [i, d] of [-1, 1].entries()) {
-      const notch: V2[] = [[-44, FLOOR], [44, FLOOR], [44, 20], [14, 20], [14, -34], [-14, -34], [-14, 20], [-44, 20]];
-      b.in({ at: [d * HOME, 0, 0] }, (q) => {
-        q.prism(soften(notch, 4), 5, M.graphite, { at: [0, 0, 53], bevel: 1.1, holes: [rrect(78, 16.6, 2, 0, -88)] });
-        for (const e of [-1, 1]) q.box(5, 20 - FLOOR, 53, M.black, { at: [e * 41.5, (20 + FLOOR) / 2, 26.5], bevel: 0.8 });
+    const notch: V2[] = [[-44, FLOOR], [44, FLOOR], [44, 20], [22, 20], [22, -36], [-22, -36], [-22, 20], [-44, 20]];
+    for (const i of [0, 1]) {
+      b.in({ at: [(i * 2 - 1) * HOME, 0, 0] }, (q) => {
+        q.prism(soften(notch, 4), 5, M.graphite, { at: [0, 0, 53], bevel: 1.1, holes: [rrect(79, 16.6, 2, 0, -88)] });
+        for (const d of [-1, 1]) q.box(5, 20 - FLOOR, 53, M.black, { at: [d * 41.5, (20 + FLOOR) / 2, 26.5], bevel: 0.8 });
         q.box(80, 20 - FLOOR, 4, M.black, { at: [0, (20 + FLOOR) / 2, 2], bevel: 0 });
-        q.label(`job ${i + 1}`, 13, { at: [0, -64, 58], ink: 'light', align: 'center', weight: 700 });
+        q.label(`job ${i + 1}`, 13, { at: [0, -63, 58], ink: 'light', align: 'center', weight: 700 });
       });
     }
 
     // the rail the carriages hang on, and the rack in front of them
     b.rod([-150, 88, 9], [150, 88, 9], 3.6, M.rod);
     const pitch = (Math.PI * 2 * PINION) / COGS;
-    const teeth: V2[] = [[146, RACK + 8], [-146, RACK + 8]];
-    for (let x = -146; x + pitch <= 146.1; x += pitch) teeth.push([x, RACK - 1.2], [x + pitch * 0.3, RACK - 1.2], [x + pitch * 0.5, RACK + 1.3], [x + pitch * 0.8, RACK + 1.3]);
-    b.prism(teeth, 6, M.steel, { at: [0, 0, 46], bevel: 0, crease: 20 });
+    const rack: V2[] = [[147, RACK + 8], [-147, RACK + 8], [-147, RACK + 1.4]];
+    for (let x = -36 * pitch; x < 147 - pitch / 2; x += pitch) rack.push([x - pitch * 0.34, RACK + 1.4], [x - pitch * 0.13, RACK - 1.3], [x + pitch * 0.13, RACK - 1.3], [x + pitch * 0.34, RACK + 1.4]);
+    rack.push([147, RACK + 1.4]);
+    b.prism(rack, 6, M.steel, { at: [0, 0, 46], bevel: 0, crease: 20 });
     for (const d of [-1, 1]) b.slab(12, 32, 55, M.black, { at: [d * 152, 93, 0], r: 2.5, bevel: 1.2 });
   }, undefined, frame);
 
   // ------------------------------------------------------------------ what moves
-  // revision 0 is no model: a table, on a rack that sinks into the base
-  const table = k.part((b) => {
-    b.slab(W, 14, DEPTH, M.steel, { at: [0, BODY / 2 - 7, BACK], r: 1.5, bevel: 1 });
-    const rack: V2[] = [];
-    for (let y = -BODY / 2 - 88; y < -BODY / 2 + 5; y += 5) rack.push([7, y], [7, y + 1.4], [9.4, y + 2.4], [9.4, y + 4]);
-    b.prism([...rack, ...rack.map(([x, y]): V2 => [-x, y]).reverse()], 16, M.steel, { at: [0, 0, BACK + 7], bevel: 0, crease: 20 });
-    b.label('revision 0', 11, { at: [0, BODY / 2 - 11, BACK + DEPTH], align: 'center' });
-  }, undefined, frame);
   const bodies = k.copies(BLOCKS, (b) => void b.prism(rrect(W, BODY, 2), DEPTH, M.white, { at: [0, 0, BACK], bevel: 1.1, holes: [rrect(65, 14.8, 1)] }), frame);
   const names = new Flips(k, BLOCKS, { w: 64, h: 14, px: 11.5, time: 0.24 }, frame);
-  // a tooth stands 2 px deep in the body it belongs to, and is stretched to the length it has
-  const tooth = (white: boolean) => k.copies(BLOCKS * TEETH + (white ? 0 : TEETH), (b) => void b.prism(rrect(TOOTH - 0.7, 2), DEPTH - 3, white ? M.white : M.gray, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
-  const keys = tooth(true);
-  const crowns = tooth(false);
+  const makeTeeth = (surf: Surf) => k.copies(BLOCKS * TEETH, (b) => void b.prism(rrect(TOOTH - 0.7, TIP), DEPTH - 3, surf, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
+  const keys = makeTeeth(M.white);
+  const crowns = makeTeeth(M.gray);
 
   const carriages = k.copies(2, (b) => {
-    b.slab(42, 26, 36, M.black, { at: [0, 85, 4], r: 4, bevel: 1.4 });
+    b.slab(42, 26, 32, M.black, { at: [0, 85, 4], r: 4, bevel: 1 });
+    b.slab(42, 26, 4, M.steelY, { at: [0, 85, 36.5], r: 4, bevel: 1 });
     b.cyl(2.6, 14, M.turned, { at: [0, RACK - PINION, 40], segs: 12, bevel: 0.5 });
   }, frame);
-  const pinions = k.copies(2, (b) => void b.gear({ teeth: COGS, r: PINION, t: 5, hub: 4, bore: 2.4, rim: 3 }, M.steel), frame);
+  const pinions = k.copies(2, (b) => void b.gear({ teeth: COGS, r: PINION, t: 5, hub: 4, bore: 2.4, rim: 3 }, M.black, { hubSurf: M.turned }), frame);
   const hands = k.copies(2, (b) => {
     b.slab(36, 14, 9, M.steelY, { at: [0, 0, BACK - 9.6], r: 2, bevel: 0.8 });
     for (const d of [-1, 1]) b.rod([d * 10, 4, BACK - 6], [d * 10, 38, BACK - 6], 2.3, M.rod, { segs: 12 });
   }, frame);
-
-  const signs = new Flips(k, 2, { w: 76, h: 15, px: 11, time: 0.24 }, frame);
+  const signs = new Flips(k, 2, { w: 77, h: 15, px: 11, time: 0.24 }, frame);
   for (const i of [0, 1]) signs.at(i, (i * 2 - 1) * HOME, -88, 50);
-  const count = new Flips(k, 1, { w: 44, h: 19, px: 15, weight: 700, time: 0.24 }, frame).at(0, 30, (BASE + FLOOR) / 2, 52);
+  const count = new Flips(k, 1, { w: 46, h: 20.4, px: 16.5, weight: 700, time: 0.24 }, frame).at(0, COUNT_X, baseY - 0.4, FRONT - 11);
 
   // ------------------------------------------------------------------ the state of it
-  /** the revision both jobs have read, the job that will be first, and the time in this round */
-  let base = 0;
+  /** the revision both jobs read (the ledger starts with a few, so that there is a tower) */
+  let base = TOWER;
+  /** the job that is first, and the time in this round */
   let first = 0;
-  let time = GO - REST;
-  /** a click: the rest of the round goes by quickly, and this job is first in the next one */
-  let hurry = false;
+  let time = 0;
+  /** the job that is first in the next round; after a click the rest of this one goes by quickly */
   let next = 1;
-  /** which copy is where: the tower from the top, the block of each job, and its magazine from the top */
-  let tower = [0, 1, 2];
-  let held = [3, 4];
-  let store = [0, 1].map((i) => Array.from({ length: STORE }, (_, j) => 5 + i * STORE + j));
-  /** how far a job lifts its block when the pointer is on it */
+  let hurry = false;
+  /** which block is where: in the tower and in the magazines from the top, and in the hands */
+  const tower = Array.from({ length: TOWER }, (_, i) => i);
+  let held = [TOWER, TOWER + 1];
+  const store = [0, 1].map((job) => Array.from({ length: STORE }, (_, i) => TOWER + 2 + job * STORE + i));
+  /** a job lifts its block a little when the pointer is on it */
   const nod = [new Spring(0, 0, 160, 0.7), new Spring(0, 0, 160, 0.7)];
 
   function turnOver(): void {
-    const [a, b, c] = tower as [number, number, number];
-    tower = [held[1 - first]!, held[first]!, a];
-    held = store.map((s) => s[0]!);
-    store = store.map((s, i) => [...s.slice(1), i ? c : b]);
+    tower.unshift(held[1 - first]!, held[first]!);
+    held = store.map((s) => s.shift()!);
+    // the two plates that are out of sight now are used again
+    tower.splice(TOWER).forEach((i, job) => store[job]!.push(i));
     base += 2;
     first = next;
     next = 1 - first;
@@ -211,106 +237,103 @@ function build(k: Kit): Rig {
     hurry = false;
   }
 
-  /** A block or plate: its place, how far its teeth are set for one crown and then another, and its own crown. */
-  function place(i: number, x: number, y: number, name: string): void {
+  // ------------------------------------------------------------------ drawing it
+  /** the middle of the plate of a revision: the tower sinks, down to the floor of the base */
+  const plateY = (n: number) => Math.max(REST, TOP + PITCH * (n - base - at(SINKS, time)));
+  /** the height of the joint under it (it closes on the floor of the base, and the teeth give way) */
+  const joint = (n: number) => plateY(n) - plateY(n - 1) - BODY;
+  /** when a revision is published: before this round, in it, or after it */
+  const publishedAt = (n: number) => (n <= base ? -Infinity : n === base + 1 ? IN : n === base + 2 ? IN2 : Infinity);
+  /** how far tooth `c` of a block has been set: it is done from the left, after its job has read the ledger */
+  const isSet = (c: number, read: number) => ramp(read + 0.2 + c * 0.07, read + 0.4 + c * 0.07, time);
+
+  /** how far a tooth under the plate (or the block) of a revision is out */
+  function keyOf(n: number, c: number): number {
+    const own = low(crown(n - 1), c);
+    if (n <= base) return own;
+    // both jobs set their block for the revision they have read, and the second one does it again
+    const old = low(crown(base), c) * isSet(c, READ);
+    return n === base + 1 ? old : mix(old, own, isSet(c, AGAIN));
+  }
+
+  /** Sets one tooth: it stands out by `e`, up or down from the edge of a body. (Drawn in, it is not there.) */
+  function setTooth(teeth: Copies, q: number, x: number, edge: number, up: 1 | -1, e: number): void {
+    const h = Math.max(TIP, e);
+    if (e > 0) teeth.at(q, x + ((q % TEETH) - (TEETH - 1) / 2) * TOOTH, edge + up * (e - h / 2), 0).stretch(q, 0, h - TIP);
+    else teeth.at(q, 0, 0, -900, 0);
+  }
+
+  /** Sets block `i` as the plate of revision `n`, or as what is going to be it. */
+  function setPlate(i: number, n: number, x: number, y: number, name: string): void {
     bodies.at(i, x, y, 0);
     names.at(i, x, y, BACK + DEPTH - 6.7).show(i, name);
-  }
-  /** The teeth of a block: `long` is how far each stands out below the body. */
-  function key(i: number, x: number, y: number, long: (c: number) => number): void {
-    for (let c = 0; c < TEETH; c++) {
-      const e = long(c);
-      keys.at(i * TEETH + c, x + (c - (TEETH - 1) / 2) * TOOTH, y - BODY / 2 + 1 - e / 2, 0).stretch(i * TEETH + c, 0, e);
+    const up = ramp(0.05, 0.4, time - publishedAt(n));
+    // only the last crown is red
+    const red = 1 - ramp(0, 0.4, time - publishedAt(n + 1));
+    for (let c = 0, q = i * TEETH; c < TEETH; c++, q++) {
+      setTooth(keys, q, x, y - BODY / 2, -1, Math.min(keyOf(n, c), joint(n)));
+      setTooth(crowns, q, x, y + BODY / 2, 1, Math.min(high(crown(n), c) * up, joint(n + 1) - low(crown(n), c)));
+      crowns.tint(q, HUE.red, red);
     }
   }
-  function rise(i: number, x: number, y: number, cut: Cut, up: number, red: number): void {
-    for (let c = 0; c < TEETH; c++) {
-      const h = mix(-0.6, LOWEST + STEP * cut[c]!, up);
-      const q = i * TEETH + c;
-      crowns.at(q, x + (c - (TEETH - 1) / 2) * TOOTH, y + BODY / 2 - 1 + h / 2, 0).stretch(q, 0, h).tint(q, HUE.red, red);
+
+  /** Sets a block that has not been taken from its magazine yet. */
+  function setSpare(i: number, x: number, y: number): void {
+    bodies.at(i, x, y, 0);
+    names.at(i, x, y, BACK + DEPTH - 6.7).show(i, 'model');
+    for (let c = 0, q = i * TEETH; c < TEETH; c++, q++) {
+      setTooth(keys, q, x, y, -1, 0);
+      setTooth(crowns, q, x, y, 1, 0);
     }
   }
-  /** the length of a tooth that fills the gap over a crown */
-  const fits = (cut: Cut, c: number) => JOINT - 0.7 - LOWEST - STEP * cut[c]!;
+
+  function drawJob(f: Frame, job: number, all: boolean): void {
+    const t = time;
+    const side = job * 2 - 1;
+    const second = job !== first;
+    const plan = JOBS[second ? 1 : 0]!;
+    const x = side * at(plan.x, t);
+    nod[job]!.to = f.pointer.over && f.pointer.x * side > 60 && !all ? 4 : 0;
+    // (the second one is on its way down when the crown stops it)
+    const falling = second ? RISE * (1 - ramp(DOWN2, DOWN2 + 0.5, t)) : 0;
+    const hand = SEAT + Math.max(falling, at(plan.hand, t)) + nod[job]!.step(f.dt) * ramp(WAIT, HOME, Math.abs(x));
+    carriages.at(job, x, 0, 0);
+    // (a gap between two of its teeth is up when it is in the middle, where the rack has a tooth)
+    pinions.pose(job, x, RACK - PINION, 45, 0, 0, Math.PI / 2 + Math.PI / COGS + x / PINION);
+    hands.at(job, x, hand, 0);
+
+    // its block rides on the hand until it is in, and then on the tower
+    const n = base + (second ? 2 : 1);
+    const isIn = t >= publishedAt(n);
+    const readAgain = second && t > AGAIN;
+    const name = t < READ + 0.15 ? 'model' : `revision ${readAgain ? n : base + 1}`;
+    setPlate(held[job]!, n, isIn ? 0 : x, isIn ? plateY(n) : hand, name);
+
+    // its magazine: a spring lifts the next block to where the hand can take it
+    const spares = store[job]!;
+    for (let j = 0; j < spares.length; j++) {
+      setSpare(spares[j]!, side * HOME, !j && t > plan.taken ? hand : SEAT - NEXT * (j + 1) + at(plan.feed, t));
+    }
+
+    signs.show(job, isIn ? `published ${n}` : second && t > REFUSED && !readAgain ? 'stale_revision' : `read ${readAgain ? n - 1 : base}`);
+  }
 
   function draw(f: Frame, all: boolean): void {
-    const t = time;
-    const second = 1 - first;
-    const sunk = ramp(SINK, SINK + 0.55, t) + ramp(SINK2, SINK2 + 0.55, t);
-    const plateY = (n: number) => Math.max(SUNK, TOP + PITCH * (n - base - sunk));
-
-    // the tower: its joints fit, and only the crown on top is red
-    table.position.y = plateY(0);
-    const redOf = (n: number) => (n < base ? 0 : 1 - ramp(0, 0.4, t - (n === base ? IN : IN2)));
-    rise(BLOCKS, 0, plateY(0), crown(0), 1, base ? 0 : redOf(0));
-    tower.forEach((i, j) => {
-      const n = base - j;
-      const y = n > 0 ? plateY(n) : SUNK;
-      place(i, 0, y, n > 0 ? `revision ${n}` : '');
-      key(i, 0, y, (c) => (n > 0 ? fits(crown(n - 1), c) : -0.6));
-      rise(i, 0, y, crown(Math.max(0, n)), n > 0 ? 1 : 0, redOf(n));
-    });
-
-    for (const job of [0, 1]) {
-      const d = job * 2 - 1;
-      const leads = job === first;
-      // where its carriage is, and how far its hand is above the seat
-      const x = d * (leads
-        ? HOME * (1 - ramp(GO, GO + 1.05, t) + ramp(SWAP, SWAP + 1, t))
-        : mix(mix(HOME, WAIT, ramp(GO + 0.1, GO + 0.8, t)), 0, ramp(SWAP + 0.05, SWAP + 1.05, t)) + HOME * ramp(LEAVE, LEAVE + 1, t));
-      const inAt = leads ? IN : IN2;
-      let h = RISE * (1 - ramp(leads ? DOWN : DOWN3, inAt, t) + ramp(leads ? SINK : SINK2, (leads ? SINK : SINK2) + 0.4, t));
-      if (!leads && t < UP) h = Math.max(STUCK, RISE * (1 - ramp(DOWN2, DOWN2 + 0.45, t)));
-      else if (!leads && t < DOWN3) h = mix(STUCK, RISE, ramp(UP, UP + 0.3, t));
-      const take = TAKE[leads ? 0 : 1]!;
-      h -= RISE * (ramp(take + 0.3, take + 0.65, t) - ramp(take + 0.7, take + 1.1, t));
-      nod[job]!.to = f.pointer.over && f.pointer.x * d > 60 && !all ? 4 : 0;
-      h += nod[job]!.step(f.dt) * ramp(WAIT, HOME, Math.abs(x));
-
-      carriages.at(job, x, 0, 0);
-      pinions.pose(job, x, RACK - PINION, 45, 0, 0, x / PINION + Math.PI / 2 + (((job * 2 - 1) * HOME) / PINION) * 0);
-      hands.at(job, x, SEAT + h, 0);
-
-      // its block: on the hand until it is in, then part of the tower
-      const n = base + (leads ? 1 : 2);
-      const done = t >= inAt;
-      const i = held[job]!;
-      const bx = done ? 0 : x;
-      const by = done ? plateY(n) : SEAT + h;
-      const reads = t < READ + 0.2 ? '' : `revision ${leads || t < AGAIN + 0.1 ? base + 1 : base + 2}`;
-      place(i, bx, by, reads);
-      key(i, bx, by, (c) => {
-        const late = c * 0.07;
-        const set = mix(-0.6, fits(crown(base), c), ramp(READ + 0.25 + late, READ + 0.45 + late, t));
-        return leads ? set : mix(set, fits(crown(base + 1), c), ramp(AGAIN + 0.25 + late, AGAIN + 0.45 + late, t));
-      });
-      rise(i, bx, by, crown(n), ramp(0.05, 0.4, t - inAt), leads ? redOf(n) : 1);
-
-      // its magazine: a spring lifts the next blank to where the hand can take it
-      const up = BLANK * ramp(take, take + 0.3, t);
-      store[job]!.forEach((s, j) => {
-        const y = !j && t > take + 0.68 ? SEAT + h : SEAT - BLANK * (j + 1) + up;
-        place(s, d * HOME, y, '');
-        key(s, d * HOME, y, () => -0.6);
-        rise(s, d * HOME, y, crown(0), 0, 0);
-      });
-
-      signs.show(job, leads
-        ? t < IN ? `read ${base}` : `published ${base + 1}`
-        : t < REFUSED ? `read ${base}` : t < AGAIN ? 'stale_revision' : t < IN2 ? `read ${base + 1}` : `published ${base + 2}`);
-    }
-    count.show(0, String(base + (t < IN ? 0 : t < IN2 ? 1 : 2)));
-    for (const flips of [names, signs, count]) flips.step(f.dt, all);
+    for (let j = 0; j < TOWER; j++) setPlate(tower[j]!, base - j, 0, plateY(base - j), `revision ${base - j}`);
+    for (let job = 0; job < 2; job++) drawJob(f, job, all);
+    count.show(0, String(base + (time < IN ? 0 : time < IN2 ? 1 : 2)));
+    names.step(f.dt, all);
+    signs.step(f.dt, all);
+    count.step(f.dt, all);
   }
 
   let settled = false;
+  let started = false;
   return {
     update(f) {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        // the refusal, in a tower that has grown a little
-        while (base < 2) turnOver();
         time = REFUSED + 0.6;
         draw(f, true);
         return false;
@@ -318,13 +341,16 @@ function build(k: Kit): Rig {
       settled = false;
       time += f.dt * (hurry ? 3 : 1);
       if (time >= (hurry ? DONE : END)) turnOver();
-      draw(f, false);
+      draw(f, !started);
+      started = true;
       return true;
     },
     press(x) {
       if (Math.abs(x) > 60) next = x < 0 ? 0 : 1;
-      if (time < GO) first = next;
-      else hurry = true;
+      // (with motion off there is no round to finish)
+      if (settled) turnOver();
+      else if (time > GO) hurry = true;
+      else [first, next] = [next, 1 - next];
       settled = false;
     },
   };

@@ -134,7 +134,7 @@ export const instruments = {
   },
   evaluation: {
     alt: 'Test cases passing under a comparator, with a gate that drops when a planted fault is found.',
-    caption: 'Each tile is a test case with a known answer. One carries a planted fault, and the gate drops when the comparator finds it.',
+    caption: 'Each tile is a test case with a known answer. One in four carries a planted fault, and the gate drops when the comparator finds it.',
   },
   product: {
     alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
@@ -145,6 +145,12 @@ export const instruments = {
     caption: 'Each tile is one of the 675 passages the search reads. Tiles rise with their match, and the ones it quotes turn red.',
   },
 } satisfies Record<string, Instrument>;
+
+/** The rail under the contact section. It is only there when the page is drawn in 3D. */
+export const closing: Instrument = {
+  alt: 'The first sentence of this page on a rail, cut into the tokens its language model reads. An end token stops against a buffer.',
+  caption: 'A language model writes an end token when its text is complete.',
+};
 
 // ---------------------------------------------------------------------------------------
 // What a visitor learns: the term an engineer would use, and one or two sentences anyone can

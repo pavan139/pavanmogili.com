@@ -925,6 +925,9 @@ html:not(.js) .slot-wide,
   gap: 28px var(--gap);
   margin-top: clamp(64px, 7vw, 120px);
 }
+.part > .terms {
+  margin-top: 0;
+}
 .part-title {
   font-size: clamp(1.75rem, 2.7vw, 2.5rem);
   font-weight: 700;
@@ -934,6 +937,10 @@ html:not(.js) .slot-wide,
 }
 .part .slot-m {
   max-width: 760px;
+}
+/* (these stand farther out, so their shadows are longer) */
+.part .figure figcaption {
+  margin-top: 40px;
 }
 .terms {
   display: grid;
@@ -952,12 +959,21 @@ html:not(.js) .slot-wide,
   color: var(--ink-2);
 }
 @media (min-width: 1180px) {
+  /* the words stand in the middle beside a taller instrument */
   .part {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    align-items: center;
+    grid-template: 1fr auto auto 1fr / repeat(2, minmax(0, 1fr));
+    row-gap: 0;
+  }
+  .part > .part-title {
+    grid-area: 2 / 2;
+  }
+  .part > .terms {
+    grid-area: 3 / 2;
+    margin-top: 24px;
   }
   /* the instrument stays in view while its terms go by */
   .part > .figure {
+    grid-area: 1 / 1 / -1 / 2;
     position: sticky;
     top: calc(var(--bar-h) + 24px);
     align-self: start;
@@ -1025,6 +1041,22 @@ html:not(.js) .slot-wide,
 @media (min-width: 720px) {
   .labs-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* one that is alone in its row has its text beside it */
+  .lab:last-child:nth-child(odd) {
+    display: grid;
+    grid-column: 1 / -1;
+    grid-template: 1fr auto auto 1fr / subgrid;
+    row-gap: 0;
+  }
+  .lab:last-child:nth-child(odd) > .figure {
+    grid-row: 1 / -1;
+  }
+  .lab:last-child:nth-child(odd) > h4 {
+    grid-area: 2 / 2;
+  }
+  .lab:last-child:nth-child(odd) > p {
+    grid-area: 3 / 2;
   }
 }
 @media (min-width: 1180px) {
@@ -1097,7 +1129,8 @@ html:not(.js) .slot-wide,
 /* contact */
 .contact {
   display: grid;
-  gap: 40px var(--gap);
+  /* the frame around the photo stands out over its box */
+  gap: 60px var(--gap);
 }
 .contact p {
   max-width: 34rem;
@@ -1117,10 +1150,32 @@ html:not(.js) .slot-wide,
   height: auto;
   border-radius: 4px;
 }
+/* the last rail of the page */
+.closing {
+  margin-top: 20px;
+}
+.closing figcaption {
+  margin-top: 26px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.rail {
+  position: relative;
+  height: 76px;
+}
+html:not(.js) .closing,
+.is-flat .closing {
+  display: none;
+}
 @media (min-width: 860px) {
   .contact {
     grid-template-columns: 320px minmax(0, 1fr);
     align-items: center;
+  }
+  .closing {
+    grid-column: 1 / -1;
+    text-align: right;
   }
 }
 .footer {

@@ -23,7 +23,7 @@ export default { ...SIZE.m, build } satisfies RigModule;
 
 | Where | What |
 | --- | --- |
-| `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `dice` |
+| `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `dice`, and `seenAt`, `pointAt`, `eyeDistance` (where the eye is) |
 | `../build.ts` | `Builder`: slab, box, prism, lathe, cyl, rod, tube, ball, gear, screw, helix, letters, label |
 | `../parts.ts` | `Copies` and `Part`: at, lift, slide, pose, aim (a rod between two moving points), tint, stretch, print |
 | `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Cable` (its ends move), `hang` (a cable that does not move), `Flips` (bars that roll over to new text), `Track` (paths with round corners), `beat` (steps of a sequence that repeats) |
@@ -38,6 +38,9 @@ Things to know:
   height z is seen shifted away from the middle of the window by its distance times z / 1200. At the
   edge of a wide window something 50 px high shifts by about 30 px, and it covers what lies beside
   it. Leave room next to tall parts, and never put small print right beside or under one.
+- **The pointer** is given on the plane of the page. Anything that stands above it is hit where it is
+  seen: `pointAt(f.pointer.x, f.pointer.y, height, f.eye)` is the point at that height under the
+  pointer.
 - **Labels** are ink on a surface: give `label` the z of that surface. Keep them at 11 px or more in
   the size they are shown. For text that changes use `Flips` or `k.prints` with `k.print`.
 - **The wall changes color** with the lights: light by day, dark by night. Print on parts, never on
@@ -53,6 +56,21 @@ Things to know:
 - **Returning false** from `update` puts the instrument to sleep until the page moves or `k.wake()` is
   called, and its clock stops. Do that when it is finished, not in a pause between two steps.
 - Coplanar faces flicker. Lift one of them by 0.5.
+
+Things that surprise:
+
+- A `Spring` moves only when it is stepped, with `f.dt`.
+- Turned and knurled grain (`g`) runs around the middle of the part it is on. A turned plate that
+  stands off to one side needs a part of its own, or a copy that is posed there.
+- `Flips` start blank. `flips.show(row, text).step(0, true)` puts the first text up at once. A bar
+  that rolls over needs a fifth of its height free in front of it and behind it.
+- The housing of a `Dial` goes into `k.still`, and its needle covers the number it points at.
+- `Copies.print` turns a label only about x.
+- A `prism` with holes needs two bevels between one hole and the next, and between a hole and the
+  outline. Closer than that, holes are filled in.
+- `lathe` rounds over steps of up to about 28 degrees. Steeper ones are hard edges.
+- Polished steel beside something red looks red. Brushed steel does not.
+- Red paint is a little less glossy than other paint, or it would look pink from the front.
 
 ## How they should look
 

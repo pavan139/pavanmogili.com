@@ -464,7 +464,7 @@ function build(k: Kit): Rig {
       for (let j = 0; j < LINKS; j++) {
         const q = clamp(b.out - j);
         const n = i * LINKS + j;
-        if (q <= 0) {
+        if (q < 1e-3) {
           cord.at(n, 0, 0, -900, 0);
           continue;
         }

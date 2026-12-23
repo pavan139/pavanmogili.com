@@ -8,6 +8,7 @@
 import {
   ask,
   concepts,
+  closing,
   conceptsIntro,
   contact,
   doctorate,
@@ -318,11 +319,9 @@ function conceptsSection(): string {
       const id = PARTS[part];
       if (!id) throw new Error(`no instrument for the part "${part}"`);
       return `<div class="part">
+    <h3 class="part-title" ${raise(0.1)}>${esc(part)}</h3>
     ${instrument(id, 'm')}
-    <div class="part-copy">
-      <h3 class="part-title" ${raise(0.1)}>${esc(part)}</h3>
-      <dl class="terms">${items.join('')}</dl>
-    </div>
+    <dl class="terms">${items.join('')}</dl>
   </div>`;
     })
     .join('\n  ');
@@ -394,6 +393,10 @@ function contactSection(): string {
     <p class="email">${emailLink(person.email, ' class="key key-red key-large" data-key="red"')}</p>
     <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></p>
   </div>
+  <figure class="closing">
+    <div class="rail" data-rig="end"><p class="visually-hidden">${esc(closing.alt)}</p></div>
+    <figcaption>${esc(closing.caption)}</figcaption>
+  </figure>
 </section>`;
 }
 
