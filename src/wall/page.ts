@@ -44,6 +44,8 @@ interface Slot {
   said: string;
   /** how fast its time goes: slower while one of its parts is explained */
   tempo: number;
+  /** it runs down the whole page, whatever the height of that is */
+  tall: boolean;
 }
 
 export interface WallOptions {
@@ -122,6 +124,8 @@ export class Wall {
   private audio: AudioContext | null = null;
   private readonly near: (Near & Slot)[] = [];
   private readonly touch = matchMedia('(pointer: coarse)').matches;
+  /** the slot of the lift in the margin: the text has none, because only the page in 3D has a lift */
+  private readonly lift = document.createElement('div');
   private first = true;
   /** something was set down on the page: where, and how far the wave from it has come */
   private wave: Wave | null = null;
@@ -136,6 +140,10 @@ export class Wall {
     this.explainer = new Explainer(this.stage);
     this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x, y) => this.touched(what, x, y));
     for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) this.add(el, el.dataset.rig!);
+    this.lift.className = 'lift';
+    this.lift.ariaHidden = 'true';
+    o.root.append(this.lift);
+    this.add(this.lift, 'lift');
   }
 
   /** One more place for an instrument. */
@@ -159,6 +167,7 @@ export class Wall {
       line: el.closest('figure')?.querySelector('.says') ?? null,
       said: '',
       tempo: 1,
+      tall: name === 'lift',
     });
     if (this.able) this.relayout();
   }
@@ -327,6 +336,7 @@ export class Wall {
     void this.audio?.close();
     for (const s of this.slots) this.drop(s);
     this.stage.dispose();
+    this.lift.remove();
     this.o.root.style.background = '';
     // (it would keep its memory as long as it has a size)
     this.o.canvas.width = this.o.canvas.height = 1;
@@ -425,10 +435,14 @@ export class Wall {
   }
   /** What an instrument is built for: its size, and how far it is to the edges of the window, where some rails end. */
   private sizeKey(s: Slot): string {
-    return [s.w, s.h, s.x, this.width - s.x - s.w].map(Math.round).join(' ');
+    return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w].map(Math.round).join(' ');
+  }
+  /** where on the page the middle of an instrument is */
+  private middle(s: Slot): number {
+    return s.y + (s.tall ? s.kit!.h : s.h) / 2;
   }
   private putAt(s: Slot): void {
-    s.kit!.root.position.set(s.x + s.w / 2, -(s.y + s.h / 2), 0);
+    s.kit!.root.position.set(s.x + s.w / 2, -this.middle(s), 0);
   }
   private drop(s: Slot): void {
     if (s.kit) this.explainer.leave(s.kit);
@@ -588,8 +602,9 @@ export class Wall {
     }
     let next: Slot | null = null;
     for (const s of this.slots) {
-      if (!s.w) continue;
-      const far = away(s.y, s.y + s.h);
+      // (the lift can wait until something is there to be seen)
+      if (!s.w || (s.tall && !this.near.length)) continue;
+      const far = s.tall ? 0.1 : away(s.y, s.y + s.h);
       if (far < 2.5 && s.state === 'idle') void this.load(s);
       if (far < nearest && s.state === 'loaded') [next, nearest] = [s, far];
     }
@@ -681,13 +696,13 @@ export class Wall {
       const inside = p.over || p.down;
       const was = f.pointer.over;
       f.pointer.x = (px - s.x - s.w / 2) / kit.scale;
-      f.pointer.y = (s.y + s.h / 2 - py) / kit.scale;
+      f.pointer.y = (this.middle(s) - py) / kit.scale;
       f.pointer.over = inside && px > s.x && px < s.x + s.w && py > s.y && py < s.y + s.h;
       f.pointer.down = p.down && f.pointer.over;
       // (one more time when the pointer has left: something may have to go back)
       if (f.pointer.over || was) s.resting = false;
       f.eye.x = (this.width / 2 + this.eyeX.x - s.x - s.w / 2) / kit.scale;
-      f.eye.y = (s.y + s.h / 2 - scroll - vh / 2 - this.eyeY.x) / kit.scale;
+      f.eye.y = (this.middle(s) - scroll - vh / 2 - this.eyeY.x) / kit.scale;
       f.eye.z = far / kit.scale;
       if (f.pointer.over && p.over && !this.held) [asked, part] = [s, partAt(kit, f.pointer.x, f.pointer.y, f.eye)];
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));

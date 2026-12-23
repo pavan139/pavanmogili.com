@@ -214,6 +214,28 @@ input {
   color: transparent;
 }
 
+/* The lift that rides down the margin (src/wall/rigs/lift.ts), and what the mouse can take it by. */
+.lift {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: var(--m);
+  pointer-events: none;
+}
+.lift-grip {
+  position: absolute;
+  pointer-events: auto;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 84px;
+  cursor: grab;
+}
+.lift-grip:active {
+  cursor: grabbing;
+}
+
 /* The sign that asks whether the page may be heard. It is drawn in 3D and hangs in front of all
    else in the first window; its buttons follow their keys (src/wall/rigs/offer.ts). */
 .offer {

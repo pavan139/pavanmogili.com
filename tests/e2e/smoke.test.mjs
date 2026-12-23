@@ -89,8 +89,9 @@ describe('the page without 3D', () => {
       const p = await openPage(h, { viewport, mobile, reducedMotion: 'reduce' });
       const { page } = p;
       await page.goto(h.base, { waitUntil: 'load' });
-      // (this browser draws WebGL in software, so it gets the still pictures)
-      assert.ok(await page.locator('html.is-flat').count(), 'html.is-flat');
+      // (this browser draws WebGL in software, so it gets the still pictures: the page decides that
+      // once it has been drawn for the first time, which can be a moment after it is loaded)
+      await page.waitForSelector('html.is-flat', { state: 'attached' });
       // nothing moves here, so there is nothing to switch off and nothing to hear
       assert.ok(await page.locator('[data-motion-switch]').isHidden(), 'the motion switch is hidden');
       assert.ok(await page.locator('[data-sound]').isHidden(), 'the sound switch is hidden');

@@ -15,10 +15,12 @@
 import earcut from 'earcut';
 import { area, layout, letter, type V2 } from './glyph';
 import type { Labels, Print } from './labels';
+import { gearOutline } from './mechanics';
 import { Attribute, compose, Geometry, matrix, multiply, Store, Vec } from './solid';
 import { M, type Surf } from './surf';
 
 export type { V2 };
+export { gearOutline };
 export type V3 = [number, number, number];
 
 export interface Place {
@@ -126,30 +128,6 @@ export const soften = (p: readonly V2[], r: number, n = 4): V2[] => {
       const s = 1 - t;
       out.push([s * s * p0[0] + 2 * s * t * b[0] + t * t * p1[0], s * s * p0[1] + 2 * s * t * b[1] + t * t * p1[1]]);
     }
-  }
-  return out;
-};
-
-/** The outline of a gear: `r` is the pitch radius, so two gears mesh at r1 + r2. */
-export const gearOutline = (teeth: number, r: number): V2[] => {
-  const m = (2 * r) / teeth;
-  const ra = r + m * 0.92;
-  const rf = r - m * 1.12;
-  const p = (Math.PI * 2) / teeth;
-  const out: V2[] = [];
-  const at = (rr: number, a: number) => out.push([rr * Math.cos(a), rr * Math.sin(a)]);
-  for (let i = 0; i < teeth; i++) {
-    const a = i * p;
-    at(rf, a - p * 0.36);
-    at(rf + m * 0.32, a - p * 0.3);
-    at(r, a - p * 0.245);
-    at(r + m * 0.5, a - p * 0.185);
-    at(ra, a - p * 0.115);
-    at(ra, a + p * 0.115);
-    at(r + m * 0.5, a + p * 0.185);
-    at(r, a + p * 0.245);
-    at(rf + m * 0.32, a + p * 0.3);
-    at(rf, a + p * 0.36);
   }
   return out;
 };
@@ -714,6 +692,39 @@ export class Builder {
       // the hub stands a little proud on both sides
       b.lathe([[hub * 0.98, -g.t * 0.3], [hub * 0.98, g.t * 1.3], [bore, g.t * 1.3], [bore, -g.t * 0.3]], o.hubSurf ?? s, { bevel: 0.8 });
     });
+  }
+
+  /**
+   * A screw thread about the z axis, from z = 0, with its core. It is a right-hand one: a nut that
+   * is kept from turning moves on by `lead` with each turn (screwTurn in mechanics.ts).
+   */
+  thread(r: number, lead: number, length: number, s: Surf, o: Place & { deep?: number; segs?: number } = {}): this {
+    const deep = o.deep ?? Math.min(lead * 0.42, r * 0.34);
+    const segs = o.segs ?? 14;
+    const core = r - deep;
+    this.begin(s, o);
+    // ground, flank, crest, flank: where each begins along one turn, and its radius
+    const turn = [[0, core, 0], [0.32, core, 0], [0.5, r, 1], [0.82, r, 1], [1, core, 0]] as const;
+    const last = Math.ceil((length / lead) * segs);
+    this.reserve((last + segs + 1) * 8, (last + segs) * 24);
+    let was: number[] = [];
+    for (let k = -segs; k <= last; k++) {
+      const a = (k / segs) * Math.PI * 2;
+      const [c, d] = [Math.cos(a), Math.sin(a)];
+      const now: number[] = [];
+      for (let i = 0; i < 4; i++) {
+        const [f0, r0, m0] = turn[i]!;
+        const [f1, r1, m1] = turn[i + 1]!;
+        const dz = (f1 - f0) * lead;
+        const l = Math.hypot(dz, r1 - r0);
+        const [nr, nz] = [dz / l, (r0 - r1) / l];
+        const at = (f: number) => Math.min(length, Math.max(0, (k / segs + f) * lead));
+        now.push(this.v(r0 * c, r0 * d, at(f0), nr * c, nr * d, nz, m0), this.v(r1 * c, r1 * d, at(f1), nr * c, nr * d, nz, m1));
+      }
+      for (let i = 0; i < 8 && was.length; i += 2) this.q(was[i]!, now[i]!, now[i + 1]!, was[i + 1]!);
+      was = now;
+    }
+    return this;
   }
 
   /** A cap screw with a hex socket, head up. `r` is the radius of the head. */

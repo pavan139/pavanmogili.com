@@ -113,6 +113,40 @@ for (const [label, opts, which, atLeast] of [
       });
     });
 
+    it('has a lift in the margin that goes down the window as the page is read', async () => {
+      const at = async (share) => {
+        await page.evaluate((s) => scrollTo({ top: s * (document.documentElement.scrollHeight - innerHeight), behavior: 'instant' }), share);
+        await ticks(page);
+        // (it has some weight, so it arrives a moment later)
+        await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'lift').resting, null, { timeout: SLOW, polling: 60 });
+        return page.evaluate(() => {
+          const { y, kit } = window.wall.slots.find((s) => s.name === 'lift');
+          const carriage = kit.root.children.at(-1).children.find((c) => !c.geometry);
+          const top = document.querySelector('main').getBoundingClientRect().top + y + kit.h / 2 - carriage.position.y;
+          return { share: top / innerHeight, page: scrollY };
+        });
+      };
+      await undrawn(page, async () => {
+        await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'lift').state === 'ready', null, { timeout: SLOW, polling: 60 });
+        const [top, middle, bottom] = [await at(0), await at(0.5), await at(1)].map((q) => q.share);
+        assert.ok(top > 0.05 && top < 0.3 && Math.abs(middle - (top + bottom) / 2) < 0.01 && bottom > 0.8 && bottom < 0.98, `it stands at ${[top, middle, bottom].map((q) => q.toFixed(2))} of the window`);
+        await at(0);
+        // a mouse can draw it along, and the page with it
+        const grip = page.locator('.lift-grip');
+        assert.equal(await grip.count(), opts.mobile ? 0 : 1);
+        if (!opts.mobile) {
+          const { x, y, width, height } = await grip.boundingBox();
+          await page.mouse.move(x + width / 2, y + height / 2);
+          await page.mouse.down();
+          await page.mouse.move(x + width / 2, y + height / 2 + 100);
+          await page.mouse.up();
+          await page.mouse.move(1, 1);
+          assert.ok((await page.evaluate(() => scrollY)) > 1000, 'the page follows the lift');
+        }
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      });
+    });
+
     it('builds and draws every instrument', async () => {
       await hurry(page);
       const names = await rigs(page, which);
