@@ -1,0 +1,80 @@
+# Writing an instrument
+
+Every file in this folder is one instrument. It is fetched when its slot (`data-rig="name"` in
+`src/page/render.ts`) comes near the window, built once, and moved only while it is in view.
+`plandesk.ts` is the one to read first. `model.ts` is the instrument on the first screen.
+
+## The kit
+
+Units are pixels at the design size, with 0, 0, 0 in the middle of the slot: x to the right, y up,
+z out of the page toward the viewer. The page is the plane z = 0, and everything is mounted on it.
+
+```ts
+import { SIZE, type Kit, type Rig, type RigModule } from '../rig';
+
+function build(k: Kit): Rig {
+  k.still.slab(740, 200, 8, M.graphite, { at: [0, 0, 0], r: 5 });   // never moves
+  const arm = k.part((b) => void b.box(60, 8, 8, M.steel));          // moves on its own
+  const keys = k.copies(30, (b) => void b.box(20, 20, 20, M.white)); // many copies of one solid
+  return { update(f) { arm.position.x = 100 * Math.sin(f.t); } };
+}
+export default { ...SIZE.m, build } satisfies RigModule;
+```
+
+| Where | What |
+| --- | --- |
+| `../rig.ts` | `SIZE`, `Kit`, `Frame`, `Rig`, `Spring`, `clamp`, `mix`, `ramp`, `ease`, `dice` |
+| `../build.ts` | `Builder`: slab, box, prism, lathe, cyl, rod, tube, ball, gear, screw, helix, letters, label |
+| `../parts.ts` | `Copies` and `Part`: at, lift, slide, pose, aim (a rod between two moving points), tint, stretch, print |
+| `../shared.ts` | `plate` (the plate an instrument is mounted on), `Dial` (a gauge with a needle), `lamps`, `Cable` (its ends move), `hang` (a cable that does not move), `Flips` (bars that roll over to new text), `Track` (paths with round corners), `beat` (steps of a sequence that repeats) |
+| `../surf.ts` | `M` (surfaces) and `HUE` (colors) |
+
+`slab`, `prism`, `letters`, `cyl`, `gear` and `lathe` stand on z = 0 of where they are put; `box` and
+`ball` are centered on their middle. A `cyl` points out of the page until it is turned with `rot`.
+
+Things to know:
+
+- **The view.** The eye is in front of the middle of the window, about 1,200 px away, so a point at
+  height z is seen shifted away from the middle of the window by its distance times z / 1200. At the
+  edge of a wide window something 50 px high shifts by about 30 px, and it covers what lies beside
+  it. Leave room next to tall parts, and never put small print right beside or under one.
+- **Labels** are ink on a surface: give `label` the z of that surface. Keep them at 11 px or more in
+  the size they are shown. For text that changes use `Flips` or `k.prints` with `k.print`.
+- **The wall changes color** with the lights: light by day, dark by night. Print on parts, never on
+  the bare wall. (The labs stand on a band that is dark in both.)
+- **Paint** (`tint`, `paint`) covers a whole part. A surface with `p: 0` keeps its own color.
+- **Cost.** Each `part`, `copies` and `prints` is one draw call in each of up to four passes, and the
+  bench prints the sum over all passes. By that count a lab should stay under 60 calls and 90,000
+  triangles, a larger instrument under 120 and 260,000. Put everything that never moves in
+  `k.still`. A ball or a cylinder that is small on the screen needs few segments (`segs: 10`).
+- **No allocations in `update`** beyond a few numbers: it runs 60 times a second.
+- **`f.calm`** means the visitor asked for less motion: show the finished state at once and return
+  false. It is also the state the still pictures are taken in, so it has to explain itself.
+- **Returning false** from `update` puts the instrument to sleep until the page moves or `k.wake()` is
+  called, and its clock stops. Do that when it is finished, not in a pause between two steps.
+- Coplanar faces flicker. Lift one of them by 0.5.
+
+## How they should look
+
+They are one family: laboratory equipment, built well. Steel, graphite, white enamel, and red for the
+one thing being followed (the request, the match, the fault). Never red for decoration.
+
+- White parts are data: tokens, pages, tiles, records. Steel is what moves them. Graphite and black
+  are what holds everything.
+- Fill the slot from edge to edge. An empty plate with a small object in the middle looks unfinished.
+- Use depth: something at 10, something at 30, one thing at 60.
+- Everything is held by something: a rod, a rail, a bracket, a screw.
+- Movement is mechanical and unhurried: slide, turn, drop, latch. One thing moves at a time, and the
+  result stands still for two seconds or more before the next round.
+- What it shows is true. Numbers come from the data, the README or a computation in the rig.
+
+## Looking at one
+
+```sh
+node bench/shoot.mjs out "rig=plandesk&w=900&h=640" --t 1,5,12 --dpr 1.5   # on its own
+node bench/shoot.mjs out "rig=quorum-lab&w=460&h=340&wall=26282c" --t 3     # a lab, on its dark band
+node bench/page.mjs out --rig plandesk --ahead 6                            # in its place on the page
+```
+
+The bench takes `night=1`, `small=1`, `calm=1`, `ex` and `ey` (where the eye is, from -0.5 to 0.5) and
+`px`, `py` (the pointer). See the top of `bench/bench.ts`.

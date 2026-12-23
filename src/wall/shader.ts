@@ -1,0 +1,589 @@
+/**
+ * The light on the wall.
+ *
+ * Everything opaque is drawn by one shader. What makes solids look like solids is mostly how
+ * light fails to reach places, so that is where the work goes:
+ *
+ *  - The key light is a soft box up and to the left. Its shadow map lies flat on the page: each
+ *    texel is where a light ray would meet the page, holding how far out the ray was stopped.
+ *    A second, coarser map holds where rays leave the solids again, which says how blurred a
+ *    shadow should be: sharp where a part touches what it falls on, soft farther away.
+ *  - A picture of the wall from the front, holding color and height, is taken every frame and
+ *    averaged into smaller and smaller copies. From it each point reads how much of the room it
+ *    can see, and what color light its neighbors throw at it. Polished parts reflect it too.
+ *  - The bare page is flat, which makes its light simpler and lets it be better: room light and
+ *    the blur of each shadow change slowly across it, so they are worked out for few points with
+ *    many samples; and which light rays are stopped above the page can be averaged beforehand,
+ *    so that even a wide shadow is perfectly smooth.
+ *  - The room itself (src/wall/env.ts) is a photographic studio, filtered for roughness.
+ *
+ * There is no noise anywhere: the sampling patterns are fixed, so nothing shimmers.
+ */
+
+/** Uniforms every pass shares. World units are CSS pixels; z is out of the page. */
+export const COMMON = /* glsl */ `
+precision highp float;
+precision highp int;
+precision highp sampler2DShadow;
+
+uniform vec3 uEye;
+uniform vec3 uL;          // toward the key light
+uniform vec3 uKey;        // its color times its strength
+uniform float uSoft;      // half width of the light, as a slope
+uniform vec3 uSky;        // light from the room
+uniform vec3 uSkyTilt;    // how much more of it comes from the right, from above, from the front
+uniform float uEnvI;
+
+uniform sampler2DShadow uSh;
+uniform sampler2D uShBack;
+uniform vec4 uShMap;      // page to shadow map: scale xy, offset zw
+uniform vec2 uShZ;        // highest z, 1 / range
+uniform vec2 uSlope;      // how far the light moves across the page per px of height
+uniform float uShCell;    // size of a texel of the coarse map, in px
+
+uniform sampler2D uCap;
+uniform vec4 uCapMap;
+uniform float uCapPx;     // texels per px
+
+#define PI 3.14159265
+#define PAGE_Z .45        // the page as a receiver of shadows, a hair above itself
+float sq(float x) { return x * x; }
+vec3 lin(vec3 c) { return mix(c / 12.92, pow((c + .055) / 1.055, vec3(2.4)), step(.04045, c)); }
+
+vec2 shUv(vec3 p) { return (p.xy - uSlope * p.z) * uShMap.xy + uShMap.zw; }
+vec2 capUv(vec2 p) { return p * uCapMap.xy + uCapMap.zw; }
+
+vec2 disc(int i, int n, float turn) {
+  float r = sqrt((float(i) + .5) / float(n));
+  float a = float(i) * 2.399963 + turn;
+  return r * vec2(cos(a), sin(a));
+}
+
+/** How blurred the shadow on a point at this height is, in px. */
+float penumbra(vec2 c, float zr) {
+  // who is in the way: anything inside the cone from here to the light
+  float sum = 0., cnt = 0.;
+  float reach = clamp((uShZ.x - zr) * uSoft, uShCell, REACH);
+  for (int i = 0; i < SEEK; i++) {
+    vec2 d = disc(i, SEEK, .7) * reach;
+    float over = textureLod(uShBack, c + d * uShMap.xy, 0.).r - zr - .4;
+    float w = smoothstep(-uShCell, uShCell * .5, over * uSoft - length(d) + uShCell * .7) * step(.0, over);
+    sum += over * w;
+    cnt += w;
+  }
+  return cnt > .01 ? clamp(sum / cnt * uSoft, .9, REACH) : .9;
+}
+
+/** How much of the key light reaches a point: 0 to 1. */
+float keyLight(vec3 P, vec3 N) {
+  float nl = dot(N, uL);
+  if (nl <= 0.) return 0.;
+  // the receiving surface seen from the light: how its height changes across the map
+  vec2 lean = clamp(-N.xy * uL.z / max(nl, .12), -3., 3.);
+  float zr = P.z + .3 + .6 * (1. - nl);
+  vec2 c = shUv(P);
+  vec2 k = uShMap.xy;
+  float pen = penumbra(c, zr);
+  float lit = 0., wt = 0.;
+  for (int i = 0; i < TAPS; i++) {
+    vec2 d = disc(i, TAPS, 2.1);
+    float g = exp(-1.5 * dot(d, d));
+    d *= pen * 1.2;
+    float z = zr + clamp(dot(lean, d), -8., 8.);
+    lit += g * texture(uSh, vec3(c + d * k, (uShZ.x - z) * uShZ.y));
+    wt += g;
+  }
+  return lit / wt;
+}
+
+vec3 skyFrom(vec3 d) { return uSky * max(.1, 1. + dot(uSkyTilt, d)); }
+
+/**
+ * Light from the room and from everything nearby, for a surface facing N. For each direction
+ * across the page, the tallest thing in the way sets a horizon: above it is the room, below it
+ * is that thing, giving off its own color. "open" is the share of the room that is visible.
+ */
+vec3 roomLight(vec3 P, vec3 N, out float open) {
+  vec3 E = vec3(0.);
+  float seenSum = 0., fullSum = 0.;
+  float z0 = P.z + .8;
+  vec2 c = capUv(P.xy + N.xy * 1.5);
+  for (int i = 0; i < DIRS; i++) {
+    float an = (float(i) + .35) * 2. * PI / float(DIRS);
+    vec2 dir = vec2(cos(an), sin(an));
+    float a = dot(N.xy, dir), b = max(N.z, 0.);
+    float full = a * .785398 + b * .5;
+    if (full <= .01) continue;
+    float th = 0.;
+    vec3 col = vec3(0.);
+    float r = 5.;
+    for (int s = 0; s < STEPS; s++) {
+      vec4 t = textureLod(uCap, c + dir * r * uCapMap.xy, log2(max(1., r * uCapPx * 5. / float(DIRS))));
+      float m = max(0., t.a - z0) / r;
+      if (m > th) { th = m; col = t.rgb; }
+      r *= STRIDE;
+    }
+    // what blocks the room gives back light of its own color, but never more than it blocked
+    vec3 far = skyFrom(vec3(dir * .62, .78));
+    float most = max(col.r, max(col.g, col.b));
+    col *= min(.62, far.g * .8 / max(most, .001));
+    float cs = 1. / (1. + th * th);
+    float sn = th * sqrt(cs);
+    float seen = clamp(a * (.785398 - .5 * atan(th) - .5 * sn * sqrt(cs)) + b * .5 * cs, 0., full);
+    E += seen * far + (full - seen) * col;
+    seenSum += seen;
+    fullSum += full;
+  }
+  open = fullSum > 0. ? seenSum / fullSum : 0.;
+  E *= 2. / float(DIRS);
+  // sides and undersides also see the page below them
+  float down = .5 * (1. - clamp(N.z, -1., 1.));
+  if (down > .02) {
+    float r = 4. + P.z * .5;
+    vec4 t = textureLod(uCap, capUv(P.xy + N.xy * r), log2(max(1., r * uCapPx)));
+    E += down * t.rgb * .9;
+  }
+  return E;
+}
+
+/** Khronos neutral tone map: leaves colors alone until they are nearly white. */
+vec3 toneMap(vec3 c) {
+  float x = min(c.r, min(c.g, c.b));
+  c -= x < .08 ? x - 6.25 * x * x : .04;
+  float p = max(c.r, max(c.g, c.b));
+  if (p < .76) return c;
+  float q = 1. - .0576 / (p + .24 - .76);
+  c *= q / p;
+  return mix(c, vec3(q), 1. - 1. / (.15 * (p - q) + 1.));
+}
+vec3 encode(vec3 c) {
+  c = clamp(c, 0., 1.);
+  return mix(c * 12.92, 1.055 * pow(c, vec3(1. / 2.4)) - .055, step(.0031308, c));
+}
+`;
+
+/** Highlights and reflections, for the solids and the glass. */
+const GLOSS = /* glsl */ `
+uniform samplerCube uEnv;
+uniform float uEnvLod;
+vec3 room(vec3 d, float rough) {
+  float s = 1. - rough;
+  return textureLod(uEnv, d, uEnvLod * (1. - s * s)).rgb * uEnvI;
+}
+float ggx(float nh, float a) { float d = nh * nh * (a * a - 1.) + 1.; return a * a / (PI * d * d); }
+float vis(float nl, float nv, float a) {
+  float a2 = a * a;
+  return .5 / (nl * sqrt(nv * nv * (1. - a2) + a2) + nv * sqrt(nl * nl * (1. - a2) + a2) + 1e-4);
+}
+vec2 envFit(float rough, float nv) {
+  vec4 r = rough * vec4(-1., -.0275, -.572, .022) + vec4(1., .0425, 1.04, -.04);
+  float k = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+  return vec2(-1.04, 1.04) * k + r.zw;
+}
+`;
+
+const ATTRIBUTES = /* glsl */ `
+in vec3 position;
+in vec4 normal;
+in vec4 aCol;
+in vec4 aSrf;
+in vec2 aUv;
+in vec4 iX, iY, iZ;       // rows of this copy's own transform
+in vec4 iTint;            // a color to paint it, and how much
+in vec4 iExt;             // extra width, extra height, glow, -
+in vec4 iUv;              // which label it carries: offset, scale
+uniform mat4 modelMatrix;
+
+vec3 solid(out vec3 local) {
+  vec3 p = position;
+  p.xy += sign(p.xy) * iExt.xy * .5;
+  local = p;
+  vec4 h = vec4(p, 1.);
+  return (modelMatrix * vec4(dot(iX, h), dot(iY, h), dot(iZ, h), 1.)).xyz;
+}
+vec3 facing() {
+  vec3 n = normal.xyz;
+  return mat3(modelMatrix) * vec3(dot(iX.xyz, n), dot(iY.xyz, n), dot(iZ.xyz, n));
+}
+`;
+
+export const SOLID_VERT = /* glsl */ `
+precision highp float;
+${ATTRIBUTES}
+uniform mat4 viewMatrix, projectionMatrix;
+// (centroid: a sliver of a bevel is lit where it is, not where the middle of its pixel is)
+centroid out vec3 vP, vN;
+out vec3 vL, vLn, vCol;
+out vec4 vS;
+out vec2 vUv;
+out float vGlow;
+flat out int vG;
+void main() {
+  vP = solid(vL);
+  vN = facing();
+  vLn = normal.xyz;
+  vCol = mix(aCol.rgb, iTint.rgb, iTint.a * aCol.a);
+  vS = aSrf;
+  vG = int(aSrf.w * 255. / 8.);
+  vUv = aUv * iUv.zw + iUv.xy;
+  vGlow = iExt.z;
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+}
+`;
+
+export const SOLID_FRAG = /* glsl */ `
+${COMMON}
+${GLOSS}
+uniform sampler2D uAtlas;
+uniform sampler2D uPic;
+centroid in vec3 vP, vN;
+in vec3 vL, vLn, vCol;
+in vec4 vS;
+in vec2 vUv;
+in float vGlow;
+flat in int vG;
+out vec4 frag;
+#ifdef PRINT
+  #define OUT(c) frag = vec4(encode(toneMap(c)) * ink, ink)
+#else
+  #define OUT(c) frag = vec4(encode(toneMap(c)), 1.)
+#endif
+
+float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+float noise(vec2 p) {
+  vec2 i = floor(p), f = fract(p);
+  f = f * f * (3. - 2. * f);
+  return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+}
+
+/** What a polished surface sees: the room, or the page and its neighbors where it looks at them. */
+vec3 mirror(vec3 P, vec3 R, float rough, float open) {
+  vec3 e = room(R, rough) * mix(open, 1., smoothstep(.1, .9, R.z) * .75);
+  if (R.z > .55) return e;
+  float wide = rough * 1.1 + .05;
+  float t = R.z < -.03 ? min(P.z / -R.z, 260.) : 260.;   // where the ray meets the page
+  float near = min(t, 22.);
+  vec4 a = textureLod(uCap, capUv(P.xy + R.xy * near), log2(max(1., near * wide * uCapPx)));
+  vec4 b = textureLod(uCap, capUv(P.xy + R.xy * t), log2(max(1., t * wide * uCapPx)));
+  float ha = smoothstep(-6., 6., a.a - (P.z + R.z * near));
+  float hb = R.z < -.03 ? 1. : smoothstep(-30., 40., b.a - (P.z + R.z * t));
+  vec3 c = mix(mix(e, b.rgb, hb), a.rgb, ha);
+  return mix(c, e, smoothstep(.2, .55, R.z));
+}
+
+void main() {
+  vec3 N = normalize(vN);
+  vec3 G0 = N;
+  vec3 V = normalize(uEye - vP);
+  vec3 base = lin(vCol);
+  float rough = vS.x, metal = vS.y, coat = vS.z;
+  int G = vG;
+  float px = max(length(fwidth(vL)), 1e-4);   // how many units one pixel covers here
+  float fine = clamp(1.6 - px * .8, 0., 1.);
+  vec3 emit = vec3(0.);
+#ifdef PRINT
+  // printed lettering: ink laid over whatever is underneath
+  // (a little more weight than the outline has, which small print on a lit surface needs)
+  float ink = clamp(texture(uAtlas, vUv).r * 1.25 - .06, 0., 1.);
+  if (ink < .01) discard;
+  G = 0;
+#endif
+
+  if (G == 1) {
+    // powder coat: a faint orange peel, only up close
+    vec2 q = abs(vLn.z) > .5 ? vL.xy : (abs(vLn.x) > .5 ? vL.yz : vL.xz);
+    q /= 3.4;
+    float h = noise(q);
+    N = normalize(N + vec3(h - noise(q + vec2(.4, 0.)), h - noise(q + vec2(0., .4)), 0.) * .018 * fine);
+  } else if (G == 2 || G == 3) {
+    vec2 q = (G == 2 ? vL.yx : vL.xy) + vL.zz;
+    float n = noise(vec2(q.x * 1.7, q.y * .035)) * .6 + noise(vec2(q.x * 4.3, q.y * .02 + 7.)) * .4 - .5;
+    N = normalize(N + (G == 2 ? vec3(0., n, 0.) : vec3(n, 0., 0.)) * .06 * fine);
+    rough = clamp(rough + n * .1 * fine, .03, 1.);
+  } else if (G == 4) {
+    // turned on a lathe: fine rings, so highlights open into a fan
+    vec2 dir = normalize(vL.xy + 1e-5);
+    float r = length(vL.xy);
+    float n = noise(vec2(r * 2.3, 3.)) * .6 + noise(vec2(r * 5.1, 9.)) * .4 - .5;
+    N = normalize(N + vec3(dir * n, 0.) * .2 * fine * step(.5, abs(vLn.z)));
+  } else if (G == 5) {
+    base *= .97 + .05 * (noise(vL.xy * .9) * .5 + noise(vL.xy * .31 + 4.) * .5);
+  } else if (G == 9) {
+    emit = base * vS.x * 8. * vGlow;
+    base *= .55;
+    rough = .25;
+  } else if (G == 10) {
+    base = lin(texture(uPic, vUv).rgb);
+  } else if (G == 11) {
+    vec2 q = vec2(atan(vL.y, vL.x) * length(vL.xy), vL.z);
+    vec2 k = sin(mat2(.7071, .7071, -.7071, .7071) * q * 2.2);
+    N = normalize(N + vec3(normalize(vL.xy + 1e-5).yx * vec2(-1., 1.) * k.x, k.y) * .25 * fine);
+  }
+
+  // where the surface turns within a pixel, as every bevel does, that pixel shows a blur of what
+  // the surface reflects, not one ray of it
+  vec3 tx = dFdx(vN), ty = dFdy(vN);
+  float turn = min(.35 * (dot(tx, tx) + dot(ty, ty)), .3);
+  rough = sqrt(sqrt(sq(rough * rough) + turn));
+  coat *= 1. - smoothstep(.02, .3, turn);
+
+  float nv = clamp(dot(N, V), .02, 1.);
+  float open;
+  vec3 E = roomLight(vP, N, open);
+  float nl = max(dot(N, uL), 0.);
+  float lit = nl > 0. ? keyLight(vP, G0) : 0.;
+
+#ifdef PRINT
+  vec3 f0 = vec3(.012);   // ink is matte: small print must not catch the soft box
+#else
+  vec3 f0 = mix(vec3(.04), base, metal);
+#endif
+  vec3 col = base * (1. - metal) * (E + uKey * nl * lit);
+
+  // the key light is wide, so its highlight is too
+  vec3 H = normalize(V + uL);
+  float nh = max(dot(N, H), 0.), vh = max(dot(V, H), 0.);
+  float a = clamp(rough * rough + uSoft * .3, .004, 1.);
+  vec3 F = f0 + (1. - f0) * pow(1. - vh, 5.);
+  col += F * ggx(nh, a) * vis(nl, nv, a) * nl * lit * uKey * PI * mix(1., sq(rough * rough / a), .6);
+
+  vec3 R = reflect(-V, coat > .05 && metal < .3 ? G0 : N);
+  vec2 k = envFit(rough, nv);
+  if (metal > .3 || coat < .05) col += mirror(vP, R, rough, open) * (f0 * k.x + k.y);
+  if (coat > .05) {
+    float fc = (.04 + .96 * pow(1. - nv, 5.)) * coat;
+    float ca = .012 + uSoft * .3;
+    // (the soft box is far brighter than anything painted: held back, or colors would wash out)
+    col = col * (1. - fc) + min(mirror(vP, R, .1, open), vec3(4.5)) * fc;
+    col += coat * (.04 + .96 * pow(1. - vh, 5.)) * ggx(nh, ca) * vis(nl, nv, ca) * nl * lit * uKey * PI * .25;
+  }
+  OUT(col + emit);
+}
+`;
+
+/** The front picture: color and height of whatever is nearest the viewer. */
+export const CAP_VERT = /* glsl */ `
+precision highp float;
+${ATTRIBUTES}
+uniform mat4 viewMatrix, projectionMatrix;
+out vec3 vP, vN, vCol;
+out vec4 vS;
+out float vGlow;
+flat out int vG;
+void main() {
+  vec3 l;
+  vP = solid(l);
+  vN = facing();
+  vCol = mix(aCol.rgb, iTint.rgb, iTint.a * aCol.a);
+  vS = aSrf;
+  vGlow = iExt.z;
+  vG = int(aSrf.w * 255. / 8.);
+  gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.);
+}
+`;
+export const CAP_FRAG = /* glsl */ `
+${COMMON}
+in vec3 vP, vN, vCol;
+in vec4 vS;
+in float vGlow;
+flat in int vG;
+out vec4 frag;
+void main() {
+  vec3 base = lin(vCol);
+  vec3 N = normalize(vN);
+  float nl = max(dot(N, uL), 0.);
+  float lit = texture(uSh, vec3(shUv(vP + N), (uShZ.x - vP.z - 1.) * uShZ.y));
+  vec3 c = vG == 9
+    ? base * (vS.x * 8. * vGlow + .3)
+    : base * (skyFrom(N) * .8 + uKey * nl * lit) * mix(1., .8, vS.y);
+  frag = vec4(min(c, vec3(12.)), vP.z);
+}
+`;
+
+/** The shadow maps: the page seen along the light. */
+export const SHADOW_VERT = /* glsl */ `
+precision highp float;
+${ATTRIBUTES}
+uniform vec4 uShMap;
+uniform vec2 uShZ;
+uniform vec2 uSlope;
+out float vZ;
+void main() {
+  vec3 l;
+  vec3 p = solid(l);
+  vZ = p.z;
+  vec2 uv = (p.xy - uSlope * p.z) * uShMap.xy + uShMap.zw;
+  gl_Position = vec4(uv * 2. - 1., (uShZ.x - p.z) * uShZ.y * 2. - 1., 1.);
+}
+`;
+export const SHADOW_FRAG = /* glsl */ `
+precision highp float;
+in float vZ;
+out vec4 frag;
+void main() { frag = vec4(vZ, 0., 0., 1.); }
+`;
+
+export const QUAD_VERT = /* glsl */ `
+precision highp float;
+in vec3 position;
+out vec2 vQ;
+void main() { vQ = position.xy * .5 + .5; gl_Position = vec4(position.xy, 0., 1.); }
+`;
+
+/** The coarse map keeps the highest point of each block, so no thin part is ever missed. */
+export const POOL_FRAG = /* glsl */ `
+precision highp float;
+uniform sampler2D uFrom;
+out vec4 frag;
+void main() {
+  ivec2 o = ivec2(gl_FragCoord.xy) * POOL;
+  float h = 0.;
+  for (int y = 0; y < POOL; y++) for (int x = 0; x < POOL; x++) h = max(h, texelFetch(uFrom, o + ivec2(x, y), 0).r);
+  frag = vec4(h, 0., 0., 1.);
+}
+`;
+
+/** Which rays are stopped before they reach the page: this one is averaged into smaller copies. */
+export const VEIL_FRAG = /* glsl */ `
+${COMMON}
+in vec2 vQ;
+out vec4 frag;
+void main() { frag = vec4(1. - texture(uSh, vec3(vQ, (uShZ.x - PAGE_Z) * uShZ.y)), 0., 0., 1.); }
+`;
+
+/** What changes slowly across the bare page: the light of the room, and how blurred a shadow is. */
+export const SOFT_FRAG = /* glsl */ `
+${COMMON}
+uniform vec4 uSoftUv;     // page to this map: scale xy, offset zw
+in vec2 vQ;
+out vec4 frag;
+void main() {
+  vec2 p = (vQ - uSoftUv.zw) / uSoftUv.xy;
+  float open;
+  vec3 E = roomLight(vec3(p, 0.), vec3(0., 0., 1.), open);
+  frag = vec4(E, penumbra(shUv(vec3(p, 0.)), PAGE_Z));
+}
+`;
+
+/** How much of the key light reaches the bare page. */
+export const FIELD_FRAG = /* glsl */ `
+${COMMON}
+uniform sampler2D uVeil;
+uniform float uVeilPx;    // texels per px
+uniform sampler2D uSoftMap;
+uniform vec4 uSoftUv;
+uniform vec4 uFieldUv;
+in vec2 vQ;
+out vec4 frag;
+void main() {
+  vec2 p = (vQ - uFieldUv.zw) / uFieldUv.xy;
+  float r = texture(uSoftMap, p * uSoftUv.xy + uSoftUv.zw).a * 1.2;
+  vec2 c = shUv(vec3(p, 0.));
+  // each sample stands for the area around it: that is how far the map has to be averaged
+  float lod = log2(max(r * uVeilPx * 2.1 / sqrt(float(TAPS)), .01));
+  float wide = smoothstep(-1., 0., lod);
+  float sum = 0., wt = 0.;
+  for (int i = 0; i < TAPS; i++) {
+    vec2 d = disc(i, TAPS, 2.1);
+    float g = exp(-1.5 * dot(d, d));
+    vec2 uv = c + d * r * uShMap.xy;
+    float dark = 0.;
+    if (wide > 0.) dark += wide * textureLod(uVeil, uv, max(lod, 0.)).r;
+    if (wide < 1.) dark += (1. - wide) * (1. - texture(uSh, vec3(uv, (uShZ.x - PAGE_Z) * uShZ.y)));
+    sum += g * dark;
+    wt += g;
+  }
+  frag = vec4(1. - sum / wt, 0., 0., 1.);
+}
+`;
+
+/** The page itself. */
+export const WALL_VERT = /* glsl */ `
+precision highp float;
+in vec3 position;
+in vec3 aWall;
+uniform mat4 viewMatrix, projectionMatrix;
+out vec3 vP;
+out vec3 vC;
+void main() { vP = position; vC = aWall; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }
+`;
+export const WALL_FRAG = /* glsl */ `
+${COMMON}
+${GLOSS}
+uniform sampler2D uFieldMap;
+uniform vec4 uFieldUv;
+uniform sampler2D uSoftMap;
+uniform vec4 uSoftUv;
+in vec3 vP;
+in vec3 vC;
+out vec4 frag;
+
+/** A small map drawn large: read through a cubic spline, or its grid would show. */
+vec4 smooth4(sampler2D map, vec2 uv) {
+  vec2 n = vec2(textureSize(map, 0));
+  vec2 p = uv * n - .5, i = floor(p), f = p - i;
+  vec2 a = (1. - f) * (1. - f) * (1. - f) / 6., d = f * f * f / 6.;
+  vec2 b = 2. / 3. - f * f * (1. - .5 * f);
+  vec2 g0 = a + b, g1 = 1. - g0;
+  vec2 h0 = (i - .5 + b / g0) / n, h1 = (i + 1.5 + d / g1) / n;
+  return g0.y * (g0.x * texture(map, h0) + g1.x * texture(map, vec2(h1.x, h0.y)))
+    + g1.y * (g0.x * texture(map, vec2(h0.x, h1.y)) + g1.x * texture(map, h1));
+}
+
+void main() {
+  vec3 E = smooth4(uSoftMap, vP.xy * uSoftUv.xy + uSoftUv.zw).rgb;
+  float lit = texture(uFieldMap, vP.xy * uFieldUv.xy + uFieldUv.zw).r;
+  // a bare, fully lit page shows exactly the color the style sheet gives it
+  vec3 full = uSky * (1. + uSkyTilt.z * .78) + uKey * uL.z;
+  vec3 col = lin(vC) * (E + uKey * uL.z * lit) / full;
+  // satin lacquer: a broad sheen that moves with the eye
+  vec3 V = normalize(uEye - vP);
+  vec3 H = normalize(V + uL);
+  float fr = .03 + .6 * pow(1. - V.z, 4.);
+  vec3 sheen = (room(reflect(-V, vec3(0., 0., 1.)), .42) - uSky * .8) * fr * .5 + uKey * lit * exp2(-22. * (1. - H.z)) * .02;
+  // (held back on a dark wall, where it would wash out the text)
+  col += sheen * mix(.28, 1., smoothstep(.01, .4, col.g));
+  // a soft shoulder above the page's own white, so nothing clips
+  vec3 over = max(col - .86, 0.);
+  col = min(col, .86) + .14 * over / (over + .14);
+  frag = vec4(encode(col), 1.);
+}
+`;
+export const WALL_CAP_FRAG = /* glsl */ `
+${COMMON}
+in vec3 vP;
+in vec3 vC;
+out vec4 frag;
+void main() {
+  float lit = texture(uSh, vec3(shUv(vP), (uShZ.x - 1.) * uShZ.y));
+  frag = vec4(lin(vC) * (uSky * .85 + uKey * uL.z * lit), 0.);
+}
+`;
+
+/** Clear parts: what they add to what is behind them (premultiplied). */
+export const GLASS_FRAG = /* glsl */ `
+${COMMON}
+${GLOSS}
+centroid in vec3 vP, vN;
+in vec3 vL, vLn, vCol;
+in vec4 vS;
+in vec2 vUv;
+in float vGlow;
+flat in int vG;
+out vec4 frag;
+void main() {
+  vec3 N = normalize(vN);
+  vec3 V = normalize(uEye - vP);
+  if (dot(N, V) < 0.) N = -N;
+  float nv = clamp(dot(N, V), .02, 1.);
+  float F = .04 + .96 * pow(1. - nv, 5.);
+  vec3 H = normalize(V + uL);
+  vec3 tint = lin(vCol);
+  float edge = pow(1. - nv, 2.5);
+  float body = clamp(vS.x * (.25 + .75 * edge) + edge * .1, 0., 1.);
+  vec3 col = room(reflect(-V, N), .06) * F
+    + uKey * ggx(max(dot(N, H), 0.), .05) * .12
+    + tint * body * (uSky + uKey * .5) + tint * vGlow;
+  frag = vec4(encode(col), clamp(body + F, 0., 1.));
+}
+`;

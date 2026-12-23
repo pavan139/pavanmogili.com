@@ -1,0 +1,97 @@
+/**
+ * Takes the still picture of every instrument, for browsers that draw no 3D:
+ *
+ *   node bench/stills.mjs [name ...]        all of them, or only these; writes public/stills/
+ *
+ * Run it after changing an instrument. Each one is shown as it is with less motion, which is a
+ * settled state that explains itself.
+ *
+ * The pictures are cut out, so that they stand on a light wall and on a dark one. An instrument
+ * is drawn on two walls of different colors, and each wall is drawn bare: where the two pictures
+ * differ by as much as the bare walls do, the wall shows through, and where they are the same,
+ * it does not. In between lie the shadows. That gives each pixel its opacity and its own color.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { startServer } from './shoot.mjs';
+
+const { chromium } = createRequire(import.meta.url)('playwright-core');
+/** room round the slot for shadows, as a share of its size (.still in page.css has the same) */
+const BLEED = 0.1;
+const WALLS = ['dfe1e3', '1b1c1f'];
+const OUT = 'public/stills';
+
+const base = await startServer();
+const html = await fetch(new URL('/', base)).then((r) => r.text());
+const all = [...html.matchAll(/data-rig="([\w-]+)">\s*<img class="still"[^>]*width="(\d+)" height="(\d+)"/g)].map(([, name, w, h]) => ({ name, w: Number(w), h: Number(h) }));
+const only = process.argv.slice(2);
+const list = only.length ? all.filter((r) => only.includes(r.name)) : all;
+if (!list.length) throw new Error(`nothing to draw; there are ${all.map((r) => r.name).join(', ')}`);
+mkdirSync(OUT, { recursive: true });
+
+const browser = await chromium.launch({
+  executablePath: process.env.CHROME_PATH || '/usr/bin/google-chrome',
+  args: ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist'],
+});
+const page = await browser.newPage();
+page.on('pageerror', (e) => console.log('[pageerror]', String(e.stack ?? e).slice(0, 800)));
+let bytes = 0;
+for (const { name, w, h } of list) {
+  const W = Math.round(w * (1 + 2 * BLEED));
+  const H = Math.round(h * (1 + 2 * BLEED));
+  const shots = [];
+  for (const wall of WALLS) {
+    await page.setViewportSize({ width: W, height: H });
+    await page.goto(`${base}?rig=${name}&w=${W}&h=${H}&width=${w}&height=${h}&dpr=${w > 900 ? 1.25 : 1.5}&q=high&calm=1&wall=${wall}`);
+    await page.waitForFunction(() => window.bench, null, { timeout: 120_000 });
+    shots.push(
+      await page.evaluate(() => {
+        if (window.bench.error) throw new Error(window.bench.error);
+        const canvas = document.querySelector('canvas');
+        window.bench.at(0.5);
+        const picture = canvas.toDataURL('image/png');
+        window.bench.bare();
+        return [picture, canvas.toDataURL('image/png')];
+      }),
+    );
+  }
+  const webp = await page.evaluate(
+    async ([[a, wallA], [b, wallB]]) => {
+      const pixels = async (url) => {
+        const img = new Image();
+        img.src = url;
+        await img.decode();
+        const c = new OffscreenCanvas(img.width, img.height);
+        const g = c.getContext('2d', { willReadFrequently: true });
+        g.drawImage(img, 0, 0);
+        return g.getImageData(0, 0, img.width, img.height);
+      };
+      const [p, q, wp, wq] = [await pixels(a), await pixels(b), await pixels(wallA), await pixels(wallB)];
+      const out = new ImageData(p.width, p.height);
+      for (let i = 0; i < p.data.length; i += 4) {
+        // how much of the wall comes through, over the three channels
+        let through = 0;
+        for (let c = i; c < i + 3; c++) through += (p.data[c] - q.data[c]) / (wp.data[c] - wq.data[c]) / 3;
+        // (in steps of three, and solid when nearly so: the file is a third smaller for it)
+        let alpha = (Math.round((1 - through) * 85) * 3) / 255;
+        alpha = alpha > 0.98 ? 1 : alpha < 0.02 ? 0 : alpha;
+        for (let c = i; c < i + 3; c++) out.data[c] = alpha ? Math.min(255, Math.max(0, (p.data[c] - (1 - alpha) * wp.data[c]) / alpha)) : 0;
+        out.data[i + 3] = Math.round(alpha * 255);
+      }
+      const c = new OffscreenCanvas(p.width, p.height);
+      c.getContext('2d').putImageData(out, 0, 0);
+      const blob = await c.convertToBlob({ type: 'image/webp', quality: 0.75 });
+      let s = '';
+      for (const x of new Uint8Array(await blob.arrayBuffer())) s += String.fromCharCode(x);
+      return btoa(s);
+    },
+    shots,
+  );
+  const file = Buffer.from(webp, 'base64');
+  bytes += file.length;
+  writeFileSync(`${OUT}/${name}.webp`, file);
+  console.log(`${name.padEnd(26)} ${String(Math.round(file.length / 1024)).padStart(4)} KB`);
+}
+console.log(`${list.length} pictures, ${Math.round(bytes / 1024)} KB`);
+await browser.close();
+process.exit(0);

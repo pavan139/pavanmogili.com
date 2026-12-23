@@ -1,0 +1,433 @@
+/**
+ * Build-time renderer for the static HTML: the <head> metadata and the whole page, all from
+ * src/content.ts. Runs inside the Vite config, never in the browser.
+ *
+ * Every 3D instrument has a slot here (see slot()): an element that keeps its place in the
+ * layout, says what stands there, and holds a still picture for browsers that draw no 3D.
+ */
+import {
+  ask,
+  concepts,
+  conceptsIntro,
+  contact,
+  doctorate,
+  failures,
+  footer,
+  instruments,
+  labGroups,
+  labsIntro,
+  layers,
+  lineages,
+  model,
+  path,
+  person,
+  plandesk,
+  site,
+  toggles,
+  turtledove,
+  type Failure,
+  type Instrument,
+  type Lab,
+  type LabGroup,
+} from '../content';
+import lm from '../generated/site-lm.json';
+import plandeskCases from './plandesk-replay.json';
+
+export const esc = (s: string): string =>
+  s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+
+const gh = (repo: string) => `https://github.com/pavan139/${repo}`;
+const mailto = `mailto:${person.email}`;
+
+function emailLink(label: string, attrs = ''): string {
+  // Keep the public contact links usable when Cloudflare's email decoder cannot run.
+  return `<!--email_off--><a${attrs} href="${esc(mailto)}">${esc(label)}</a><!--/email_off-->`;
+}
+
+// ---------------------------------------------------------------------------------------
+// <head> metadata (the head itself is owned by PERF; this is only the content part)
+// ---------------------------------------------------------------------------------------
+
+export function renderMeta(): string {
+  const ld = {
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'WebSite',
+        '@id': `${site.url}#website`,
+        url: site.url,
+        name: person.name,
+        inLanguage: 'en',
+        publisher: { '@id': `${site.url}#person` },
+      },
+      {
+        '@type': 'ProfilePage',
+        '@id': `${site.url}#profile`,
+        url: site.url,
+        name: site.ogTitle,
+        inLanguage: 'en',
+        dateModified: site.updated,
+        isPartOf: { '@id': `${site.url}#website` },
+        mainEntity: { '@id': `${site.url}#person` },
+      },
+      {
+        '@type': 'Person',
+        '@id': `${site.url}#person`,
+        name: person.name,
+        alternateName: person.alternateName,
+        jobTitle: person.jobTitle,
+        worksFor: { '@type': 'Organization', name: person.employer, url: 'https://www.fidelity.com/' },
+        description: `${person.role} working on retrieval-augmented generation, LLM evaluation, AI agents, and inference.`,
+        url: site.url,
+        image: `${site.url}${person.photo}`,
+        email: mailto,
+        alumniOf: { '@type': 'CollegeOrUniversity', name: 'Northeastern University', url: 'https://www.northeastern.edu/' },
+        knowsAbout: person.knowsAbout,
+        sameAs: [person.links.github, person.links.linkedin],
+      },
+    ],
+  };
+  return `<title>${esc(site.title)}</title>
+  <meta name="description" content="${esc(site.description)}">
+  <link rel="canonical" href="${site.url}">
+  <meta name="robots" content="index, follow, max-image-preview:large">
+  <meta name="author" content="${esc(person.name)}">
+  <meta name="theme-color" content="${site.themeColor}">
+  <meta property="og:type" content="profile">
+  <meta property="og:site_name" content="${esc(person.name)}">
+  <meta property="og:locale" content="en_US">
+  <meta property="og:url" content="${site.url}">
+  <meta property="og:title" content="${esc(site.ogTitle)}">
+  <meta property="og:description" content="${esc(site.ogDescription)}">
+  <meta property="og:image" content="${site.ogImage}">
+  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="${esc(site.ogImageAlt)}">
+  <meta property="profile:first_name" content="Pavan">
+  <meta property="profile:last_name" content="Mogili">
+  <meta property="profile:username" content="pavan139">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="${esc(site.ogTitle)}">
+  <meta name="twitter:description" content="${esc(site.ogDescription)}">
+  <meta name="twitter:image" content="${site.ogImage}">
+  <meta name="twitter:image:alt" content="${esc(site.ogImageAlt)}">
+  <script type="application/ld+json">${JSON.stringify(ld)}</script>`;
+}
+
+// ---------------------------------------------------------------------------------------
+// Pieces
+// ---------------------------------------------------------------------------------------
+
+/** A heading cut from solid letters. The value is how far it stands out, in ems. */
+const raise = (depth: number) => `data-raise="${depth}"`;
+
+/** The slot sizes in page.css, and the size of the still picture for each. */
+const STILL = { model: [1040, 900], l: [760, 560], m: [620, 480], s: [360, 240], wide: [1200, 330] } as const;
+type SlotSize = keyof typeof STILL;
+
+/**
+ * Where an instrument stands. `rig` is its file in src/wall/rigs. The still picture is only
+ * fetched when the page is not drawn in 3D (it is not displayed otherwise).
+ */
+function slot(rig: string, size: SlotSize, alt: string, inside = ''): string {
+  const [w, h] = STILL[size];
+  return `<div class="slot slot-${size}" data-rig="${rig}">
+      <img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="${esc(alt)}" loading="lazy" decoding="async">${inside}
+    </div>`;
+}
+
+function instrument(id: keyof typeof instruments, size: SlotSize, inside = ''): string {
+  const it: Instrument = instruments[id];
+  return `<figure class="figure">
+    ${slot(id, size, it.alt, inside)}
+    <figcaption>${esc(it.caption)}</figcaption>
+  </figure>`;
+}
+
+const list = (items: string[], cls: string) => `<ul class="${cls}">${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`;
+
+// ---------------------------------------------------------------------------------------
+// The bar
+// ---------------------------------------------------------------------------------------
+
+const SECTIONS = [
+  ['work', 'Work'],
+  ['path', 'Experience'],
+  ['concepts', 'Concepts'],
+  ['labs', 'Labs'],
+  ['ask', 'Search'],
+  ['contact', 'Contact'],
+] as const;
+
+function bar(): string {
+  return `<header class="bar" data-bar>
+  <a class="bar-name" href="#main">${esc(person.name)}</a>
+  <div class="bar-tools">
+    <button class="bar-button" type="button" data-lights hidden>Night</button>
+    ${emailLink('Email', ' class="bar-link"')}
+  </div>
+</header>
+<nav class="sections" aria-label="Sections"><ul>${SECTIONS.map(([id, name]) => `<li><a href="#${id}">${name}</a></li>`).join('')}</ul></nav>`;
+}
+
+// ---------------------------------------------------------------------------------------
+// Sections
+// ---------------------------------------------------------------------------------------
+
+function hero(): string {
+  const caption = model.caption
+    .replace('{params}', lm.config.params.toLocaleString('en-US'))
+    .replace('{terms}', String(concepts.length));
+  const controls = `
+      <div class="panel" data-panel hidden>
+        <button class="key" type="button" data-key data-model-pause>${esc(model.pause)}</button>
+        <button class="key" type="button" data-key data-model-next>${esc(model.next)}</button>
+        <label class="fader"><span>${esc(model.temperature)}</span> <input type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output data-model-heat-value>0</output></label>
+      </div>`;
+  return `<section class="hero" data-band aria-labelledby="name">
+    <div class="hero-copy">
+      <h1 class="name" id="name" ${raise(0.17)}>${person.name.split(' ').map((w) => `<span>${esc(w)}</span>`).join(' ')}</h1>
+      <p class="role">${esc(person.role)}</p>
+      <p class="job">${esc(person.jobTitle)} at ${esc(person.employer)}</p>
+      <p class="lede">${esc(person.summary)} ${esc(person.lede)}</p>
+      <p class="open">${esc(person.openTo)}</p>
+      <ul class="actions" aria-label="Featured work">
+        <li><a class="key key-ink" data-key="ink" href="#work">Selected work</a></li>
+        <li><a class="key" data-key href="#plandesk-demo">PlanDesk example</a></li>
+      </ul>
+      <ul class="profiles" aria-label="Contact and profiles">
+        <li>${emailLink(contact.emailCta)}</li>
+        <li><a href="${person.links.linkedin}" rel="me">LinkedIn</a></li>
+        <li><a href="${person.links.github}" rel="me">GitHub</a></li>
+      </ul>
+    </div>
+    <figure class="machine">
+      ${slot('model', 'model', model.alt, controls)}
+      <figcaption>${esc(caption)} ${esc(model.heat)}</figcaption>
+    </figure>
+  </section>`;
+}
+
+function plandeskReplay(): string {
+  const cases = plandeskCases
+    .map((item, index) => {
+      const responses = item.responses
+        .map((r) => {
+          const quotes = r.citations
+            .map(
+              (c) => `
+          <figure class="quote">
+            <blockquote><p>${esc(c.quote)}</p></blockquote>
+            <figcaption><a href="${esc(c.href)}">${esc(c.source)}</a></figcaption>
+          </figure>`,
+            )
+            .join('');
+          return `<div class="answer-of">
+          <p><span class="who">${esc(r.system)}</span> <strong>${esc(r.outcome)}</strong></p>
+          <p>${esc(r.answer)}</p>${quotes}
+        </div>`;
+        })
+        .join('');
+      return `<details class="case" name="plandesk-cases" id="plandesk-${esc(item.id)}"${index === 0 ? ' open' : ''}>
+        <summary>${esc(item.name)}</summary>
+        <p class="case-q">${esc(item.question)}</p>
+        <div class="case-answers">${responses}</div>
+      </details>`;
+    })
+    .join('');
+  return `<section class="replay" id="plandesk-demo" aria-labelledby="plandesk-demo-title">
+      <h4 id="plandesk-demo-title">PlanDesk test examples</h4>
+      <p class="muted">Saved answers from GPT-5.4-mini, with and without the IRS passages. They keep their original scores, and each checked quote links to its page in the IRS publication.</p>
+      ${cases}
+      <p class="links"><a href="./plandesk/">Compare all 42 cases</a> <a href="${plandesk.replayReport}">Full evaluation report</a> <a href="${plandesk.replayRuns}">Recorded run files</a></p>
+    </section>`;
+}
+
+function work(): string {
+  return `<section class="section" id="work" data-band aria-labelledby="work-title">
+  <h2 class="title" id="work-title" ${raise(0.12)}>Selected work</h2>
+  <article class="station" aria-labelledby="plandesk-title">
+    <div class="station-copy">
+      <h3 id="plandesk-title" class="station-title" ${raise(0.1)}>${esc(plandesk.name)}</h3>
+      <p class="kind">${esc(plandesk.kind)}</p>
+      <p class="lead">${esc(plandesk.summary)}</p>
+      <p>${esc(plandesk.result)}</p>
+      <p class="muted">${esc(plandesk.contrast)}</p>
+      <p class="links"><a href="${plandesk.href}">PlanDesk on GitHub</a></p>
+    </div>
+    ${instrument('plandesk', 'l')}
+    ${list(plandesk.points, 'points')}
+    ${plandeskReplay()}
+  </article>
+  <article class="station station-flip" aria-labelledby="lineages-title">
+    <div class="station-copy">
+      <h3 id="lineages-title" class="station-title station-title-long" ${raise(0.1)}>${esc(lineages.name)}</h3>
+      <p class="kind">${esc(lineages.kind)}</p>
+      <p class="lead">${esc(lineages.summary)}</p>
+      <p class="muted">${esc(lineages.panelCaption)}</p>
+      <p class="muted">${esc(lineages.status)}</p>
+      <p class="links"><a href="${lineages.paper}">Read the paper (PDF)</a> <a href="${lineages.href}">Code and data on GitHub</a> <a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> <a href="${lineages.release}">modelkin release</a></p>
+    </div>
+    ${instrument('lineages', 'l')}
+    ${list(lineages.findings, 'points')}
+  </article>
+  <article class="station" aria-labelledby="turtledove-title">
+    <div class="station-copy">
+      <h3 id="turtledove-title" class="station-title" ${raise(0.1)}>${esc(turtledove.name)}</h3>
+      <p class="kind">${esc(turtledove.kind)}</p>
+      <p class="lead">${esc(turtledove.summary)}</p>
+      <p class="muted">${esc(turtledove.status)}</p>
+      <p class="links"><a href="${turtledove.href}">${esc(turtledove.hrefLabel)}</a></p>
+    </div>
+    ${instrument('turtledove', 'l')}
+    ${list(turtledove.points, 'points')}
+  </article>
+</section>`;
+}
+
+function pathSection(): string {
+  const steps = [...path, ...(toggles.showDoctorate ? [doctorate] : [])]
+    .sort((a, b) => Number(a.start) - Number(b.start))
+    .map((s) => `<li data-stop><span class="years">${esc(s.years)}</span> <span class="org">${esc(s.org)}</span>${s.what ? ` <span class="what">${esc(s.what)}</span>` : ''}</li>`)
+    .join('');
+  return `<section class="section" id="path" data-band aria-labelledby="path-title">
+  <h2 class="title" id="path-title" ${raise(0.12)}>Experience</h2>
+  <div class="path" data-rig="path"><ol>${steps}</ol></div>
+</section>`;
+}
+
+/** Which instrument stands next to each part of the concepts. */
+const PARTS: Record<string, keyof typeof instruments> = {
+  'The request': 'request',
+  Retrieval: 'retrieval',
+  Inference: 'inference',
+  'Agents and tools': 'agents',
+  Evaluation: 'evaluation',
+  Product: 'product',
+};
+
+function conceptsSection(): string {
+  const parts = [...new Set(concepts.map((c) => c.part))];
+  const groups = parts
+    .map((part) => {
+      const items = concepts.filter((c) => c.part === part).map((c) => `<div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`);
+      const id = PARTS[part];
+      if (!id) throw new Error(`no instrument for the part "${part}"`);
+      return `<div class="part">
+    ${instrument(id, 'm')}
+    <div class="part-copy">
+      <h3 class="part-title" ${raise(0.1)}>${esc(part)}</h3>
+      <dl class="terms">${items.join('')}</dl>
+    </div>
+  </div>`;
+    })
+    .join('\n  ');
+  return `<section class="section" id="concepts" data-band aria-labelledby="concepts-title">
+  <h2 class="title" id="concepts-title" ${raise(0.12)}>${esc(conceptsIntro.title)}</h2>
+  <p class="intro">${esc(conceptsIntro.text)}</p>
+  ${groups}
+</section>`;
+}
+
+function lab(l: Lab): string {
+  return `<li class="lab">
+        <figure class="figure">
+          ${slot(l.repo, 's', l.shows)}
+          <figcaption>${esc(l.shows)}</figcaption>
+        </figure>
+        <h4><a href="${gh(l.repo)}">${esc(l.repo)}</a></h4>
+        <p>${esc(l.what)}${l.result ? ` <span class="result">${esc(l.result)}</span>` : ''}</p>
+      </li>`;
+}
+
+function labGroup(g: LabGroup): string {
+  const layer = layers.find((l) => l.id === g.layer);
+  const catches: Failure[] = failures.filter((f) => f.layer === g.layer);
+  return `<section class="group" id="layer-${g.layer}" aria-labelledby="layer-${g.layer}-title">
+    <div class="group-copy">
+      <h3 class="part-title" id="layer-${g.layer}-title" ${raise(0.1)}>${esc(g.title)}</h3>
+      <p>${esc(layer ? layer.job : g.note)}</p>
+      ${catches.length ? `<dl class="handles">${catches.map((f) => `<div><dt>${esc(f.name)}</dt><dd>${esc(f.caught)}</dd></div>`).join('')}</dl>` : ''}
+    </div>
+    <ul class="labs-list">${g.labs.map(lab).join('')}</ul>
+  </section>`;
+}
+
+function labsSection(): string {
+  return `<section class="section labs" id="labs" data-band aria-labelledby="labs-title">
+  <h2 class="title" id="labs-title" ${raise(0.12)}>${esc(labsIntro.title)}</h2>
+  <p class="intro">${esc(labsIntro.text)}</p>
+  ${labGroups.map(labGroup).join('\n  ')}
+</section>`;
+}
+
+function askSection(): string {
+  const examples = ask.examples.map((q) => `<li><button class="key key-small" type="button" data-key data-ask="${esc(q)}">${esc(q)}</button></li>`).join('');
+  return `<section class="section" id="ask" data-band aria-labelledby="ask-title">
+  <h2 class="title" id="ask-title" ${raise(0.12)}>${esc(ask.title)}</h2>
+  <p class="intro">${esc(ask.text)}</p>
+  <form class="ask-form" role="search" data-ask-form action="#ask">
+    <label class="visually-hidden" for="ask-input">${esc(ask.label)}</label>
+    <input class="ask-input" id="ask-input" name="q" type="search" autocomplete="off" spellcheck="false" placeholder="${esc(ask.placeholder)}" disabled>
+    <button class="key key-ink" type="submit" data-key="ink" disabled>Search</button>
+  </form>
+  <ul class="ask-examples" aria-label="Example questions">${examples}</ul>
+  ${instrument('passages', 'wide')}
+  <div class="ask-results" data-ask-results aria-live="polite"></div>
+  <noscript><p class="muted">Turn on JavaScript to search the project READMEs.</p></noscript>
+</section>`;
+}
+
+function contactSection(): string {
+  const photo = toggles.showPhoto
+    ? `<div class="portrait" data-rig="portrait"><picture><source srcset="./${person.photo.replace(/\.jpg$/, '.webp')}" type="image/webp"><img src="./${person.photo}" width="320" height="320" alt="${esc(person.photoAlt)}" loading="lazy" decoding="async"></picture></div>`
+    : '';
+  return `<section class="section contact" id="contact" data-band aria-labelledby="contact-title">
+  ${photo}
+  <div>
+    <h2 class="title" id="contact-title" ${raise(0.12)}>${esc(contact.title)}</h2>
+    <p>${esc(contact.text)} ${esc(person.openTo)}</p>
+    <p class="email">${emailLink(person.email, ' class="key key-red key-large" data-key="red"')}</p>
+    <p class="links"><a href="${person.links.linkedin}" rel="me">${esc(contact.linkedinCta)}</a> <a href="${person.links.github}" rel="me">${esc(contact.githubCta)}</a></p>
+  </div>
+</section>`;
+}
+
+export function renderBody(): string {
+  return `<a class="skip" href="#main">Skip to the content</a>
+${bar()}
+<main class="page" id="main" tabindex="-1">
+  <canvas class="wall" data-wall aria-hidden="true" hidden></canvas>
+  ${hero()}
+  ${work()}
+  ${pathSection()}
+  ${conceptsSection()}
+  ${labsSection()}
+  ${askSection()}
+  ${contactSection()}
+  <footer class="footer" data-band><p>© 2026 ${esc(person.name)}. ${esc(footer.colophon)} Updated <time datetime="${site.updated}">${esc(site.updatedLabel)}</time>.</p></footer>
+</main>`;
+}
+
+export function render404(): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page not found | ${esc(person.name)}</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/404.css">
+</head>
+<body>
+<main>
+  <h1>Page not found</h1>
+  <p>The link may be old or the address may have changed.</p>
+  <p><a href="/">Back to the portfolio</a></p>
+</main>
+</body>
+</html>
+`;
+}

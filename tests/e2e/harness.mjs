@@ -1,10 +1,12 @@
 /**
- * Shared harness for the smoke tests and the profile: one Chrome, one Pages-like server,
- * pages that record every problem (console errors and warnings, page errors, failed
- * requests, third-party requests, CSP violations), and a tiny PNG decoder for pixel checks.
+ * Shared harness for the browser tests: one Chrome, one Pages-like server, pages that record
+ * every problem (console errors and warnings, page errors, failed requests, third-party
+ * requests, CSP violations), and a tiny PNG decoder for pixel checks.
  *
- * Chrome: CHROME_PATH or /usr/bin/google-chrome, software WebGL through SwiftShader. Judge
- * visuals from screenshots, never from frame rates, on this machine.
+ * Chrome: CHROME_PATH or /usr/bin/google-chrome, with WebGL drawn in software (SwiftShader).
+ * The page would show such a browser its still pictures, so tests that want the 3D ask for it
+ * with ?wall=low. Judge the pictures, never the frame rate, on a machine without graphics
+ * hardware.
  */
 import { inflateSync } from 'node:zlib';
 import { chromium } from 'playwright-core';
@@ -13,14 +15,14 @@ import { serve } from '../serve.mjs';
 export const CHROME = process.env.CHROME_PATH || '/usr/bin/google-chrome';
 export const GL_ARGS = ['--no-sandbox', '--use-angle=swiftshader', '--enable-unsafe-swiftshader', '--ignore-gpu-blocklist', '--enable-precise-memory-info'];
 export const OUT = process.env.CHECK_OUT || 'tests/.out';
-/** How long the world may take to reveal under software GL on a shared 2-CPU box. */
-export const REVEAL_MS = Number(process.env.REVEAL_MS || 120000);
+/** How long drawing something in 3D may take in software on a shared machine with two cores. */
+export const SLOW = Number(process.env.SLOW_MS || 120000);
 
 /** Driver chatter under SwiftShader that says nothing about the site. */
 const NOISE = /GPU stall due to ReadPixels|GL Driver Message|KHR_parallel_shader_compile|Automatic fallback to software WebGL|swiftshader|WebGL: CONTEXT_LOST_WEBGL|loseContext/i;
 
-export async function startHarness({ root = 'dist', mode = 'pages', wasm = true } = {}) {
-  const server = await serve({ root, port: Number(process.env.CHECK_PORT || 0), mode, wasm });
+export async function startHarness({ root = 'dist', mode = 'pages' } = {}) {
+  const server = await serve({ root, port: Number(process.env.CHECK_PORT || 0), mode });
   const browser = await chromium.launch({ executablePath: CHROME, args: GL_ARGS });
   return {
     server,
@@ -54,7 +56,7 @@ export async function openPage(h, { viewport = { width: 1440, height: 900 }, mob
     addEventListener('securitypolicyviolation', (e) => window.__csp.push(`${e.violatedDirective} blocked ${e.blockedURI || 'inline'}`));
   });
   for (const fn of init) await ctx.addInitScript(fn);
-  // world pages under software GL on a loaded box: actions get 60 s, navigations 120 s
+  // 3D pages drawn in software on a loaded machine: actions get 60 s, navigations 120 s
   ctx.setDefaultTimeout(60000);
   ctx.setDefaultNavigationTimeout(120000);
   const page = await ctx.newPage();
@@ -90,48 +92,51 @@ export async function openPage(h, { viewport = { width: 1440, height: 900 }, mob
   };
 }
 
-/** Waits for html.world-ready (the reveal). Works on a Page or a Frame. */
-export async function waitForWorld(page, timeout = REVEAL_MS) {
-  await page.waitForFunction(() => document.documentElement.classList.contains('world-ready') || document.documentElement.classList.contains('classic'), null, { timeout, polling: 250 });
-  const ready = await page.evaluate(() => document.documentElement.classList.contains('world-ready'));
-  if (!ready) throw new Error('the world fell back to the classic view instead of revealing');
+// -----------------------------------------------------------------------------------------
+// The page drawn in 3D. With ?wall=low in the address it hangs its wall on window.wall
+// -----------------------------------------------------------------------------------------
+
+/** Opens the page in 3D and waits for the first picture. Works on a Page or a Frame. */
+export const drawn = (page) => page.waitForSelector('html.is-solid', { state: 'attached', timeout: SLOW });
+
+/** Waits until this many more frames have been drawn. (It draws none while nothing moves.) */
+export async function frames(page, n = 2) {
+  const from = await page.evaluate(() => {
+    window.wall.wake();
+    return window.wall.frames;
+  });
+  await page.waitForFunction((to) => window.wall.frames >= to || (window.wall.wake(), false), from + n, { timeout: SLOW, polling: 60 });
 }
+
+/** The names of the instruments on the page, in order. */
+export const rigs = (page) => page.evaluate(() => [...document.querySelectorAll('[data-rig]')].map((el) => el.dataset.rig));
 
 /**
- * Software GL renders anywhere from 1 to 30 frames a second, so wall-clock windows mean
- * nothing. Act, then wait until the marble itself has arrived at stop `index` and the
- * panel shows that stop.
+ * Brings an instrument to the middle of the window, waits until it is built, and runs it ahead
+ * by some seconds, because a second of it takes far longer than that to draw in software.
  */
-export async function reaches(page, index, act, timeout = 180000) {
-  await act();
-  try {
-    await page.waitForFunction(
-      (i) => {
-        const r = window.__run;
-        const b = r.beats[i];
-        return Math.abs(r.s - b.s) < 0.05 && document.querySelector('.run-title')?.textContent === b.title;
-      },
-      index,
-      { timeout, polling: 250 },
-    );
-    return true;
-  } catch {
-    return false;
-  }
-}
-
-/** engine.respawn(at) puts the marble at a given point (WORLD's deep links). */
-export async function respawnsAt(page, at = [6, 1.5, 4], timeout = 120000) {
-  await page.evaluate((p) => window.__world.engine.respawn(p), at);
-  await page.waitForFunction(
-    ([x, z]) => {
-      const p = window.__world.engine.marble.position;
-      return Math.hypot(p.x - x, p.z - z) < 0.75;
-    },
-    [at[0], at[2]],
-    { timeout, polling: 250 },
-  );
-  return true;
+export async function bring(page, name, ahead = 0) {
+  await page.evaluate((n) => {
+    const r = document.querySelector(`[data-rig="${n}"]`).getBoundingClientRect();
+    window.scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2, behavior: 'instant' });
+    window.wall.wake();
+  }, name);
+  await page.waitForFunction((n) => {
+    const s = window.wall.slots.find((q) => q.name === n);
+    return s && (s.state === 'ready' || s.state === 'failed');
+  }, name, { timeout: SLOW, polling: 100 });
+  const state = await page.evaluate(([n, s]) => {
+    const slot = window.wall.slots.find((q) => q.name === n);
+    if (slot.state === 'ready') {
+      // risen from the page, and at work
+      slot.rise.set(1);
+      slot.kit.root.scale.z = slot.kit.scale;
+      window.wall.skip(n, s);
+    }
+    return slot.state;
+  }, [name, ahead]);
+  await frames(page);
+  return state;
 }
 
 // -----------------------------------------------------------------------------------------
@@ -158,7 +163,7 @@ export function decodePng(buf) {
     o += 12 + len;
   }
   const bpp = type === 6 ? 4 : type === 2 ? 3 : 0;
-  if (!bpp) throw new Error(`PNG colour type ${type} not supported`);
+  if (!bpp) throw new Error(`PNG color type ${type} not supported`);
   const raw = inflateSync(Buffer.concat(idat));
   const stride = width * bpp;
   const out = new Uint8Array(width * height * 4);
@@ -196,11 +201,11 @@ export function decodePng(buf) {
   return { width, height, data: out };
 }
 
-/** Luminance spread and colour count of an image: is anything actually drawn? */
+/** Luminance spread and number of colors of an image: is anything actually drawn? */
 export function imageStats(img) {
   let sum = 0;
   let sum2 = 0;
-  const colours = new Set();
+  const colors = new Set();
   const n = img.width * img.height;
   for (let i = 0; i < n; i++) {
     const r = img.data[i * 4];
@@ -209,10 +214,10 @@ export function imageStats(img) {
     const l = 0.2126 * r + 0.7152 * g + 0.0722 * b;
     sum += l;
     sum2 += l * l;
-    if (i % 7 === 0) colours.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
+    if (i % 7 === 0) colors.add(((r >> 3) << 10) | ((g >> 3) << 5) | (b >> 3));
   }
   const mean = sum / n;
-  return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)), colours: colours.size };
+  return { mean, std: Math.sqrt(Math.max(0, sum2 / n - mean * mean)), colors: colors.size };
 }
 
 /** Fraction of pixels that differ by more than `tol` in any channel. */

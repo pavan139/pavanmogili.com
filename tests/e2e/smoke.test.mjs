@@ -1,22 +1,20 @@
 /**
- * Smoke tests for the built site (dist/), served like Cloudflare Pages with _headers live.
- * Run by `npm run check` (or `node --test tests/e2e/`). One Chrome with software WebGL;
- * every page fails on console errors or warnings, page errors, failed or third-party
- * requests and CSP violations.
+ * The page without its 3D, on the built site (dist/), served like Cloudflare Pages with
+ * _headers live. Run by `npm run check` (or `node --test tests/e2e/`).
  *
- * Soft checks (reported, not failing yet) are marked SOFT: they cover behaviour another lane
- * still has to land; turn them hard when it does.
+ * A browser without JavaScript, without WebGL 2 or without graphics hardware gets the same
+ * words and links, and a still picture of every instrument. Every page here fails on console
+ * errors or warnings, page errors, failed or third-party requests and CSP violations.
  */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
-import { decodePng, diffFraction, imageStats, openPage, OUT, reaches, startHarness, waitForWorld } from './harness.mjs';
+import { openPage, OUT, startHarness } from './harness.mjs';
 
 const SCREENS = `${OUT}/screens`;
 mkdirSync(SCREENS, { recursive: true });
 const DESKTOP = { width: 1440, height: 900 };
 const PHONE = { width: 390, height: 844 };
-const soft = (msg) => console.log(`  SOFT  ${msg}`);
 
 let h;
 before(async () => {
@@ -34,102 +32,83 @@ async function clean(p) {
 
 const noOverflow = (page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1);
 
-/** The classic page has everything a recruiter needs, visible. */
-async function classicComplete(page) {
-  return page.evaluate(() => {
+/** Everything a recruiter needs is there and visible. */
+const complete = (page) =>
+  page.evaluate(() => {
     const vis = (sel) => {
       const el = document.querySelector(sel);
       if (!el) return false;
       const r = el.getBoundingClientRect();
       const s = getComputedStyle(el);
-      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.01;
+      return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) > 0.01 && s.color !== 'rgba(0, 0, 0, 0)';
     };
     return {
-      main: vis('#main'),
-      name: vis('#main .c-name') || vis('#main h1, #main h2'),
+      name: vis('#main h1'),
+      job: vis('.hero .job'),
       email: vis('#main a[href^="mailto:"]'),
       linkedin: vis('#main a[href*="linkedin.com"]'),
       github: vis('#main a[href*="github.com/pavan139"]'),
-      sections: ['work', 'contact'].every((id) => !!document.getElementById(id)),
+      sections: ['work', 'path', 'concepts', 'labs', 'ask', 'contact'].filter((id) => !vis(`#${id}`)),
     };
   });
-}
+const COMPLETE = { name: true, job: true, email: true, linkedin: true, github: true, sections: [] };
 
-describe('classic view', () => {
+/** Scrolls the page from top to bottom, so that every lazy picture is fetched, and lists the ones that failed. */
+const stills = async (page) => {
+  const n = await page.locator('img.still').count();
+  const missing = [];
+  for (let i = 0; i < n; i++) {
+    const img = page.locator('img.still').nth(i);
+    await img.scrollIntoViewIfNeeded();
+    const ok = await img.evaluate(async (el) => {
+      await el.decode().catch(() => {});
+      const r = el.getBoundingClientRect();
+      return el.naturalWidth > 0 && r.width > 0 && r.height > 0 && el.alt.length > 20;
+    });
+    if (!ok) missing.push(await img.getAttribute('src'));
+  }
+  return { n, missing };
+};
+
+describe('the page without 3D', () => {
   for (const [label, viewport, mobile] of [
     ['phone', PHONE, true],
     ['desktop', DESKTOP, false],
   ]) {
-    it(`lands on the scrollable portfolio on a tabletop-capable device (${label})`, async () => {
-      const p = await openPage(h, {
-        viewport,
-        mobile,
-        init: [() => {
-          // Exercise the tabletop-capable path even on a headless machine without a GPU.
-          const getContext = HTMLCanvasElement.prototype.getContext;
-          HTMLCanvasElement.prototype.getContext = function (kind, ...options) {
-            if (kind === 'webgl2' && !this.isConnected) {
-              return { getExtension: () => null, getParameter: () => 'Test hardware renderer' };
-            }
-            return getContext.call(this, kind, ...options);
-          };
-          localStorage.setItem('pavanmogili:view', 'world');
-        }],
-      });
+    it(`opens with the name, the job and the way to the work (${label})`, async () => {
+      const p = await openPage(h, { viewport, mobile, reducedMotion: 'reduce' });
       const { page } = p;
       await page.goto(h.base, { waitUntil: 'load' });
-      assert.ok(await page.locator('html.classic #main').isVisible(), 'the portfolio is the landing view');
-      const tabletop = page.getByRole('button', { name: 'Tabletop view', exact: true });
-      assert.ok(await tabletop.isVisible(), 'the tabletop is available');
-      assert.equal(await tabletop.getAttribute('aria-pressed'), null, 'the button names its destination');
-      assert.equal(await page.locator('[data-world] canvas').count(), 0, 'the world should not load on the homepage');
-      assert.ok(await page.locator('#main .c-name').evaluate((name) => name.getBoundingClientRect().bottom < innerHeight));
-      await page.emulateMedia({ reducedMotion: 'reduce' });
+      // (this browser draws WebGL in software, so it gets the still pictures)
+      assert.ok(await page.locator('html.is-flat').count(), 'html.is-flat');
+      assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
+      assert.deepEqual(await complete(page), COMPLETE);
+      const first = await page.evaluate(() => ['.name', '.role', '.job', '.actions'].map((s) => Math.round(innerHeight - document.querySelector(s).getBoundingClientRect().bottom)));
+      assert.ok(first.every((room) => room >= 0), `the name, role, job and work links are on the first screen (${first})`);
       await page.getByRole('link', { name: 'Selected work', exact: true }).click();
       await page.waitForFunction(() => location.hash === '#work' && scrollY > 0);
-      const titleClearsNav = await page.locator('#work-title').evaluate((title) => (
-        title.getBoundingClientRect().top >= document.querySelector('.c-nav').getBoundingClientRect().bottom
-      ));
-      assert.ok(titleClearsNav, 'the selected work heading clears the sticky navigation');
-      assert.ok(await page.locator('#work #plandesk-title').isVisible());
+      await page.waitForTimeout(100);
+      const clears = await page.evaluate(() => document.querySelector('#work-title').getBoundingClientRect().top >= document.querySelector('.bar').getBoundingClientRect().bottom);
+      assert.ok(clears, 'the heading stops below the bar');
       assert.ok(await noOverflow(page), 'horizontal overflow');
       await clean(p);
     });
 
-    it(`is complete with JavaScript off (${label})`, async () => {
+    it(`is complete with JavaScript off, with a picture of every instrument (${label})`, async () => {
       const p = await openPage(h, { viewport, mobile, js: false });
       await p.page.goto(h.base, { waitUntil: 'load' });
-      const c = await classicComplete(p.page);
-      assert.deepEqual(c, { main: true, name: true, email: true, linkedin: true, github: true, sections: true });
+      assert.deepEqual(await complete(p.page), COMPLETE);
       assert.ok(await noOverflow(p.page), 'horizontal overflow');
-      await p.page.screenshot({ path: `${SCREENS}/classic-nojs-${viewport.width}x${viewport.height}.png`, fullPage: true });
+      const { n, missing } = await stills(p.page);
+      assert.ok(n >= 29, `${n} still pictures`);
+      assert.deepEqual(missing, [], 'pictures that did not load');
+      await p.page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+      await p.page.screenshot({ path: `${SCREENS}/nojs-${viewport.width}x${viewport.height}.png`, fullPage: true });
       await clean(p);
     });
   }
 
-  it('opens by default under reduced motion', async () => {
-    const p = await openPage(h, { viewport: PHONE, mobile: true, reducedMotion: 'reduce' });
-    await p.page.goto(h.base, { waitUntil: 'load' });
-    await p.page.waitForTimeout(500);
-    assert.ok(await p.page.evaluate(() => document.documentElement.classList.contains('classic')), 'html.classic expected');
-    assert.equal(await p.page.evaluate(() => !!document.querySelector('[data-world] canvas')), false, 'the world should not load');
-    await clean(p);
-  });
-
-  it('keeps the two work actions together on a 320px-wide screen', async () => {
-    const p = await openPage(h, { viewport: { width: 320, height: 720 }, mobile: true, js: false });
-    const { page } = p;
-    await page.goto(h.base, { waitUntil: 'load' });
-    const top = await page.locator('.c-hero .c-actions a').evaluateAll((links) => (
-      links.map((link) => link.getBoundingClientRect().top)
-    ));
-    assert.equal(top.length, 2);
-    assert.equal(top[0], top[1]);
-    assert.ok(await noOverflow(page), 'horizontal overflow');
-    await clean(p);
-  });
-
-  it('is the fallback without WebGL 2', async () => {
+  it('is the fallback without WebGL 2, whatever the address asks for', async () => {
     const p = await openPage(h, {
       viewport: DESKTOP,
       init: [
@@ -141,18 +120,43 @@ describe('classic view', () => {
         },
       ],
     });
-    await p.page.goto(`${h.base}?view=world`, { waitUntil: 'load' });
-    await p.page.waitForTimeout(800);
-    const s = await p.page.evaluate(() => ({
-      classic: document.documentElement.classList.contains('classic'),
-      toggleHidden: document.querySelector('[data-view-toggle]')?.hidden ?? true,
-    }));
-    assert.deepEqual(s, { classic: true, toggleHidden: true });
-    assert.deepEqual(await classicComplete(p.page), { main: true, name: true, email: true, linkedin: true, github: true, sections: true });
+    const scripts = [];
+    p.page.on('request', (r) => r.resourceType() === 'script' && scripts.push(new URL(r.url()).pathname));
+    await p.page.goto(`${h.base}?wall=high`, { waitUntil: 'load' });
+    await p.page.waitForSelector('html.is-flat', { state: 'attached' });
+    assert.deepEqual(await complete(p.page), COMPLETE);
+    await p.page.waitForTimeout(500);
+    assert.equal(scripts.length, 1, `nothing 3D is fetched: ${scripts.join(', ')}`);
+    assert.deepEqual((await stills(p.page)).missing, []);
     await clean(p);
   });
 
-  it('loads the recorded PlanDesk comparison only when opened', async () => {
+  it('keeps the two work links on one row on a 320px-wide screen', async () => {
+    const p = await openPage(h, { viewport: { width: 320, height: 720 }, mobile: true, js: false });
+    await p.page.goto(h.base, { waitUntil: 'load' });
+    const top = await p.page.locator('.hero .actions a').evaluateAll((links) => links.map((a) => a.getBoundingClientRect().top));
+    assert.equal(top.length, 2);
+    assert.equal(top[0], top[1]);
+    assert.ok(await noOverflow(p.page), 'horizontal overflow');
+    await clean(p);
+  });
+
+  it('switches the lights, and starts with the ones the system asks for', async () => {
+    const p = await openPage(h, { viewport: DESKTOP });
+    const { page } = p;
+    await page.emulateMedia({ colorScheme: 'dark' });
+    await page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
+    const wall = () => page.evaluate(() => [document.documentElement.dataset.theme, getComputedStyle(document.body).backgroundColor]);
+    assert.deepEqual(await wall(), ['night', 'rgb(27, 28, 31)']);
+    // the button names what it switches to
+    await page.getByRole('button', { name: 'Day', exact: true }).click();
+    assert.deepEqual(await wall(), ['day', 'rgb(223, 225, 227)']);
+    await page.getByRole('button', { name: 'Night', exact: true }).click();
+    assert.equal((await wall())[0], 'night');
+    await clean(p);
+  });
+
+  it('opens a recorded PlanDesk case, and loads the full comparison only when asked for', async () => {
     const p = await openPage(h, { viewport: PHONE, mobile: true });
     const { page } = p;
     const explorerRequests = [];
@@ -161,14 +165,14 @@ describe('classic view', () => {
       if (path.startsWith('/plandesk/')) explorerRequests.push(path);
     });
     await page.goto(h.base, { waitUntil: 'load' });
-    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
-    assert.deepEqual(explorerRequests, []);
-
     await page.getByRole('link', { name: 'PlanDesk example', exact: true }).click();
-    const example = page.locator('#plandesk-demo details[open]');
-    assert.equal(await example.count(), 1);
-    assert.equal(await example.locator('.exchange').count(), 2);
-    assert.ok(await example.locator('blockquote').first().isVisible(), 'the homepage immediately shows a sourced comparison');
+    const open = page.locator('#plandesk-demo details[open]');
+    assert.equal(await open.count(), 1, 'one case is open');
+    assert.equal(await open.locator('.answer-of').count(), 2, 'with and without the publications');
+    assert.ok(await open.locator('blockquote').first().isVisible(), 'the checked quotation is there at once');
+    assert.match(await open.locator('figcaption a').first().getAttribute('href'), /^https:\/\/www\.irs\.gov\//, 'and links to its page');
+    await page.locator('#plandesk-demo summary').nth(1).click();
+    assert.equal(await open.count(), 1, 'opening another case closes the first');
     assert.deepEqual(explorerRequests, []);
 
     await page.getByRole('link', { name: 'Compare all 42 cases' }).click();
@@ -181,96 +185,15 @@ describe('classic view', () => {
     assert.equal(explorerRequests.filter((path) => path.endsWith('/recorded-evals.json')).length, 1);
     await clean(p);
   });
-});
 
-describe('tabletop view', () => {
-  it('reveals, steps by keyboard and by Next, scrubs back, toggles to classic and back (1440x900)', async () => {
-    const p = await openPage(h, { viewport: DESKTOP });
-    const { page } = p;
-    await page.goto(`${h.base}?view=world&test`, { waitUntil: 'load' });
-    await waitForWorld(page);
-    // the name is type on the page, there from the first paint: nothing stands in for it
-    assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
-    const headline = await page.evaluate(() => {
-      const el = document.querySelector('.intro-name');
-      const s = getComputedStyle(el);
-      const r = el.getBoundingClientRect();
-      return { shown: s.visibility !== 'hidden' && s.display !== 'none' && Number(s.opacity) === 1, onScreen: r.width > 0 && r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight };
-    });
-    assert.deepEqual(headline, { shown: true, onScreen: true }, 'the headline is on the first screen');
-    await page.screenshot({ path: `${SCREENS}/world-intro-1440x900.png` });
-
-    await page.click('[data-enter]');
-    await page.waitForTimeout(600);
-    assert.ok(await page.evaluate(() => document.documentElement.classList.contains('is-entered')), 'html.is-entered after Start');
-    const canvas = decodePng(await page.locator('[data-world] canvas').screenshot());
-    const stats = imageStats(canvas);
-    assert.ok(stats.std > 4 && stats.colours > 24, `the canvas looks blank (std ${stats.std.toFixed(1)}, ${stats.colours} colours)`);
-
-    assert.ok(await reaches(page, 1, () => page.keyboard.press('ArrowRight')), 'ArrowRight rolls the marble to the next stop');
-    assert.ok(await reaches(page, 2, () => page.click('.run-next')), 'Next rolls the marble to the next stop');
-    assert.ok(await reaches(page, 1, () => page.keyboard.press('ArrowLeft')), 'ArrowLeft rolls it back');
-    await page.screenshot({ path: `${SCREENS}/world-stop-1440x900.png` });
-    // text stays readable: the paragraph at 16px or more, the notes pinned to the model at 14px or more
-    const sizes = await page.evaluate(() => ({
-      body: parseFloat(getComputedStyle(document.querySelector('.run-body')).fontSize),
-      note: parseFloat(getComputedStyle(document.querySelector('.run-note')).fontSize),
-    }));
-    assert.ok(sizes.body >= 16 && sizes.note >= 14, `text too small (paragraph ${sizes.body}px, notes ${sizes.note}px)`);
-
-    const onePage = page.getByRole('button', { name: 'One page', exact: true });
-    assert.equal(await onePage.getAttribute('aria-pressed'), null, 'the return button names its destination');
-    await onePage.press('Enter');
-    await page.waitForTimeout(300);
-    assert.ok(await page.evaluate(() => document.documentElement.classList.contains('classic')), 'the toggle shows the classic view');
-    await page.screenshot({ path: `${SCREENS}/classic-js-1440x900.png` });
-    await page.getByRole('button', { name: 'Tabletop view', exact: true }).press('Space');
-    await page.waitForTimeout(300);
-    assert.ok(await reaches(page, 2, () => page.keyboard.press('ArrowRight')), 'the tabletop runs again after coming back');
-    await clean(p);
-  });
-
-  it('reveals and steps by tapping Next on a phone, text at 16px (390x844)', async () => {
-    // DPR 2 rather than 3: a third of the pixels for software GL, same layout
-    const p = await openPage(h, { viewport: PHONE, mobile: true, dpr: 2 });
-    const { page } = p;
-    await page.goto(`${h.base}?view=world&test`, { waitUntil: 'load' });
-    await waitForWorld(page);
-    assert.ok(await noOverflow(page), 'horizontal overflow');
-    await page.screenshot({ path: `${SCREENS}/world-intro-390x844.png` });
-    await page.tap('[data-enter]');
-    await page.waitForTimeout(600);
-    assert.ok(await reaches(page, 1, () => page.tap('.run-next')), 'tapping Next rolls the marble to the next stop');
-    const layout = await page.evaluate(() => {
-      const panel = document.querySelector('.run-panel').getBoundingClientRect();
-      const next = document.querySelector('.run-next').getBoundingClientRect();
-      return {
-        body: parseFloat(getComputedStyle(document.querySelector('.run-body')).fontSize),
-        nextH: next.height,
-        nextVisible: next.bottom <= innerHeight + 1,
-        free: panel.top / innerHeight,
-      };
-    });
-    assert.ok(layout.body >= 16, `body text is ${layout.body}px`);
-    assert.ok(layout.nextH >= 44 && layout.nextVisible, 'Next is a full-size tap target on screen');
-    assert.ok(layout.free >= 0.5, `the model keeps at least half the screen (${(layout.free * 100).toFixed(0)}%)`);
-    await page.screenshot({ path: `${SCREENS}/world-stop-390x844.png` });
-    await clean(p);
-  });
-
-  it('keeps still under reduced motion when the tabletop is chosen', async () => {
-    const p = await openPage(h, { viewport: DESKTOP, reducedMotion: 'reduce' });
-    const { page } = p;
-    await page.goto(`${h.base}?view=world&test`, { waitUntil: 'load' });
-    await waitForWorld(page);
-    await page.click('[data-enter]');
-    await page.waitForTimeout(1500);
-    const shot = async () => decodePng(await page.locator('[data-world] canvas').screenshot());
-    const a = await shot();
-    await page.waitForTimeout(1200);
-    const b = await shot();
-    const d = diffFraction(a, b);
-    if (d > 0.005) soft(`under reduced motion ${(d * 100).toFixed(1)}% of the canvas changed in 1.2 s with no input`);
-    await clean(p);
+  it('shows the not-found page for an address that does not exist', async () => {
+    const p = await openPage(h, { viewport: PHONE, mobile: true });
+    const res = await p.page.goto(`${h.base}no-such-page`, { waitUntil: 'load' });
+    assert.equal(res.status(), 404);
+    assert.equal(await p.page.getByRole('heading', { level: 1 }).textContent(), 'Page not found');
+    assert.ok(await p.page.getByRole('link', { name: 'Back to the portfolio' }).isVisible());
+    const problems = (await p.collect()).filter((x) => !/404/.test(x));
+    await p.close();
+    assert.deepEqual(problems, []);
   });
 });

@@ -1,16 +1,16 @@
 /**
- * Build config (PERF). The static-HTML plugin renders the classic view; the bundle report
- * feeds the budgets in scripts/postbuild.mjs.
+ * Build config. The static-HTML plugin renders the page; the bundle report feeds the budgets
+ * in scripts/postbuild.mjs.
  */
 import { defineConfig, type Plugin, type ViteDevServer } from 'vite';
 import { bundleReport } from './scripts/bundle-report.mjs';
-import * as render from './src/classic/render';
+import * as render from './src/page/render';
 
-/** Renders src/content.ts into the static HTML (classic view, metadata, 404). */
+/** Renders src/content.ts into the static HTML (the page, its metadata, 404). */
 function staticContent(): Plugin {
   let server: ViteDevServer | undefined;
   const load = async (): Promise<typeof render> =>
-    server ? ((await server.ssrLoadModule('/src/classic/render.ts')) as typeof render) : render;
+    server ? ((await server.ssrLoadModule('/src/page/render.ts')) as typeof render) : render;
   return {
     name: 'static-content',
     configureServer(s) {
@@ -50,6 +50,7 @@ export default defineConfig({
     modulePreload: { polyfill: false },
     chunkSizeWarningLimit: 2600,
   },
-  server: { host: '127.0.0.1', port: 5174, headers: isolation },
+  // HMR=off keeps a page from reloading while its picture is taken (bench/shoot.mjs)
+  server: { host: '127.0.0.1', port: 5174, headers: isolation, hmr: process.env.HMR === 'off' ? false : undefined },
   preview: { host: '127.0.0.1', port: 4174, headers: isolation },
 });

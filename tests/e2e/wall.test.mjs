@@ -1,0 +1,200 @@
+/**
+ * The page in 3D, on the built site: every instrument is built and drawn at a desktop's and at
+ * a phone's size, the words and the solid letters agree, the controls work, and the page stands
+ * still when it is asked to.
+ *
+ * ?wall=low draws it in software at the lowest quality. That is slow, so the tests wait for
+ * frames, not for time, and run an instrument ahead without drawing (see bring in harness.mjs).
+ */
+import assert from 'node:assert/strict';
+import { mkdirSync } from 'node:fs';
+import { after, before, describe, it } from 'node:test';
+import { bring, decodePng, diffFraction, drawn, frames, imageStats, openPage, OUT, rigs, SLOW, startHarness } from './harness.mjs';
+
+const SCREENS = `${OUT}/screens`;
+mkdirSync(SCREENS, { recursive: true });
+
+let h;
+before(async () => {
+  h = await startHarness();
+});
+after(async () => {
+  await h?.close();
+});
+
+async function open(opts, query = '?wall=low') {
+  const p = await openPage(h, opts);
+  await p.page.goto(`${h.base}${query}`, { waitUntil: 'load' });
+  await drawn(p.page);
+  await frames(p.page);
+  return p;
+}
+async function clean(p) {
+  const problems = await p.collect();
+  await p.close();
+  assert.deepEqual(problems, [], `problems on the page:\n  ${problems.join('\n  ')}`);
+}
+/** A picture of one part of the window. */
+async function picture(page, sel, path) {
+  const box = await page.locator(sel).first().boundingBox();
+  const { width, height } = page.viewportSize();
+  const x = Math.max(0, box.x);
+  const y = Math.max(0, box.y);
+  return decodePng(await page.screenshot({ path, clip: { x, y, width: Math.min(width - x, box.width), height: Math.min(height - y, box.height) } }));
+}
+
+for (const [label, opts] of [
+  ['desktop 1280x800', { viewport: { width: 1280, height: 800 } }],
+  // (one pixel per CSS pixel: a ninth of the work of a phone's own screen, in the same layout)
+  ['phone 390x844', { viewport: { width: 390, height: 844 }, mobile: true, dpr: 1 }],
+]) {
+  describe(`the page in 3D (${label})`, () => {
+    let p;
+    let page;
+    before(async () => {
+      p = await open(opts);
+      page = p.page;
+    });
+    after(async () => {
+      await p?.ctx.close().catch(() => {});
+    });
+
+    it('draws the name in solid letters where the text is', async () => {
+      assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
+      await page.screenshot({ path: `${SCREENS}/first-${label.split(' ')[1]}.png` });
+      const name = imageStats(await picture(page, '#name'));
+      assert.ok(name.std > 25, `the letters stand out from the wall (spread ${name.std.toFixed(1)})`);
+      // the text underneath is still there to be read, found and selected, but not painted twice
+      assert.equal(await page.locator('#name').evaluate((el) => getComputedStyle(el).color), 'rgba(0, 0, 0, 0)');
+      const off = await page.evaluate(() => {
+        const box = document.querySelector('main').getBoundingClientRect();
+        return Math.max(...window.wall.raised.map((r) => Math.abs(r.top - (r.el.getBoundingClientRect().top - box.top))));
+      });
+      assert.ok(off < 1, `letters are ${off}px off their text`);
+    });
+
+    it('keeps the controls clear of what they control', async () => {
+      await page.waitForSelector('[data-panel]:not([hidden])', { timeout: SLOW });
+      const [slot, panel, caption] = await page.evaluate(() =>
+        ['.slot-model', '[data-panel]', '.machine figcaption'].map((s) => document.querySelector(s).getBoundingClientRect().toJSON()),
+      );
+      // on a wide page they have a place of their own in it, on a narrow one they stand below it
+      if (opts.viewport.width < 1180) assert.ok(panel.top >= slot.bottom, `they begin ${slot.bottom - panel.top}px too high`);
+      assert.ok(caption.top >= panel.bottom, `they end ${panel.bottom - caption.top}px too low`);
+    });
+
+    it('builds and draws every instrument', async () => {
+      const names = await rigs(page);
+      assert.ok(names.length >= 31, `${names.length} instruments`);
+      const failed = [];
+      for (const name of names) {
+        const state = await bring(page, name, 6);
+        if (state !== 'ready') {
+          failed.push(`${name} is ${state}`);
+          continue;
+        }
+        const s = imageStats(await picture(page, `[data-rig="${name}"]`, `${SCREENS}/${label.split(' ')[0]}-${name}.png`));
+        // a bare wall has a spread of about 2 and a handful of colors
+        if (s.std < 10 || s.colors < 40) failed.push(`${name} looks empty (spread ${s.std.toFixed(1)}, ${s.colors} colors)`);
+      }
+      assert.deepEqual(failed, []);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
+    });
+
+    it('raised nothing on the page', async () => {
+      assert.deepEqual(await p.collect(), []);
+    });
+  });
+}
+
+describe('the controls', () => {
+  it('pause the language model, change its term and set its temperature, by keyboard', async () => {
+    const p = await open({ viewport: { width: 1280, height: 800 } });
+    const { page } = p;
+    await page.waitForSelector('[data-panel]:not([hidden])', { timeout: SLOW });
+    const pause = page.locator('[data-model-pause]');
+    await pause.focus();
+    await page.keyboard.press('Enter');
+    assert.equal(await pause.textContent(), 'Resume');
+    await page.keyboard.press('Space');
+    assert.equal(await pause.textContent(), 'Pause');
+    const heat = page.getByRole('slider', { name: 'Temperature' });
+    assert.equal(await heat.inputValue(), '0');
+    await heat.focus();
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
+    assert.equal(await page.locator('[data-model-heat-value]').textContent(), '0.2');
+    await page.getByRole('button', { name: 'Next term' }).click();
+    await frames(page);
+    await clean(p);
+  });
+
+  it('switch the lights of the whole wall', async () => {
+    const p = await open({ viewport: { width: 900, height: 700 } });
+    const { page } = p;
+    const light = async () => imageStats(decodePng(await page.screenshot())).mean;
+    const day = await light();
+    await page.getByRole('button', { name: 'Night', exact: true }).click();
+    await frames(page, 3);
+    const night = await light();
+    assert.ok(day > 170 && night < 90, `day ${day.toFixed(0)}, night ${night.toFixed(0)}`);
+    await clean(p);
+  });
+});
+
+/** Waits until the page draws nothing more. */
+const rest = (page) => page.waitForFunction(() => !window.wall.running, null, { timeout: SLOW, polling: 100 });
+
+describe('less motion', () => {
+  it('is one press away, and so is all of it again', async () => {
+    const p = await open({ viewport: { width: 900, height: 700 } });
+    const { page } = p;
+    await bring(page, 'model', 2);
+    await page.getByRole('button', { name: 'Still', exact: true }).click();
+    await rest(page);
+    assert.equal(await page.locator('[data-model-pause]').isVisible(), false, 'there is nothing left to pause');
+    // the keys still work: the next definition, finished
+    const words = () => page.locator('[data-rig="model"]').screenshot().then(decodePng);
+    const first = await words();
+    await page.getByRole('button', { name: 'Next term' }).click();
+    await frames(page);
+    await rest(page);
+    assert.ok(diffFraction(first, await words()) > 0.01, 'the next term is on the rail');
+    await page.getByRole('button', { name: 'Motion', exact: true }).click();
+    const from = await page.evaluate(() => window.wall.frames);
+    await page.waitForFunction((n) => window.wall.frames > n + 8, from, { timeout: SLOW, polling: 100 });
+    await clean(p);
+  });
+
+  it('shows every instrument finished, and then draws nothing more', async () => {
+    const p = await open({ viewport: { width: 900, height: 700 }, reducedMotion: 'reduce' });
+    const { page } = p;
+    for (const name of ['model', 'plandesk', 'retrieval', 'servegate']) {
+      await bring(page, name);
+      await rest(page);
+      const from = await page.evaluate(() => window.wall.frames);
+      const a = decodePng(await page.screenshot());
+      await page.waitForTimeout(1500);
+      const b = decodePng(await page.screenshot());
+      assert.equal(await page.evaluate(() => window.wall.frames), from, `${name}: frames were drawn with nothing to show`);
+      assert.ok(diffFraction(a, b) < 0.001, `${name} moved`);
+    }
+    await clean(p);
+  });
+});
+
+describe('when the graphics fail', () => {
+  it('goes back to the flat page, with its words and pictures', async () => {
+    const p = await open({ viewport: { width: 1280, height: 800 } });
+    const { page } = p;
+    await page.evaluate(() => window.wall.stage.renderer.getContext().getExtension('WEBGL_lose_context').loseContext());
+    await page.waitForSelector('html.is-flat', { state: 'attached' });
+    const s = await page.evaluate(() => ({
+      solid: document.documentElement.classList.contains('is-solid'),
+      canvas: document.querySelector('[data-wall]').hidden,
+      name: getComputedStyle(document.querySelector('#name')).color,
+      still: document.querySelector('[data-rig="model"] .still').getBoundingClientRect().width > 100,
+    }));
+    assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(28, 29, 32)', still: true });
+    await clean(p);
+  });
+});

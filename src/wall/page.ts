@@ -1,0 +1,493 @@
+/**
+ * Ties the stage to the page: where the wall is which color, which headings stand up, which
+ * instruments are near enough to be built, and when a new picture is needed at all.
+ *
+ *   [data-band]   a stretch of wall; its color is the CSS variable --wall
+ *   [data-raise]  a heading drawn as solid letters; the value is their depth in ems
+ *   [data-rig]    a slot for an instrument, named after its file in src/wall/rigs
+ *   [data-key]    a link or button drawn as a key, and [data-fader], a slider (keys.ts)
+ */
+import { Keys } from './keys';
+import { Pace } from './pace';
+import { Kit, type Frame, type Rig, type RigModule, Spring, clamp } from './rig';
+import { headingSurf, Raised } from './raise';
+import { Stage, type Quality } from './stage';
+
+const RIGS = import.meta.glob<{ default: RigModule }>('./rigs/*.ts');
+
+interface Slot {
+  el: HTMLElement;
+  name: string;
+  /** page px */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  /** idle, then its file is fetched, then it is built, then it moves */
+  state: 'idle' | 'loading' | 'loaded' | 'building' | 'ready' | 'failed';
+  mod: RigModule | null;
+  kit: Kit | null;
+  rig: Rig | null;
+  /** the size it was built for */
+  built: string;
+  rise: Spring;
+  frame: Frame;
+  /** it said it has nothing more to do until something changes */
+  resting: boolean;
+}
+
+export interface WallOptions {
+  canvas: HTMLCanvasElement;
+  root: HTMLElement;
+  quality: Quality;
+  calm: boolean;
+  /** measured frame times may lower the resolution */
+  adapt: boolean;
+  /** called when even the lowest resolution is too much for this machine */
+  tooSlow?(): void;
+}
+
+/** CSS colors the browser hands back are always rgb(): turn one into a number. */
+const probe = document.createElement('i');
+function toHex(css: string): number {
+  probe.style.color = '';
+  probe.style.color = css;
+  document.body.append(probe);
+  const m = getComputedStyle(probe).color.match(/[\d.]+/g) ?? ['223', '225', '227'];
+  probe.remove();
+  return (Number(m[0]) << 16) | (Number(m[1]) << 8) | Number(m[2]);
+}
+
+/**
+ * Pixels drawn for each px of the page, at least. An ordinary screen gets a picture finer than it
+ * can show: thin edges and small print gain the most from that.
+ */
+const LEAST: Record<Quality, number> = { low: 1, mid: 1.25, high: 1.5 };
+
+export class Wall {
+  readonly stage: Stage;
+  private readonly slots: Slot[] = [];
+  private raised: Raised[] = [];
+  private readonly keys: Keys;
+  private readonly eyeX = new Spring(0, 0, 30, 1);
+  private readonly eyeY = new Spring(0, 0, 30, 1);
+  private pointer = { x: -1e4, y: -1e4, over: false, down: false };
+  private width = 0;
+  private height = 0;
+  private page = 0;
+  private over = 0;
+  private lastScroll = -1;
+  private last = 0;
+  private dirty = 3;
+  private raf = 0;
+  private running = false;
+  private calm: boolean;
+  private paused = false;
+  private night = 0;
+  private readonly pace = new Pace();
+  /** the page has to be measured again before the next picture */
+  private stale = false;
+  /** the next frame is the first after a rest, so the time before it says nothing */
+  private rested = true;
+  private ended = false;
+  private readonly touch = matchMedia('(pointer: coarse)').matches;
+  private first = true;
+  /** frames drawn (for tests) */
+  frames = 0;
+
+  constructor(private readonly o: WallOptions) {
+    this.calm = o.calm;
+    this.stage = new Stage(o.canvas, o.quality);
+    this.keys = new Keys(this.stage, o.root, () => this.wake());
+    this.over = this.touch ? 150 : 100;
+    for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) {
+      this.slots.push({
+        el,
+        name: el.dataset.rig!,
+        x: 0,
+        y: 0,
+        w: 0,
+        h: 0,
+        state: 'idle',
+        mod: null,
+        kit: null,
+        rig: null,
+        built: '',
+        rise: new Spring(0, 0, 60, 0.85),
+        frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false } },
+        resting: false,
+      });
+    }
+  }
+
+  async start(): Promise<void> {
+    await this.stage.warm();
+    this.theme();
+    this.layout();
+    const onMove = (e: PointerEvent) => {
+      this.pointer.x = e.clientX;
+      this.pointer.y = e.clientY;
+      this.pointer.over = e.pointerType !== 'touch';
+      this.wake();
+    };
+    addEventListener('pointermove', onMove, { passive: true });
+    addEventListener('pointerdown', (e) => {
+      this.pointer.x = e.clientX;
+      this.pointer.y = e.clientY;
+      this.pointer.down = true;
+      this.wake();
+    }, { passive: true });
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {
+      this.pointer.down = false;
+      if (this.touch) this.pointer.over = false;
+      this.wake();
+    }, { passive: true });
+    document.documentElement.addEventListener('pointerleave', () => {
+      this.pointer.over = false;
+      this.wake();
+    });
+    addEventListener('scroll', () => this.wake(), { passive: true });
+    document.addEventListener('visibilitychange', () => (document.hidden ? this.stop() : this.wake()));
+    // the page moves under the canvas when text reflows, a fold opens or a picture arrives
+    new ResizeObserver(() => this.relayout()).observe(this.o.root);
+    this.o.root.addEventListener('click', (e) => this.click(e));
+    this.wake();
+  }
+
+  /** Read the colors again after the lights change. */
+  theme(): void {
+    this.night = document.documentElement.dataset.theme === 'night' ? 1 : 0;
+    this.stage.setNight(this.night);
+    this.keys.setNight(this.night > 0.5);
+    this.bands();
+    for (const r of this.raised) this.colorOf(r);
+    this.wake();
+  }
+  private colorOf(r: Raised): void {
+    r.paint(toHex(getComputedStyle(r.el).getPropertyValue('--letters') || '#1c1d20'));
+  }
+
+  /** Less motion: instruments show a settled state and stand still. */
+  setCalm(calm: boolean): void {
+    this.calm = calm;
+    for (const s of this.slots) s.resting = false;
+    // (some controls come and go with it)
+    this.relayout();
+  }
+  /** (pictures) The instruments stop where they are. */
+  setPaused(p: boolean): void {
+    this.paused = p;
+    this.wake();
+  }
+
+  /** (tests and pictures) Runs one instrument ahead by this many seconds without drawing it. */
+  skip(name: string, seconds: number): boolean {
+    const s = this.slots.find((q) => q.name === name && q.rig);
+    if (!s) return false;
+    const f = s.frame;
+    f.dt = 1 / 30;
+    for (let t = 0; t < seconds; t += f.dt) {
+      f.t += f.dt;
+      s.rig!.update?.(f);
+    }
+    s.resting = false;
+    this.wake();
+    return true;
+  }
+
+  /** Take everything down: the page goes on flat. */
+  end(): void {
+    if (this.ended) return;
+    this.ended = true;
+    this.stop();
+    for (const s of this.slots) this.drop(s);
+    this.stage.dispose();
+  }
+
+  wake(): void {
+    this.dirty = Math.max(this.dirty, 2);
+    if (this.running || this.ended || document.hidden) return;
+    this.running = true;
+    this.rested = true;
+    this.last = performance.now();
+    this.raf = requestAnimationFrame(this.tick);
+  }
+  private stop(): void {
+    cancelAnimationFrame(this.raf);
+    this.running = false;
+  }
+
+  /** (Done in the tick, just before it draws: a canvas that changes size loses its picture.) */
+  private relayout(): void {
+    this.stale = true;
+    this.wake();
+  }
+
+  private bands(): void {
+    const box = this.o.root.getBoundingClientRect();
+    const list = [...this.o.root.querySelectorAll<HTMLElement>('[data-band]')].map((el) => {
+      const r = el.getBoundingClientRect();
+      return { top: r.top - box.top, bottom: r.bottom - box.top, color: toHex(getComputedStyle(el).getPropertyValue('--wall') || '#dfe1e3') };
+    });
+    if (!list.length) return;
+    // the space between two sections belongs to the one above it
+    list.forEach((b, i) => (b.bottom = list[i + 1]?.top ?? b.bottom + 900));
+    list[0]!.top = -900;
+    this.stage.setWall(this.o.root.clientWidth, list);
+  }
+
+  /** Measure the page. Cheap enough to run whenever anything might have moved. */
+  private layout(): void {
+    const root = this.o.root;
+    const box = root.getBoundingClientRect();
+    const w = root.clientWidth;
+    const h = window.innerHeight;
+    const wide = w !== this.width;
+    this.width = w;
+    this.page = root.offsetHeight;
+    // a phone's address bar comes and goes: only a clear change of height counts
+    if (wide || Math.abs(h - this.height) > 130 || !this.height) this.height = h;
+    const H = Math.min(this.page, this.height + this.over * 2);
+    this.stage.resize(w, H, Math.max(LEAST[this.o.quality], Math.min(devicePixelRatio || 1, 2)) * this.pace.scale);
+    const c = this.o.canvas;
+    c.style.width = `${w}px`;
+    c.style.height = `${H}px`;
+    this.bands();
+
+    const heads = [...root.querySelectorAll<HTMLElement>('[data-raise]')].filter((e) => e.offsetParent !== null);
+    const same = !wide && heads.length === this.raised.length && this.raised.every((r, i) => {
+      const q = heads[i]!.getBoundingClientRect();
+      return r.el === heads[i] && Math.abs(r.top - (q.top - box.top)) < 0.3 && Math.abs(r.left - (q.left - box.left)) < 0.3;
+    });
+    if (!same) {
+      const up = new Set(this.raised.map((r) => r.el));
+      for (const r of this.raised) r.dispose();
+      this.raised = heads.map((el) => {
+        const r = new Raised(this.stage, el, headingSurf, box.left, box.top, el.tagName === 'H1');
+        this.colorOf(r);
+        if (up.has(el) || this.calm) r.settle();
+        return r;
+      });
+    }
+
+    this.keys.layout(box.left, box.top);
+
+    for (const s of this.slots) {
+      const r = s.el.getBoundingClientRect();
+      s.x = r.left - box.left;
+      s.y = r.top - box.top;
+      s.w = r.width;
+      s.h = r.height;
+      if (s.state === 'ready' && s.built !== this.sizeKey(s)) this.drop(s);
+      else if (s.kit) this.putAt(s);
+    }
+    this.lastScroll = -1;
+  }
+  private sizeKey(s: Slot): string {
+    return `${Math.round(s.w)}x${Math.round(s.h)}`;
+  }
+  private putAt(s: Slot): void {
+    s.kit!.root.position.set(s.x + s.w / 2, -(s.y + s.h / 2), 0);
+  }
+  private drop(s: Slot): void {
+    s.rig?.dispose?.();
+    s.kit?.dispose();
+    s.kit = s.rig = null;
+    s.state = s.mod ? 'loaded' : 'idle';
+    s.el.classList.remove('is-built');
+  }
+
+  private async load(s: Slot): Promise<void> {
+    s.state = 'loading';
+    try {
+      s.mod = (await RIGS[`./rigs/${s.name}.ts`]!()).default;
+      s.state = 'loaded';
+    } catch (err) {
+      s.state = 'failed';
+      console.warn(`[wall] ${s.name} could not be loaded`, err);
+    }
+    this.wake();
+  }
+
+  private async build(s: Slot, mod: RigModule): Promise<void> {
+    s.state = 'building';
+    try {
+      const key = this.sizeKey(s);
+      const small = !!mod.small && s.w < (mod.breakAt ?? 560);
+      const size = small ? mod.small! : mod.size;
+      // a rig without a size of its own is laid out in the slot's own pixels
+      const [w0, h0] = size ?? [s.w, s.h];
+      const scale = size ? Math.min(s.w / w0, s.h / h0) : 1;
+      const kit = new Kit(this.stage, w0, h0, small, scale, s.el);
+      kit.left = s.x / scale;
+      kit.right = (this.width - s.x - s.w) / scale;
+      kit.wake = () => {
+        s.resting = false;
+        this.wake();
+      };
+      const rig = await mod.build(kit);
+      kit.finish();
+      if (this.ended || key !== this.sizeKey(s)) {
+        rig.dispose?.();
+        kit.dispose();
+        s.state = 'loaded';
+        this.wake();
+        return;
+      }
+      kit.root.scale.set(scale, scale, scale * 0.001);
+      s.kit = kit;
+      s.rig = rig;
+      s.built = key;
+      s.state = 'ready';
+      s.resting = false;
+      if (this.calm) s.rise.set(1);
+      this.putAt(s);
+      this.stage.scene.add(kit.root);
+      s.el.classList.add('is-built');
+      // a rig may show controls of its own: measure them too
+      this.relayout();
+    } catch (err) {
+      s.state = 'failed';
+      console.warn(`[wall] ${s.name} could not be built`, err);
+    }
+    this.wake();
+  }
+
+  private click(e: MouseEvent): void {
+    if ((e.target as HTMLElement).closest('a, button, input, select, summary, label')) return;
+    const box = this.o.root.getBoundingClientRect();
+    const x = e.clientX - box.left;
+    const y = e.clientY - box.top;
+    for (const s of this.slots) {
+      if (!s.rig?.press || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
+      const k = s.kit!.scale;
+      s.rig.press((x - s.x - s.w / 2) / k, (s.y + s.h / 2 - y) / k);
+      s.resting = false;
+      this.wake();
+    }
+  }
+
+  private readonly tick = (now: number): void => {
+    this.raf = requestAnimationFrame(this.tick);
+    const raw = now - this.last;
+    this.last = now;
+    const dt = clamp(raw / 1000, 0.001, 0.05);
+    if (this.o.adapt && !this.rested) {
+      const verdict = this.pace.frame(raw);
+      if (verdict === 'stop') return this.o.tooSlow?.();
+      if (verdict === 'change') this.stale = true;
+    }
+    this.rested = false;
+    if (this.stale) {
+      this.stale = false;
+      this.layout();
+    }
+    const box = this.o.root.getBoundingClientRect();
+    const scroll = -box.top;
+    const vh = this.height;
+    let busy = false;
+    if (scroll !== this.lastScroll) {
+      this.lastScroll = scroll;
+      this.dirty = 2;
+    }
+
+    // the eye drifts a little with the pointer
+    const p = this.pointer;
+    const follow = p.over && !this.calm;
+    this.eyeX.to = follow ? (p.x / this.width - 0.5) * this.width * 0.16 : 0;
+    this.eyeY.to = follow ? (p.y / vh - 0.5) * vh * 0.16 : 0;
+    if (!this.eyeX.still || !this.eyeY.still) {
+      this.eyeX.step(dt);
+      this.eyeY.step(dt);
+      busy = true;
+    }
+    const px = p.x - box.left;
+    const py = p.y - box.top;
+
+    // headings
+    for (const r of this.raised) {
+      const seen = r.bottom > scroll - 60 && r.top < scroll + vh + 60;
+      r.group.visible = seen;
+      if (!seen) continue;
+      if (r.top < scroll + vh * 0.92) r.rise(this.first ? 0.15 : 0);
+      if (r.update(dt, px, py, p.over || (p.down && this.touch), p.down)) busy = true;
+    }
+
+    if (this.keys.update(dt, px, py, p.over)) busy = true;
+
+    // instruments: fetch and build them before they arrive, move only the ones in the window
+    let next: Slot | null = null;
+    let nearest = 0.9;
+    for (const s of this.slots) {
+      if (!s.w) continue;
+      // how far it is outside of the window, in windows
+      const away = Math.max(scroll - s.y - s.h, s.y - scroll - vh) / vh;
+      if (away < 2.5 && s.state === 'idle') void this.load(s);
+      if (away < nearest && s.state === 'loaded') [next, nearest] = [s, away];
+      if (s.state !== 'ready') continue;
+      const seen = s.y + s.h > scroll - 160 && s.y < scroll + vh + 160;
+      const kit = s.kit!;
+      kit.root.visible = seen;
+      if (!seen) continue;
+      const f = s.frame;
+      if (s.y < scroll + vh * 0.94) s.rise.to = 1;
+      if (!s.rise.still) {
+        busy = true;
+        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt));
+      }
+      const inside = p.over || p.down;
+      f.pointer.x = (px - s.x - s.w / 2) / kit.scale;
+      f.pointer.y = (s.y + s.h / 2 - py) / kit.scale;
+      f.pointer.over = inside && px > s.x && px < s.x + s.w && py > s.y && py < s.y + s.h;
+      f.pointer.down = p.down && f.pointer.over;
+      if (f.pointer.over) s.resting = false;
+      f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
+      f.night = this.night;
+      f.calm = this.calm;
+      f.dt = this.paused ? 0 : dt;
+      f.t += f.dt;
+      if (s.resting && !this.dirty) continue;
+      if (this.paused && !this.dirty) continue;
+      const more = s.rig!.update?.(f);
+      s.resting = more === false || this.calm;
+      if (!s.resting && !this.paused) busy = true;
+    }
+
+    // building one takes a frame or two, so they take turns, the one closest to the eye first
+    if (next) {
+      void this.build(next, next.mod!);
+      // (such a frame says nothing about how fast this machine draws)
+      this.rested = true;
+      busy = true;
+    }
+
+    if (busy) this.dirty = Math.max(this.dirty, 1);
+    if (this.dirty > 0) {
+      this.dirty--;
+      this.draw(scroll, vh);
+      if (this.first) {
+        this.first = false;
+        document.documentElement.classList.add('is-solid');
+      }
+    } else if (!busy) {
+      // nothing is moving: rest until something does
+      this.stop();
+    }
+  };
+
+  private draw(scroll: number, vh: number): void {
+    const H = Math.min(this.page, this.height + this.over * 2);
+    const top = Math.round(clamp(scroll - (H - vh) / 2, 0, Math.max(0, this.page - H)));
+    this.o.canvas.style.transform = `translate3d(0, ${top}px, 0)`;
+    const far = Math.max(vh, 640) * (this.calm ? 2.4 : 1.35);
+    this.stage.render({
+      top,
+      width: this.width,
+      height: H,
+      eyeX: this.width / 2 + this.eyeX.x,
+      eyeY: scroll + vh / 2 + this.eyeY.x,
+      eyeZ: Math.max(far, 900),
+    });
+    this.frames++;
+  }
+}

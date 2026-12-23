@@ -1,7 +1,7 @@
 /**
- * Copy rules for the built site (v3). tests/lint/content.mjs applies them to every text file
- * in dist/ (HTML, CSS, JS, JSON, the worker), so they cover the classic page, the world
- * chunk, placards, cards and the search corpus alike.
+ * Copy rules for the built site. tests/lint/content.mjs applies them to every text file in
+ * dist/ (HTML, CSS, JS, JSON), so they cover the page, the scripts, what is printed on the
+ * instruments and the search corpus alike.
  *
  * The brief: professional. No story, scores, achievements, leaderboards (as a
  * game feature), timers, mascots, puns, emoji or hype words. Research terms stay legal:
@@ -93,7 +93,7 @@ export const VOICE_RULES = [
   {
     id: 'first-person',
     re: /\b(?:I|me|my|mine|we|our|ours)\b|\bus\b/,
-    except: /^(?:person\.(?:summary|lede|openTo|building)|pitch\.line|(?:plandesk|lineages|turtledove)\.summary|labsIntro\.text|contact\.text)$/,
+    except: /^(?:person\.(?:summary|lede|openTo)|(?:plandesk|lineages|turtledove)\.summary|labsIntro\.text|contact\.text)$/,
     why: 'use the first person in personal introductions, project summaries, or contact copy',
   },
   { id: 'question', re: /\?/, why: 'no questions put to the reader' },
@@ -119,10 +119,8 @@ export const VOICE_RULES = [
  * said (recorded exchanges, example queries), names and links.
  */
 export const VOICE_EXEMPT = [
-  /^plandesk\.examples\./, // recorded answers, verbatim
   /^ask\.examples\./, // example queries
-  /^ask\.tries\.\d+\.q$/, // the same queries, behind their short labels
-  /\.(?:href|url|repo|paper|photo|email|examplesSource|ogImage)$/,
+  /\.(?:href|url|repo|paper|photo|email|ogImage)$/,
   /^site\.url$/,
 ];
 
@@ -135,9 +133,9 @@ export const VOICE_EXEMPT = [
  *
  * SLOP_TEXT runs on every text file in dist/ and on the string literals of the source (the
  * search corpus, which quotes the READMEs, is built without these words). SLOP_COPY runs on
- * the site's own words: every string in content.ts and tour.ts that VOICE_EXEMPT does not
- * cover, the string literals of the other source modules, and the visible text of each page
- * outside quotations. SLOP_STYLE runs on every stylesheet. Colors everywhere are checked
+ * the site's own words: every string in content.ts that VOICE_EXEMPT does not cover, the
+ * string literals of the other source modules, and the visible text of each page outside
+ * quotations. SLOP_STYLE runs on every stylesheet. Colors everywhere are checked
  * with isCream.
  */
 export const SLOP_TEXT = [

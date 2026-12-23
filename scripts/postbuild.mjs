@@ -7,10 +7,12 @@
  *   node scripts/postbuild.mjs [--json]
  *
  * Groups (Brotli KB):
- *   html, classicCss, preloadedFonts, classicFirstPaint (the three together), entryJs (the
- *   entry chunk and its static imports), worldJs (src/app.ts and what it pulls in beyond the
- *   entry), searchJs, otherChunk (each other lazy chunk), physics (worker JS plus .wasm),
- *   worldData (meshes, lightmaps, atlases), totalWorld (worldJs + physics + worldData).
+ *   html, css, preloadedFonts, firstPaint (the three together), entryJs (the entry chunk and
+ *   its static imports), wallJs (src/wall/page.ts and what it pulls in beyond the entry: the
+ *   3D engine), rigJs (each instrument in src/wall/rigs, beyond the engine), rigsJs (all of
+ *   them together), lmData (the language model on the first screen), searchJs, otherChunk
+ *   (each other lazy chunk), still (each still picture) and stills (all of them, which only a
+ *   browser without 3D fetches).
  */
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -64,16 +66,23 @@ const closure = (start) => {
 };
 const entry = closure(report.chunks.filter((c) => c.isEntry).map((c) => c.file));
 const facade = (path) => report.chunks.find((c) => c.facade === path);
-const lazy = (path) => {
+const lazy = (path, less = entry) => {
   const c = facade(path);
-  return c ? [...closure([c.file])].filter((f) => !entry.has(f)) : [];
+  return c ? [...closure([c.file])].filter((f) => !less.has(f)) : [];
 };
-const world = lazy('src/app.ts');
-const search = lazy('src/classic/search/ui.ts');
-const named = new Set([...entry, ...world, ...search]);
+const wall = lazy('src/wall/page.ts');
+const engine = new Set([...entry, ...wall]);
+const RIG = /^src\/wall\/rigs\/([\w-]+)\.ts$/;
+const rigs = report.chunks
+  .filter((c) => RIG.test(c.facade ?? ''))
+  .map((c) => ({ name: RIG.exec(c.facade)[1], files: lazy(c.facade, engine) }))
+  .sort((a, b) => a.name.localeCompare(b.name));
+const allRigs = [...new Set(rigs.flatMap((r) => r.files))];
+const search = lazy('src/page/search/ui.ts', new Set([...engine, ...allRigs]));
+const named = new Set([...engine, ...allRigs, ...search]);
 const others = report.chunks.filter((c) => !named.has(c.file)).map((c) => c.file);
-const physics = files.filter((f) => /physics\.worker[^/]*\.js$/.test(f) || /\.wasm$/.test(f));
-const worldData = files.filter((f) => /\.(glb|gltf|bin|ktx2)$/i.test(f) || (/^assets\//.test(f) && /\.(webp|avif|png|jpe?g)$/i.test(f)) || /(^|\/)world\//.test(f));
+const lm = files.filter((f) => /site-lm[^/]*\.bin$/.test(f));
+const stills = files.filter((f) => /^stills\//.test(f));
 
 const rows = [];
 const problems = [];
@@ -87,16 +96,18 @@ const check = (key, label, list, value = sum(list)) => {
 };
 
 check('html', 'HTML (index.html)', ['index.html']);
-check('classicCss', 'classic CSS', css);
+check('css', 'CSS', css);
 check('preloadedFonts', 'preloaded fonts', fonts);
-check('classicFirstPaint', 'classic first paint (HTML + CSS + fonts)', ['index.html', ...css, ...fonts]);
+check('firstPaint', 'first paint (HTML + CSS + fonts)', ['index.html', ...css, ...fonts]);
 check('entryJs', 'entry JS', [...entry]);
-check('worldJs', 'world JS (src/app.ts closure)', world);
+check('wallJs', '3D engine (src/wall/page.ts closure)', wall);
+for (const r of rigs) check('rigJs', `instrument ${r.name}`, r.files);
+check('rigsJs', `all ${rigs.length} instruments`, allRigs);
+check('lmData', 'language model weights', lm);
 check('searchJs', 'search JS', search);
 for (const f of others) check('otherChunk', `lazy chunk ${f}`, [f]);
-check('physics', 'physics (worker + wasm)', physics);
-check('worldData', 'world data (meshes, lightmaps, atlases)', worldData);
-check('totalWorld', 'total world (JS + physics + data)', [...world, ...physics, ...worldData]);
+for (const f of stills) check('still', `still picture ${f}`, [f]);
+check('stills', `all ${stills.length} still pictures`, stills);
 const distBytes = files.reduce((a, f) => a + statSync(join(DIST, f)).size, 0);
 if (files.length > budgets.distFiles) problems.push(`dist/ has ${files.length} files > ${budgets.distFiles}`);
 if (distBytes > budgets.distMB * KB * KB) problems.push(`dist/ is ${(distBytes / KB / KB).toFixed(2)} MB > ${budgets.distMB} MB`);
@@ -104,7 +115,13 @@ if (distBytes > budgets.distMB * KB * KB) problems.push(`dist/ is ${(distBytes /
 if (process.argv.includes('--json')) console.log(JSON.stringify({ rows, files: files.length, distBytes }, null, 2));
 else {
   console.log(`budgets (KB, Brotli as served)   dist/: ${files.length} files, ${(distBytes / KB / KB).toFixed(2)} MB`);
-  for (const r of rows) console.log(`  ${r.status.padEnd(7)} ${r.label.padEnd(46)} ${r.kb.toFixed(1).padStart(8)} / ${String(r.limit ?? '-').padStart(5)}`);
+  // (one line for each group with many members: the largest)
+  const most = new Map();
+  for (const r of rows) if (!(most.get(r.key)?.kb >= r.kb)) most.set(r.key, r);
+  for (const r of rows) {
+    if (r.status === 'ok' && most.get(r.key) !== r) continue;
+    console.log(`  ${r.status.padEnd(7)} ${r.label.padEnd(46)} ${r.kb.toFixed(1).padStart(8)} / ${String(r.limit ?? '-').padStart(5)}`);
+  }
 }
 
 const { errors, warnings } = await lintContent({ dist: DIST });

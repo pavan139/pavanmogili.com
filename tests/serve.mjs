@@ -15,12 +15,11 @@
  *   node tests/serve.mjs [--root dist] [--port 4321] [--host 127.0.0.1] [--log] [--artifact]
  *   import { serve } from './serve.mjs'; const s = await serve({ root, port }); s.close();
  *
- * --artifact (mode 'artifact') imitates the first preview host instead: a sandboxed iframe on
- * a Claude artifact page. dist/_headers is ignored; every response gets a CSP like the
- * artifact page's (own files, inline script, the listed CDNs, fonts from own files, data: or
- * Google Fonts, images from data: and blob:), no COOP/COEP (so no SharedArrayBuffer), and a
- * Permissions-Policy that blocks motion sensors. /__artifact is a host page that frames the
- * site with a sandbox like the viewer's. Pass wasm: false to drop 'wasm-unsafe-eval' too.
+ * --artifact (mode 'artifact') imitates a preview host instead: a sandboxed iframe on a Claude
+ * artifact page. dist/_headers is ignored; every response gets a CSP like the artifact page's
+ * (own files, inline script, the listed CDNs, fonts from own files, data: or Google Fonts,
+ * images from data: and blob:), no COOP/COEP, and a Permissions-Policy that blocks motion
+ * sensors. /__artifact is a host page that frames the site with a sandbox like the viewer's.
  */
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -47,7 +46,7 @@ const TYPES = {
   '.ico': 'image/x-icon',
   '.woff2': 'font/woff2',
   '.woff': 'font/woff',
-  '.wasm': 'application/wasm',
+  '.bin': 'application/octet-stream',
   '.mp4': 'video/mp4',
   '.webm': 'video/webm',
   '.pdf': 'application/pdf',
@@ -118,12 +117,12 @@ export function headersFor(rules, path, host = '127.0.0.1') {
 }
 
 /** Response headers on the artifact preview host, as far as its published rules describe them. */
-export function artifactHeaders({ wasm = true } = {}) {
+export function artifactHeaders() {
   const cdns = 'https://cdnjs.cloudflare.com https://cdn.jsdelivr.net https://unpkg.com https://cdn.tailwindcss.com https://code.jquery.com https://cdn.plot.ly';
   return [
     [
       'Content-Security-Policy',
-      `default-src 'self'; script-src 'self' 'unsafe-inline'${wasm ? " 'wasm-unsafe-eval'" : ''} ${cdns}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'`,
+      `default-src 'self'; script-src 'self' 'unsafe-inline' ${cdns}; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob:; media-src 'self' data: blob:; connect-src 'self'; worker-src 'self' blob:; frame-src 'self'`,
     ],
     ['Permissions-Policy', 'accelerometer=(), gyroscope=(), magnetometer=(), camera=(), microphone=(), geolocation=()'],
   ];
@@ -135,14 +134,13 @@ const ARTIFACT_HOST = (src) => `<!DOCTYPE html>
 <iframe id="frame" title="preview" src="${src}" sandbox="allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox" allow="fullscreen; clipboard-write; autoplay" style="border:0;width:100vw;height:100vh;display:block"></iframe>
 </body></html>`;
 
-export async function serve({ root = 'dist', port = 4321, host = '127.0.0.1', log = false, mode = 'pages', wasm = true } = {}) {
+export async function serve({ root = 'dist', port = 4321, host = '127.0.0.1', log = false, mode = 'pages' } = {}) {
   const ROOT = resolve(root);
   if (!existsSync(join(ROOT, 'index.html'))) throw new Error(`serve: ${ROOT}/index.html not found; build first`);
   const headersPath = join(ROOT, '_headers');
   const artifact = mode === 'artifact';
   const rules = !artifact && existsSync(headersPath) ? parseHeaders(readFileSync(headersPath, 'utf8')) : [];
-  const fixed = artifact ? artifactHeaders({ wasm }) : [];
-  const fixedNoWasm = artifact ? artifactHeaders({ wasm: false }) : [];
+  const fixed = artifact ? artifactHeaders() : [];
   const cache = new Map();
 
   const fileFor = (p) => {
@@ -158,12 +156,6 @@ export async function serve({ root = 'dist', port = 4321, host = '127.0.0.1', lo
   const server = createServer((req, res) => {
     const url = new URL(req.url ?? '/', `http://${req.headers.host ?? host}`);
     let path = decodeURIComponent(url.pathname);
-    // artifact mode: /__nowasm/... serves the same files under a CSP without 'wasm-unsafe-eval'
-    let headerSet = fixed;
-    if (artifact && path.startsWith('/__nowasm/')) {
-      path = path.slice('/__nowasm'.length);
-      headerSet = fixedNoWasm;
-    }
     const send = (status, file, extra = {}) => {
       const type = TYPES[extname(file).toLowerCase()] ?? 'application/octet-stream';
       // cached per file, keyed on mtime and size, so a rebuild under a running server is served fresh
@@ -184,7 +176,7 @@ export async function serve({ root = 'dist', port = 4321, host = '127.0.0.1', lo
         Vary: 'Accept-Encoding',
         ...extra,
       };
-      for (const [k, v] of [...headersFor(rules, path, url.hostname), ...headerSet]) {
+      for (const [k, v] of [...headersFor(rules, path, url.hostname), ...fixed]) {
         // _headers replaces a default of the same name (that is what Pages does for Cache-Control)
         for (const existing of Object.keys(hdrs)) if (existing.toLowerCase() === k.toLowerCase()) delete hdrs[existing];
         hdrs[k] = v;
@@ -219,7 +211,7 @@ export async function serve({ root = 'dist', port = 4321, host = '127.0.0.1', lo
     };
 
     if (artifact && path === '/__artifact') {
-      const src = url.searchParams.get('src') ?? './?view=world&test';
+      const src = url.searchParams.get('src') ?? './?wall=low';
       res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store' });
       res.end(ARTIFACT_HOST(src.replace(/"/g, '&quot;')));
       return;

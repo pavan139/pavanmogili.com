@@ -183,7 +183,7 @@ export function visibleRuns(html) {
   return html
     .replace(/<!--[\s\S]*?-->/g, ' ')
     .replace(/<(script|style|template|blockquote)\b[\s\S]*?<\/\1>/gi, ' ')
-    .replace(/<div class="exchange">[\s\S]*?<\/div>/gi, ' ')
+    .replace(/<div class="answer-of">[\s\S]*?<\/div>/gi, ' ')
     // (inline tags do not end a run: a separator between two links is in the run with them)
     .replace(/<\/?(?:a|abbr|b|code|em|i|mark|small|span|strong|sub|sup|time)\b[^>]*>/gi, '')
     .split(/<[^>]+>/)
@@ -317,11 +317,11 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
         const re = new RegExp(rule.re.source, rule.re.flags.includes('g') ? rule.re.flags : rule.re.flags + 'g');
         for (const m of raw.matchAll(re)) report(rule.id, rel, clip(raw, m.index, m[0].length, 40), rule.why);
       }
-      for (const m of raw.matchAll(CREAM_NAMES)) report('slop-cream', rel, m[1], 'cream; the paper is a neutral gray');
+      for (const m of raw.matchAll(CREAM_NAMES)) report('slop-cream', rel, m[1], 'cream; the page is a neutral gray');
     }
     // colors: every file but the scripts, whose library code is full of hex that is not color
     if (ext !== '.js' && ext !== '.mjs') {
-      for (const c of colors(raw)) if (isCream(c.rgb)) report('slop-cream', rel, clip(raw, c.index, c.text.length, 30), `${c.text} is cream; the paper is a neutral gray`);
+      for (const c of colors(raw)) if (isCream(c.rgb)) report('slop-cream', rel, clip(raw, c.index, c.text.length, 30), `${c.text} is cream; the page is a neutral gray`);
     }
     if (ext === '.html') {
       for (const m of raw.matchAll(/<h[1-6]\b[^>]*>(?:(?!<\/h[1-6]>)[\s\S])*?<(?:em|i)\b/gi)) report('slop-italic', rel, clip(raw, m.index, m[0].length, 10), 'no italic word in a heading');
@@ -349,14 +349,8 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
   }
 
   // ------------------------------------------------------------------------------------
-  // The voice of the copy: every string in src/content.ts and src/tour.ts, by its path
+  // The voice of the copy: every string in src/content.ts, by its path
   // ------------------------------------------------------------------------------------
-  let tour = null;
-  try {
-    tour = await import(pathToFileURL(resolve(root, 'src/tour.ts')).href);
-  } catch (e) {
-    warn('content', `could not import src/tour.ts (${e.message.split('\n')[0]}); the tour's words are not checked`);
-  }
   if (content) {
     const walkCopy = (value, path) => {
       if (typeof value === 'string') {
@@ -371,17 +365,16 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
           if (m) report(rule.id, path, clip(value, m.index, m[0].length, 60), rule.why);
         }
         copyCheck(path, value);
-        for (const c of colors(value)) if (isCream(c.rgb)) report('slop-cream', path, c.text, 'cream; the paper is a neutral gray');
+        for (const c of colors(value)) if (isCream(c.rgb)) report('slop-cream', path, c.text, 'cream; the page is a neutral gray');
       } else if (Array.isArray(value)) value.forEach((v, i) => walkCopy(v, `${path}.${i}`));
       else if (value && typeof value === 'object') for (const [k, v] of Object.entries(value)) walkCopy(v, path ? `${path}.${k}` : k);
     };
     for (const [name, value] of Object.entries(content)) walkCopy(value, name);
-    for (const [name, value] of Object.entries(tour ?? {})) walkCopy(value, `tour.${name}`);
   }
 
   // ------------------------------------------------------------------------------------
-  // The words and colors in the rest of the source (the tabletop's cards, labels and
-  // shader, the search's messages), which ship inside the scripts
+  // The words and colors in the rest of the source (what is printed on the instruments, the
+  // search's messages), which ship inside the scripts
   // ------------------------------------------------------------------------------------
   const SRC = resolve(root, 'src');
   if (existsSync(SRC)) {
@@ -389,7 +382,7 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
     const PUBLIC = resolve(root, 'public');
     for (const f of [...walk(SRC), ...(existsSync(PUBLIC) ? walk(PUBLIC).filter((x) => /\.m?js$/.test(x)) : [])]) {
       const rel = relative(resolve(root), f);
-      if (!/\.(?:ts|mjs|js)$/.test(f) || /(?:^|\/)generated\//.test(rel) || /src\/(?:content|tour)\.ts$/.test(rel)) continue;
+      if (!/\.(?:ts|mjs|js)$/.test(f) || /(?:^|\/)generated\//.test(rel) || /src\/content\.ts$/.test(rel)) continue;
       const src = readFileSync(f, 'utf8');
       for (const { index, text } of literals(src)) {
         const line = src.slice(0, index).split('\n').length;
@@ -398,7 +391,7 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
           const m = text.match(rule.re);
           if (m) report(rule.id, where, clip(text, m.index, m[0].length, 60), rule.why);
         }
-        for (const c of colors(text)) if (isCream(c.rgb)) report('slop-cream', where, c.text, 'cream; the paper is a neutral gray');
+        for (const c of colors(text)) if (isCream(c.rgb)) report('slop-cream', where, c.text, 'cream; the page is a neutral gray');
         // copy only: a literal with a space in it and a letter to start (not a selector, a path or code)
         if (/^[\p{L}\d“"‘'(]/u.test(text.trim()) && /\s/.test(text.trim()) && !/[{}<>]|=>/.test(text)) copyCheck(where, text);
       }
@@ -412,8 +405,8 @@ export async function lintContent({ dist = 'dist', strict = false, root = '.' } 
         const re = new RegExp(rule.re.source, rule.re.flags.includes('g') ? rule.re.flags : rule.re.flags + 'g');
         for (const m of css.matchAll(re)) report(rule.id, `${rel}:${css.slice(0, m.index).split('\n').length}`, clip(css, m.index, m[0].length, 40), rule.why);
       }
-      for (const c of colors(css)) if (isCream(c.rgb)) report('slop-cream', `${rel}:${css.slice(0, c.index).split('\n').length}`, c.text, 'cream; the paper is a neutral gray');
-      for (const m of css.matchAll(CREAM_NAMES)) report('slop-cream', `${rel}:${css.slice(0, m.index).split('\n').length}`, m[1], 'cream; the paper is a neutral gray');
+      for (const c of colors(css)) if (isCream(c.rgb)) report('slop-cream', `${rel}:${css.slice(0, c.index).split('\n').length}`, c.text, 'cream; the page is a neutral gray');
+      for (const m of css.matchAll(CREAM_NAMES)) report('slop-cream', `${rel}:${css.slice(0, m.index).split('\n').length}`, m[1], 'cream; the page is a neutral gray');
     }
   }
 

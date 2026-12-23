@@ -1,11 +1,9 @@
 /**
- * Every word, number and link on the site lives in this file, except the text of the tour's
- * stops, which is in src/tour.ts (it is only needed once the tabletop is open, so it is kept
- * out of what every visitor downloads first).
+ * Every word, number and link on the site lives in this file.
  *
- * Edit text here and run `npm run build`. The build renders this file into the static
- * HTML (so crawlers and no-JS visitors see everything), and the tabletop's placards and
- * cards read the same values at runtime.
+ * Edit text here and run `npm run build`. The build renders this file into the static HTML, so
+ * search engines and visitors without JavaScript see everything. The 3D instruments read their
+ * numbers and names from here too, or from the files the projects published.
  *
  * Rules the copy follows (keep them when editing; tests/lint checks most of them):
  *  - Every number keeps its denominator and the caveat that came with it.
@@ -42,7 +40,7 @@ export const site = {
     'Projects by Pavan Reddy Mogili on retrieval, LLM evaluation, and AI agents, most with public code.',
   ogImage: 'https://pavanmogili.com/og.png',
   ogImageAlt:
-    'Pavan Reddy Mogili, Applied AI Engineer. A tabletop drawing of an LLM system.',
+    'Pavan Reddy Mogili, Applied AI Engineer. The name in solid letters beside a working model of a language model.',
   updated: '2026-12-09',
   updatedLabel: 'December 9, 2026',
   themeColor: '#f3f3f3',
@@ -79,32 +77,81 @@ export const person = {
 };
 
 // ---------------------------------------------------------------------------------------
-// The first screen. It is read in a few seconds by someone deciding whether to keep reading,
-// so it says who, what the work is, and where he works now, before anything about the table.
+// The first screen's instrument: a small language model, running in the page (src/lm)
 // ---------------------------------------------------------------------------------------
 
-export const pitch = {
-  line: 'I build and test the parts of an LLM app around the model: search, answer checks, and limits on tool use.',
-  now: 'Senior Data Scientist at Fidelity Investments. M.S. in Data Science, Northeastern University.',
-  enter: 'Start the tour',
-  pageView: 'One page',
-};
-
-/** The tabletop illustration and optional tour on the one-page view. */
-export const plate = {
-  alt: 'A tabletop model of an LLM system, with a track that runs past retrieval, inference, tool permissions, and evaluation.',
-  caption: 'The tabletop follows one question through an LLM system, from finding sources to checking the answer.',
-  open: 'Open the 3D tour',
+export const model = {
+  alt: 'A language model built as a machine. Four layers of white keys show its attention, a column of drums shows the likeliest next tokens, and a rail carries the text it writes.',
+  /** {params} and {terms} are filled in from the trained model and the list below */
+  caption:
+    'This language model has {params} weights and runs in the browser. It was trained on the {terms} definitions further down the page and writes them one token at a time.',
+  heat: 'At temperature 0 it recites them. At higher settings it starts to make things up.',
+  pause: 'Pause',
+  resume: 'Resume',
+  next: 'Next term',
+  temperature: 'Temperature',
 };
 
 // ---------------------------------------------------------------------------------------
-// What a visitor learns. One concept per stop of the tour: the term an engineer would use,
-// and one sentence anyone can follow. The tour shows them at their stops (by id), and the
-// one-page view lists them all. Keep each plain line free of jargon the line does not explain.
+// The other instruments (src/wall/rigs). `alt` says what stands there, for anyone who cannot
+// see it; `caption` says what its movement means. Each lab has its own line under `shows`.
+// ---------------------------------------------------------------------------------------
+
+export interface Instrument {
+  alt: string;
+  caption: string;
+}
+
+export const instruments = {
+  plandesk: {
+    alt: 'Six IRS publications on a rack. The cited pages stand out of their books, and a row of letter keys compares the quotation with the page.',
+    caption: 'The rack replays one saved test case. It pulls the editions for the year in the question, raises the cited pages, and checks the quotation letter by letter.',
+  },
+  lineages: {
+    alt: 'A tray holding 1,151 balls, one for each leaderboard entry, with 332 of them in red.',
+    caption: 'Each ball is one leaderboard entry. The 332 red ones share a model family, the 187 dark ones have no family label, and the white ones belong to 126 other families.',
+  },
+  turtledove: {
+    alt: 'A phone next to a panel with 32 sockets. The panel stays locked until the approval switch on the phone is thrown.',
+    caption: 'The panel has one socket for each of the 32 tools. None of them connects until a partner approves the assistant on their iPhone.',
+  },
+  request: {
+    alt: 'A track that carries one request past the sources, the model, the tools, and the final check.',
+    caption: 'One request passes the sources, the model, the tools, and the check before it becomes an answer.',
+  },
+  retrieval: {
+    alt: 'Small spheres on steel stems, one for each passage, with rods joining a red question to the passages nearest to it.',
+    caption: 'Each sphere is a passage from the project READMEs, placed by its embedding. The rods join a question to the passages nearest to it.',
+  },
+  inference: {
+    alt: 'A press that checks four drafted word tiles at once and lets the accepted ones through to a tape.',
+    caption: 'A small model drafts four tokens and the larger one checks them in a single pass. Accepted tokens move on, and the first rejected one is replaced.',
+  },
+  agents: {
+    alt: 'A row of tool locks and one key. The key opens the lock it was cut for, a fixed number of times.',
+    caption: 'The key is a signed token for one resource and a fixed number of uses. A replayed request and a different resource both leave the bolt shut.',
+  },
+  evaluation: {
+    alt: 'Test cases passing under a comparator, with a gate that drops when a planted fault is found.',
+    caption: 'Each tile is a test case with a known answer. One carries a planted fault, and the gate drops when the comparator finds it.',
+  },
+  product: {
+    alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
+    caption: 'One standard plug fits every app. The connection carries no requests until a person closes the switch.',
+  },
+  passages: {
+    alt: 'A wall of 675 tiles, one for each passage in the project READMEs. Matching passages stand out in red.',
+    caption: 'Each tile is one of the 675 passages the search reads. Tiles rise with their match, and the ones quoted below turn red.',
+  },
+} satisfies Record<string, Instrument>;
+
+// ---------------------------------------------------------------------------------------
+// What a visitor learns: the term an engineer would use, and one or two sentences anyone can
+// follow. Keep each plain line free of jargon the line does not explain. The language model on
+// the first screen is trained on these lines: after changing one, run scripts/site_lm/train.py.
 // ---------------------------------------------------------------------------------------
 
 export interface Concept {
-  /** the stop that teaches it (src/run/beats.ts) */
   id: string;
   part: string;
   term: string;
@@ -113,7 +160,7 @@ export interface Concept {
 
 export const conceptsIntro = {
   title: 'How LLM applications work',
-  text: 'Short explanations of retrieval, inference, tool use, and evaluation, in the order they appear in the tour.',
+  text: 'Short explanations of retrieval, inference, tool use, and evaluation. Each instrument runs the idea next to it.',
 };
 
 export const concepts: Concept[] = [
@@ -401,6 +448,8 @@ export const turtledove = {
 export interface Lab {
   repo: string;
   what: string;
+  /** what the lab's instrument shows, as a caption */
+  shows: string;
   /** A verified result, with its caveat. Empty when there is no number worth quoting. */
   result?: string;
 }
@@ -425,11 +474,13 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'temporal-rag',
+        shows: 'Two dials set when a fact applied and when it was known. The records that hold at both stand out.',
         what: 'It searches facts by when they applied and when they were recorded, cites the matching records, and can decline to return a result.',
         result: 'It found the exact sources in 19 of 19 tests on synthetic facts. Keyword search that favored recent results found 11 of 19.',
       },
       {
         repo: 'hard-negative-retrieval',
+        shows: 'The 96 documents lie in 8 clusters. Each probe opens one more cluster to the search.',
         what: 'It trains embeddings against plausible but irrelevant matches, then compares a MaxSim-based index with exhaustive search.',
         result:
           'On a 96-document test corpus, recall@5 against exhaustive search rose from 0.74 with one probe to 1.00 with eight probes, which search every cluster. Exhaustive search itself ranked the right document first for 74 of 128 queries.',
@@ -443,6 +494,7 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'capability-guard',
+        shows: 'The key was cut for one note and one write. Turning it again, or in another lock, moves nothing.',
         what: 'It uses HMAC-signed tokens to limit what an agent’s tool calls can do. Permissions can be narrowed or revoked, and tokens have quotas and replay protection.',
         result: 'It passed all 17 of its adversarial tests.',
       },
@@ -455,11 +507,13 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'resilient-agent-runtime',
+        shows: 'A credit is sent, its receipt is lost, and it is sent again. The inbox matches the retry and the balance stays at 7.',
         what: 'It uses a transactional outbox and inbox to recover after a crash, and it checks message contents before ignoring a retry.',
         result: 'It passed 12 of 12 defined failure cases, including one where the process exits right after the receiver commits.',
       },
       {
         repo: 'agent-arena',
+        shows: 'The route is replanned around a new wall. D* Lite repairs the part that changed, and breadth-first search starts over.',
         what: 'It tests planning agents that use typed tools and update a route with D* Lite, with repeated breadth-first search as the reference.',
       },
     ],
@@ -471,15 +525,18 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'servegate',
+        shows: 'Requests wait in their own lanes. The gateway takes a fair share from each and sends eight at a time.',
         what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
         result: 'In the saved run, batching cut backend calls from 128 to 16.',
       },
       {
         repo: 'quorum-lab',
+        shows: 'A split leaves a leader with one follower of four. Its entry reaches both but is never committed.',
         what: 'It tests Raft during network splits and restarts and checks the committed entries for consistency.',
       },
       {
         repo: 'model-ledger',
+        shows: 'Two jobs try to promote a model from the same revision. One wins, and the other has to read again.',
         what: 'A model registry that tracks each artifact by its contents, records lineage, and supports compare-and-swap promotions and rollback.',
       },
     ],
@@ -489,10 +546,26 @@ export const labGroups: LabGroup[] = [
     title: 'Data',
     note: 'Keeps training and serving data consistent over time.',
     labs: [
-      { repo: 'chronofeature', what: 'A point-in-time feature store that uses only data available at the training cutoff.' },
-      { repo: 'incremental-lakehouse', what: 'It captures database changes, sets aside records that break the schema, and publishes updates atomically.' },
-      { repo: 'eventflow', what: 'It processes events by when they happened, handles late corrections, and skips duplicates during replay.' },
-      { repo: 'query-forge', what: 'A small SQL engine with a join optimizer, checked against SQLite.' },
+      {
+        repo: 'chronofeature',
+        shows: 'A purchase made at 10 was seen at 15. A decision at 12 leaves it out, and a decision at 20 can use it.',
+        what: 'A point-in-time feature store that uses only data available at the training cutoff.',
+      },
+      {
+        repo: 'incremental-lakehouse',
+        shows: 'New rows are staged first. Rows that break the schema are set aside, and the rest are published in one move.',
+        what: 'It captures database changes, sets aside records that break the schema, and publishes updates atomically.',
+      },
+      {
+        repo: 'eventflow',
+        shows: 'A window sums the events that happened inside it. A late event takes back the first total and posts the corrected one.',
+        what: 'It processes events by when they happened, handles late corrections, and skips duplicates during replay.',
+      },
+      {
+        repo: 'query-forge',
+        shows: 'The same join runs twice, first by comparing every pair and then through a hash table.',
+        what: 'A small SQL engine with a join optimizer, checked against SQLite.',
+      },
     ],
   },
   {
@@ -502,12 +575,18 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'agent-regression',
+        shows: 'Faults are planted one type at a time. The check has to stop every one before a release goes out.',
         what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
         result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
       },
-      { repo: 'drift-sentinel', what: 'It tracks drift as new data arrives, handles delayed labels, and manages alerts as conditions change.' },
+      {
+        repo: 'drift-sentinel',
+        shows: 'Incoming data shifts away from its reference. An alert opens after the shift lasts and closes once it is gone.',
+        what: 'It tracks drift as new data arrives, handles delayed labels, and manages alerts as conditions change.',
+      },
       {
         repo: 'tool-calling-lab',
+        shows: 'Each proposed tool call is run, and the result decides whether it becomes training data.',
         what: 'It scores tool calls by running them, then uses the results to prepare data for LoRA supervised fine-tuning and direct preference optimization (DPO).',
       },
     ],
@@ -519,20 +598,24 @@ export const labGroups: LabGroup[] = [
     labs: [
       {
         repo: 'speculative-decoding',
+        shows: 'A draft token is accepted with probability min(1, p/q). A rejected one is drawn again from what is left.',
         what: 'It checks that draft-and-verify sampling preserves the target distribution by listing every possible outcome.',
         result: 'In one CPU test with tiny untrained models, it was about 1.9 times as fast as ordinary cached decoding. Timing varies by machine.',
       },
       {
         repo: 'constrained-generation',
+        shows: 'The grammar and the board decide which tokens may come next. The others are locked down.',
         what: 'It restricts which tokens can come next based on a grammar and the current state, and it checks syntax and meaning separately.',
       },
       {
         repo: 'model-router',
+        shows: 'Each question goes to the small or the large model, and the cost comes out of a budget of 180 units.',
         what: 'It learns when to choose a cheaper or stronger model under a budget and calibrates that choice on held-out data.',
         result: 'On 36 test cases with simulated responses and costs, at a budget of 180 units it solved 25 (24 to 27 across five arrival orders), and always using the large model solved 23. At a budget of 40 it solved 5 to 8, and always using the small model solved 8 to 12.',
       },
       {
         repo: 'pixel-to-program',
+        shows: 'A program is read back one instruction at a time and redraws the 32 by 32 image.',
         what: 'An encoder-decoder reads an image and writes a program to recreate it. Running the program shows how well it matched.',
       },
     ],
@@ -549,12 +632,6 @@ export const ask = {
   placeholder: 'Project or topic',
   label: 'Search the project READMEs',
   examples: ['How does PlanDesk refuse?', 'Does a dead letter prove nothing happened?', 'Is recall 1.00 a win?', 'What does a minority leader do?'],
-  /** (the tour, on a phone) three of those questions, each under a label short enough for one row */
-  tries: [
-    { label: 'Refusals', q: 'How does PlanDesk refuse?' },
-    { label: 'Dead letters', q: 'Does a dead letter prove nothing happened?' },
-    { label: 'Minority leader', q: 'What does a minority leader do?' },
-  ],
 };
 
 // ---------------------------------------------------------------------------------------
@@ -603,98 +680,3 @@ export const contact = {
 export const footer = {
   colophon: 'The portfolio runs in the browser without tracking or cookies.',
 };
-
-// ---------------------------------------------------------------------------------------
-// The tabletop: one card per project, shown at the stop that models it. The id is the
-// repository name. Same truth rules as everything above.
-// ---------------------------------------------------------------------------------------
-
-export interface Exhibit {
-  id: string;
-  name: string;
-  line: string;
-  figure: string;
-  figureText: string;
-  /** the figure with its denominator, short enough for one line on a phone */
-  short: string;
-  caveat: string;
-  links: { label: string; href: string }[];
-}
-
-const repo = (name: string) => ({ label: 'View code', href: `https://github.com/pavan139/${name}` });
-
-export const exhibits: Exhibit[] = [
-  {
-    id: 'plandesk',
-    name: 'PlanDesk',
-    line: 'PlanDesk answers questions about U.S. retirement-plan rules using IRS Publications 590-A, 590-B, and 560. Each quotation is checked against its source.',
-    figure: '34 of 35',
-    figureText: 'answerable questions correct with GPT-5.4-mini, and all 7 out-of-scope questions declined. A simpler RAG setup scored the same.',
-    short: '34 of 35 answerable questions correct',
-    caveat:
-      'The evaluation used 42 questions written during development and fixed scoring rules. It did not use a held-out test set.',
-    links: [repo('plandesk'), { label: 'See the saved run', href: 'https://github.com/pavan139/plandesk/blob/main/evals/results/full__gpt-5.4-mini.json' }],
-  },
-  {
-    id: 'count-lineages',
-    name: 'Count Lineages, Not Checkpoints',
-    line: 'Many leaderboard entries share a base model. Treating them as independent can make a benchmark look more certain than it is.',
-    figure: '28 to 37%',
-    figureText:
-      'of the time, 95% intervals for question difficulty contained the true value when related models were treated as independent. The simulation used 1,151 Open LLM Leaderboard entries.',
-    short: '332 of 1,151 entries (29%) in one family',
-    caveat:
-      'Accounting for families made the standard errors of item-rest correlations 1.4 to 2.0 times as large. It did not improve the ranking of flawed questions. The draft has not been peer reviewed.',
-    links: [repo('count-lineages'), { label: 'The paper (PDF)', href: 'https://github.com/pavan139/count-lineages/blob/main/rewrite/main.pdf' }],
-  },
-  {
-    id: 'capability-guard',
-    name: 'capability-guard',
-    line: 'Tool calls require HMAC-signed permission tokens that can be narrowed. An agent cannot acquire a new permission through text in a request.',
-    figure: '17 of 17',
-    figureText: 'adversarial tests pass. The demo makes one allowed 24-byte write, then rejects a replayed request and a request for a resource it was not granted.',
-    short: '17 of 17 adversarial tests',
-    caveat: 'HMAC uses a shared secret. Anyone who steals a bearer token can use the permissions it still carries.',
-    links: [repo('capability-guard')],
-  },
-  {
-    id: 'servegate',
-    name: 'servegate',
-    line: 'The gateway batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
-    figure: '128 to 16',
-    figureText: 'backend calls for 128 requests from 16 clients in the saved run. Batches of one took 128 calls. Batches of eight took 16.',
-    short: '128 to 16 backend calls for 128 requests',
-    caveat: 'The test counts backend calls made by the queue and batcher against a fixed CPU workload. It reports call counts only, and the batched count can vary a little between runs, because a partial batch goes out when its collection window ends.',
-    links: [repo('servegate')],
-  },
-  {
-    id: 'temporal-rag',
-    name: 'temporal-rag',
-    line: 'The search takes into account when a fact applied, when it was recorded, and which version of the records the question asks about.',
-    figure: '19 of 19',
-    figureText: 'tests found the exact sources using synthetic facts. Keyword search that favored recent results found 11 of 19.',
-    short: '19 of 19 exact source sets, on synthetic facts',
-    caveat: 'A correction leaves earlier versions available. The test checks only which sources the search returns.',
-    links: [repo('temporal-rag')],
-  },
-  {
-    id: 'resilient-agent-runtime',
-    name: 'resilient-agent-runtime',
-    line: 'A transactional outbox and inbox let the runtime recover after a crash. It compares message contents before ignoring a retry.',
-    figure: '12 of 12',
-    figureText: 'defined failure cases passed. One test exits the process after the receiver commits.',
-    short: '12 of 12 defined failure cases',
-    caveat: 'A dead-letter message can still correspond to an action that already happened.',
-    links: [repo('resilient-agent-runtime')],
-  },
-  {
-    id: 'speculative-decoding',
-    name: 'speculative-decoding',
-    line: 'Draft-and-verify sampling uses KV-cache rollback. The test checks the result against a target distribution whose outcomes can all be listed.',
-    figure: 'About 1.9x',
-    figureText: 'as fast as ordinary cached decoding, by median time per request.',
-    short: '1.9x as fast in one tiny-model CPU test',
-    caveat: 'The timing comes from one fixed-order CPU test with tiny, untrained models. It is not a result for trained models or GPUs.',
-    links: [repo('speculative-decoding')],
-  },
-];

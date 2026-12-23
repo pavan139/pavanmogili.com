@@ -1,0 +1,331 @@
+/**
+ * Model Router: 36 questions, a small and a large model, and one budget.
+ *
+ * Every ball is a question. The router turns its red flap and sends the ball to the small or to the
+ * large model, and what that costs comes out of the budget on the right. A question that is solved
+ * goes on to the top tray. One that is not drops through a hole in the back of the model. The two
+ * trays below hold what the same 36 questions give without a router, to the same scale.
+ *
+ * The totals are those of the project's README, where responses and costs are simulated. It does
+ * not say which question goes to which model or what one of them costs, so the order of the balls
+ * comes from repeatable dice and the budget goes down evenly.
+ */
+import { circle, rrect, sector, type V2, type V3 } from '../build';
+import type { Copies } from '../parts';
+import { SIZE, clamp, dice, ease, mix, ramp, type Frame, type Kit, type Rig, type RigModule } from '../rig';
+import { Flips, Track } from '../shared';
+import { Grain, HUE, M } from '../surf';
+
+const QUESTIONS = 36;
+const BUDGET = 180;
+/** the first is the run that is shown, the others are what it is compared with */
+const RESULTS = [
+  { name: 'learned router', solved: 25, spent: 180 },
+  { name: 'always large', solved: 23, spent: 180 },
+  { name: 'always small', solved: 13, spent: 54 },
+] as const;
+
+/** A ball: its radius, the way from one to the next in a row, and how far out its middle is. */
+const R = 4.2;
+const PITCH = 8.6;
+const Z = 15;
+
+/** The trays: the first place of a row, and the height of the middle of the balls in each. */
+const FIRST = -142;
+const ROWS = [-44, -72, -100] as const;
+const placeX = (i: number): number => FIRST + i * PITCH;
+
+/** Seconds of a run: the top tray is cleared, the balls drop one by one, the chute is filled again. */
+const CLEAR = 0.5;
+const START = 1.1;
+const EVERY = 0.18;
+const REFILL = 12.1;
+const END = 13.8;
+/** about how fast a ball rolls, in px per second (see `speed` in build) */
+const ROLL = 210;
+
+const PLATE = 6;
+const HOLE = { c: 0x0c0d0f, r: 1, m: 0 };
+
+/** The way of a ball, kept as points about 3 px apart. */
+class Way {
+  private readonly at: Float32Array;
+  private readonly step: number;
+  readonly length: number;
+  constructor(points: readonly V3[], radius: number) {
+    const track = new Track(points, radius);
+    this.length = track.length;
+    const n = Math.ceil(track.length / 3);
+    this.step = track.length / n;
+    this.at = new Float32Array((n + 1) * 3);
+    for (let i = 0; i <= n; i++) {
+      const p = track.at(i * this.step);
+      this.at.set([p.x, p.y, p.z], i * 3);
+    }
+  }
+  /** Puts ball i this many px along. */
+  put(balls: Copies, i: number, along: number): void {
+    const { at } = this;
+    const q = clamp(along / this.step, 0, at.length / 3 - 1.001);
+    const a = Math.floor(q) * 3;
+    const k = q - Math.floor(q);
+    balls.at(i, mix(at[a]!, at[a + 3]!, k), mix(at[a + 1]!, at[a + 4]!, k), mix(at[a + 2]!, at[a + 5]!, k));
+  }
+}
+
+function build(k: Kit): Rig {
+  const s = k.still;
+  s.prism(rrect(k.w, k.h, 6), PLATE, M.graphite, { bevel: 1.2 });
+
+  // ------------------------------------------------------------------ the ways of the balls
+  /** the axle of the flap, on the ridge of the router */
+  const axle = [-39, 54] as const;
+  const queue = new Way([[164, 113, Z], [-160, 104.5, Z], [-160, 89, Z], [-60, 84.2, Z]], 7.5);
+  const small = { x0: -152, x1: -84, y0: 10, y1: 51, head: 13, px: 10.5 };
+  const large = { x0: 6, x1: 128, y0: -10, y1: 51, head: 24, px: 17 };
+  /** over the flap and down one side of the router: -1 is left */
+  const over = (d: -1 | 1): V3[] => [
+    [-60, 84.2, Z],
+    [axle[0] - 3, 83.5, Z],
+    [axle[0], 78, Z],
+    [axle[0], 68.6, Z],
+    [axle[0] + d * 3, 63.5, Z],
+    [axle[0] + d * 10.5, 56, Z],
+  ];
+  const smallWay: V3[] = [...over(-1), [-84, 45.5, Z], [-144, 41.7, Z], [-144, 27, Z]];
+  const largeWay: V3[] = [...over(1), [6, 45.5, Z], [119.5, 41.6, Z], [119.5, 29.4, Z], [14.3, 26, Z], [14.3, 14, Z], [119.5, 10.5, Z], [119.5, -1.6, Z]];
+  const smallHole: V3 = [-93, 23.6, -8];
+  const largeHole: V3 = [17, -5, -8];
+  /** where the collector drops the balls on the top tray, to the right of the last one that stays */
+  const land = 82;
+  const collect: V3[] = [[74, -25, Z], [land, -29, Z], [land, ROWS[0], Z], [land - 8, ROWS[0], Z]];
+  const solvedWays = [
+    new Way([...smallWay, [smallHole[0], 23.7, Z], [smallHole[0], 0.1, Z], ...collect], 4),
+    new Way([...largeWay, [largeHole[0], -4.9, Z], [largeHole[0], -16.4, Z], ...collect], 4),
+  ];
+  const missedWays = [
+    new Way([...smallWay, [smallHole[0] - 3, 23.6, Z], [smallHole[0], 23.6, Z], smallHole], 3),
+    new Way([...largeWay, [largeHole[0] + 3, -5, Z], [largeHole[0], -5, Z], largeHole], 3),
+  ];
+
+  /** The steel bar a ball rolls on: it lies under the middles of the balls from a, on the left, to b. */
+  const ledge = (a: V2, b: V2) => {
+    const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    const turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    const down = R + 1.2;
+    s.box(len, 2.2, 15, M.steel, { at: [(a[0] + b[0]) / 2 + Math.sin(turn) * down, (a[1] + b[1]) / 2 - Math.cos(turn) * down, PLATE + 8.5], rot: [0, 0, turn], bevel: 0.6 });
+  };
+  /** How high the bars of the chute and the trays are: a line of text fits on their front. */
+  const BAR = 14;
+
+  // ------------------------------------------------------------------ the chute
+  ledge([-153, 104.7], [164, 113]);
+  s.prism(sector(R + 7.8, R + 9.8, Math.PI / 2, Math.PI * 1.5, -153, 96.6), 15, M.steel, { at: [0, 0, PLATE + 1], bevel: 0.5 });
+  s.in({ at: [-106.5, 86.4, 0], rot: [0, 0, Math.atan2(84.2 - 89, 100)] }, (b) => {
+    b.box(93, BAR, 16, M.black, { at: [0, -R - 0.2 - BAR / 2, PLATE + 8], bevel: 1 });
+    b.label(`${QUESTIONS} questions`, 10.5, { at: [0, -R - 11, PLATE + 16], ink: 'light', align: 'center' });
+  });
+
+  // ------------------------------------------------------------------ the two models
+  for (const [box, name, hole] of [[small, 'small', smallHole], [large, 'large', largeHole]] as const) {
+    const x = (box.x0 + box.x1) / 2;
+    const w = box.x1 - box.x0;
+    const top = box.y1 + box.head / 2;
+    s.prism(rrect(w, box.y1 - box.y0 + 6, 1), 2.4, M.gray, { at: [x, (box.y0 + box.y1) / 2, PLATE], bevel: 0.5 });
+    // (low enough for the light to reach the balls right under it)
+    s.prism(rrect(w + 6, box.head, 3), 13, M.white, { at: [x, top, PLATE], bevel: 1.3 });
+    s.label(name, box.px, { at: [x, top - box.px * 0.35, PLATE + 13], align: 'center' });
+    s.prism(circle(5.6, hole[0], hole[1], 18), 0.4, HOLE, { at: [0, 0, PLATE + 2.4], bevel: 0 });
+    s.lathe([[7, 0], [7, 1.4], [5.6, 1.4], [5.6, 0.2]], M.turned, { at: [hole[0], hole[1], PLATE + 2.4], bevel: 0.4, segs: 20 });
+  }
+  // the walls are open where the balls come in
+  const wall = (x: number, y0: number, y1: number) => void s.box(3, y1 - y0, 17, M.black, { at: [x, (y0 + y1) / 2, PLATE + 8.5], bevel: 0.8 });
+  wall(small.x0, small.y0, small.y1);
+  wall(small.x1, small.y0, 38.4);
+  wall(large.x0, large.y0, 38.4);
+  wall(large.x1, large.y0, large.y1);
+  // cooling fins: the large model does more work
+  for (let x = large.x0 + 1; x < large.x1; x += 6) s.box(2.6, 19, 16, M.gray, { at: [x, large.y1 + large.head + 11.5, PLATE + 8], bevel: 0.4 });
+  for (const [a, b] of [[[-138, 42.1], [-84, 45.5]], [[-150, 27.4], [-101, 24.2]], [[-99, 1], [74, -25]]] as [V2, V2][]) ledge(a, b);
+  for (const [a, b] of [[[6, 45.5], [113, 41.8]], [[21, 26.2], [126, 29.6]], [[8, 14.2], [113, 10.7]], [[25, -4.7], [126, -1.4]]] as [V2, V2][]) ledge(a, b);
+
+  // ------------------------------------------------------------------ the router
+  const roof: V2[] = [[-80, 5], [2, 5], [2, 39.7], [-27, 48.4], [-32, 56], [-39, 60], [-46, 56], [-51, 48.4], [-80, 39.7]];
+  s.prism(roof, 9, M.black, { at: [0, 0, PLATE], bevel: 1.4 });
+  ledge([-84, 45.5], [-50, 55.9]);
+  ledge([-28, 55.9], [6, 45.5]);
+  s.label('router', 12.5, { at: [axle[0], 9.6, PLATE + 9], ink: 'light', align: 'center' });
+  /** a rod pulled from side to side by two coils turns the flap */
+  const TAIL = 19;
+  const rodY = axle[1] - TAIL * 0.94;
+  const rodZ = PLATE + 16;
+  // (copies, because a knurl is cut about the z axis of the solid itself)
+  const coils = k.copies(2, (b) => {
+    b.cyl(5.6, 17, { ...M.black, g: Grain.knurl }, { segs: 20, bevel: 0.8 });
+    b.cyl(6.2, 2.4, M.rod, { segs: 20, bevel: 0.6 });
+  });
+  for (const d of [-1, 1]) {
+    coils.pose(d < 0 ? 0 : 1, axle[0] + d * 19, rodY, rodZ, 0, (d * Math.PI) / 2, 0);
+    s.box(14, 9, 8, M.black, { at: [axle[0] + d * 28, rodY, PLATE + 11], bevel: 0.6 });
+  }
+  const pull = k.part((b) => {
+    b.cyl(1.8, 60, M.rod, { at: [-30, 0, 0], rot: [0, Math.PI / 2, 0], segs: 10 });
+    b.box(9, 11, 8, M.steel, { at: [0, 0, 1], bevel: 0.8 });
+  }, { at: [axle[0], rodY, rodZ] });
+  s.cyl(3, rodZ + 14, M.rod, { at: [axle[0], axle[1], PLATE], segs: 14 });
+  const flap = k.part((b) => {
+    b.prism([[-3.6, 0], [3.6, 0], [1.7, 25], [-1.7, 25]], 16, M.red, { bevel: 0.9 });
+    b.cyl(5.4, rodZ + 11 - PLATE - 2, M.red, { segs: 22, bevel: 0.9 });
+    b.prism(rrect(6.4, TAIL + 6.4, 3.2, 0, -TAIL / 2), 4, M.red, { at: [0, 0, rodZ - PLATE + 4], bevel: 0.9 });
+    b.screw(0, 0, rodZ - PLATE + 9, 3.4, M.steel);
+    b.screw(0, -TAIL, rodZ - PLATE + 8, 2, M.steel);
+  }, { at: [axle[0], axle[1], PLATE + 2] });
+
+  // ------------------------------------------------------------------ the trays
+  const dot = circle(1.3, 0, 0, 8);
+  RESULTS.forEach(({ name, solved, spent }, row) => {
+    const y = ROWS[row]!;
+    s.box(317, BAR, 16, M.black, { at: [8.5, y - R - 0.2 - BAR / 2, PLATE + 8], bevel: 1 });
+    s.label(name, 10.5, { at: [FIRST, y - R - 10.4, PLATE + 16], ink: 'light' });
+    s.label(`${spent} units`, 10.5, { at: [161, y - R - 10.4, PLATE + 16], ink: 'light', align: 'right' });
+    for (let i = 0; i < QUESTIONS; i++) {
+      if (row === 0 || i >= solved) s.prism(dot, 0.4, { c: HUE.gray, r: 0.7, m: 0 }, { at: [placeX(i), y, PLATE], bevel: 0 });
+      else s.ball(R, M.gray, { at: [placeX(i), y, Z], segs: 10 });
+    }
+  });
+  s.label(`solved of ${QUESTIONS}`, 10, { at: [-174, ROWS[0] + 10.5, PLATE], ink: 'light' });
+  // (they hide the balls that roll out of the top tray)
+  const counts = new Flips(k, RESULTS.length, { w: 23, h: 20, px: 12.5, time: 0.16 });
+  RESULTS.forEach(({ solved }, row) => counts.at(row, -164, ROWS[row]! - 5, PLATE + 14).show(row, String(solved)));
+
+  // ------------------------------------------------------------------ the budget
+  const gauge = { x: 154.5, w: 43, y0: -26, y1: 119, z: PLATE + 20 };
+  const zero = -13;
+  const perUnit = 0.6;
+  const slotH = BUDGET * perUnit + 8;
+  const slotX = gauge.x + 11;
+  const middle = (gauge.y0 + gauge.y1) / 2;
+  s.prism(rrect(gauge.w, gauge.y1 - gauge.y0, 4), 7, M.black, {
+    at: [gauge.x, middle, gauge.z],
+    bevel: 1.3,
+    holes: [rrect(13, slotH, 3, 11, zero + slotH / 2 - 2 - middle)],
+  });
+  for (const y of [gauge.y0 + 8, 88]) s.cyl(4, gauge.z - PLATE + 1, M.rod, { at: [gauge.x - 8, y, PLATE], segs: 12 });
+  s.prism(rrect(24.8, slotH, 1.5), 1.4, M.white, { at: [gauge.x - 8, zero + slotH / 2 - 2, gauge.z + 7], bevel: 0.4 });
+  for (let v = 0; v <= BUDGET; v += 10) {
+    const long = v % 60 === 0;
+    const len = long ? 4 : 2.6;
+    s.box(len, long ? 1 : 0.6, 0.4, { c: HUE.ink, r: 0.7, m: 0 }, { at: [gauge.x + 4 - len / 2, zero + 2 + v * perUnit, gauge.z + 8.5], bevel: 0 });
+    if (long) s.label(String(v), 10, { at: [gauge.x - 1, zero + 2 + v * perUnit - 3.6, gauge.z + 8.4], align: 'right' });
+  }
+  s.label('budget', 10, { at: [gauge.x, gauge.y1 - 12, gauge.z + 7], ink: 'light', align: 'center' });
+  const column = k.copies(1, (b) => void b.lathe([[5.4, -5], [5.4, 5], [0, 5]], M.rod, { rot: [-Math.PI / 2, 0, 0], segs: 24, bevel: 0.9 }));
+
+  // ------------------------------------------------------------------ the order of the questions
+  // Two sets of 36 balls take turns: while one runs, the other shows the last result until the tray
+  // is cleared, and fills the chute when the run is over.
+  const balls = k.copies(QUESTIONS * 2, (b) => void b.ball(R, M.white, { segs: 12 }));
+  const roll = dice(6637);
+  const solved = new Set<number>();
+  while (solved.size < RESULTS[0].solved) solved.add(Math.floor(roll() * QUESTIONS));
+  /** 1 for the large model; questions of a kind often come one after the other */
+  const side: number[] = [];
+  for (let n = 0; n < QUESTIONS; n++) side.push(n > 0 && roll() < 0.72 ? side[n - 1]! : roll() < 0.5 ? 1 : 0);
+
+  // On the collector a ball from the small model has to come half way between two from the large one.
+  const longer = solvedWays[1]!.length - solvedWays[0]!.length;
+  const speed = longer / (EVERY * (Math.round(longer / ROLL / EVERY - 0.5) + 0.5));
+  const dropAt = (n: number): number => START + n * EVERY;
+  const landAt = (n: number): number => dropAt(n) + solvedWays[side[n]!]!.length / speed;
+  /** the place of each solved question in the tray, in the order they arrive */
+  const place = new Int16Array(QUESTIONS).fill(-1);
+  [...solved].sort((a, b) => landAt(a) - landAt(b)).forEach((n, i) => (place[n] = i));
+
+  let clock = 0;
+  /** the first ball of the set that runs */
+  let set = 0;
+  let settled = false;
+  let first = true;
+  let hurry = false;
+  let lifted = 0;
+
+  /** How far a ball has come since it left the chute: slowly at first. */
+  const run = (t: number): number => speed * t - 14 * (1 - Math.exp(-t * 12));
+  const lean = (n: number): number => (side[n] ? 0.48 : -0.48);
+
+  /** Places every ball. Returns how many lie in the top tray. */
+  function moveBalls(): number {
+    let count = 0;
+    const gone = clamp((clock - START) / EVERY, 0, QUESTIONS);
+    const away = 460 * Math.max(0, clock - CLEAR) ** 1.4;
+    const coming = queue.length * (1 - (1 - ramp(REFILL, END - 0.1, clock)) ** 1.6);
+    for (let n = 0; n < QUESTIONS; n++) {
+      const stop = place[n]! < 0 ? null : placeX(place[n]!);
+      const way = (stop === null ? missedWays : solvedWays)[side[n]!]!;
+      const ball = set + n;
+      const t = clock - dropAt(n);
+      const along = run(t);
+      if (t <= 0) queue.put(balls, ball, queue.length - (n - gone) * PITCH);
+      else if (along < way.length) way.put(balls, ball, along);
+      else if (stop === null) balls.at(ball, 0, 0, -900);
+      else {
+        const x = land - 8 - (along - way.length);
+        balls.at(ball, Math.max(stop, x), ROWS[0], Z);
+        if (x <= stop) count++;
+      }
+      // the ball of the other set: it rolls out of the tray behind the count, and later into the chute
+      const other = QUESTIONS - set + n;
+      if (stop !== null && stop - away > -165) balls.at(other, stop - away, ROWS[0], Z);
+      else if (coming > n * PITCH) queue.put(balls, other, coming - n * PITCH);
+      else balls.at(other, 0, 0, -900);
+    }
+    return clock < CLEAR ? RESULTS[0].solved : count;
+  }
+
+  function draw(f: Frame, all: boolean): void {
+    counts.show(0, String(moveBalls())).step(f.dt, all);
+
+    const spent = clamp((clock - START - 0.2) / (QUESTIONS * EVERY));
+    const high = Math.max(1 - spent, ramp(REFILL, END - 0.1, clock)) * BUDGET * perUnit;
+    column.at(0, slotX, zero + high / 2 - 3, gauge.z - 4).stretch(0, 0, high);
+
+    // the flap turns when one ball has left it and the next is about to drop
+    const n = clamp(Math.floor((clock - START) / EVERY), 0, QUESTIONS - 1);
+    const turned = ramp(0.01, 0.15, clock - dropAt(n));
+    flap.rotation.z = mix(lean(n > 0 ? n - 1 : QUESTIONS - 1), lean(n), turned);
+    pull.position.x = axle[0] + TAIL * Math.sin(flap.rotation.z);
+    const near = f.pointer.over && Math.hypot(f.pointer.x - axle[0], f.pointer.y - axle[1]) < 34;
+    flap.position.z = PLATE + 2 + (lifted = ease(lifted, near ? 5 : 0, all ? 1e4 : 12, f.dt));
+  }
+
+  return {
+    update(f) {
+      if (f.calm) {
+        if (settled) return false;
+        settled = true;
+        // the result of a run, and the next 36 questions with a full budget
+        clock = 0;
+        draw(f, true);
+        return false;
+      }
+      settled = false;
+      clock += f.dt * (hurry ? 3 : 1);
+      if (clock >= END) {
+        clock -= END;
+        set = QUESTIONS - set;
+        hurry = false;
+      }
+      draw(f, first);
+      first = false;
+      return true;
+    },
+    /** A click brings the end of the run, and then the next run, sooner. */
+    press() {
+      settled = false;
+      hurry = clock > CLEAR;
+      clock = Math.max(clock, CLEAR);
+    },
+  };
+}
+
+export default { ...SIZE.s, build } satisfies RigModule;

@@ -1,16 +1,16 @@
 #!/usr/bin/env node
 /**
- * Lighthouse on the built site (PERF), served like Cloudflare Pages (tests/serve.mjs).
+ * Lighthouse on the built site, served like Cloudflare Pages (tests/serve.mjs).
  *
- *   node scripts/lighthouse.mjs [--runs 1] [--world] [--report-only]
+ *   node scripts/lighthouse.mjs [--runs 1] [--wall] [--report-only]
  *
- * Audits the classic page on mobile (simulated slow 4G, 4x CPU) and desktop; that is what
- * crawlers and Lighthouse get (main.ts sends bots to the classic view, the SEO surface).
- * --world also audits ?view=world on mobile, for information (software GL here).
+ * Audits the page on mobile (simulated slow 4G, 4x CPU) and desktop. A machine without graphics
+ * hardware gets the flat page, as crawlers do. --wall also audits the page in 3D on desktop, for
+ * information: drawn in software, its times say nothing about a visitor's machine.
  *
  * Lighthouse is not a dependency of the site: set LIGHTHOUSE_CLI, or it is looked up in
- * node_modules/lighthouse. Thresholds (classic): performance >= 95 mobile, >= 98 desktop,
- * accessibility, best practices and SEO 100, CLS <= 0.02. Median of --runs.
+ * node_modules/lighthouse. Thresholds: performance >= 95 mobile, >= 98 desktop; accessibility,
+ * best practices and SEO 100; CLS <= 0.02. Median of --runs.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
@@ -24,10 +24,8 @@ const arg = (n, d) => {
 };
 const runs = Number(arg('runs', 1));
 const reportOnly = args.includes('--report-only');
-const cli =
-  process.env.LIGHTHOUSE_CLI ||
-  ['node_modules/lighthouse/cli/index.js', '../site-v2/node_modules/lighthouse/cli/index.js', '/home/claude/site-v2/node_modules/lighthouse/cli/index.js'].find((p) => existsSync(p));
-if (!cli) {
+const cli = process.env.LIGHTHOUSE_CLI || 'node_modules/lighthouse/cli/index.js';
+if (!existsSync(cli)) {
   console.log('lighthouse: not installed (npm i -D lighthouse, or set LIGHTHOUSE_CLI); skipped');
   process.exit(0);
 }
@@ -36,10 +34,10 @@ mkdirSync(`${OUT}/lighthouse`, { recursive: true });
 
 const server = await serve({ root: 'dist', port: 0 });
 const jobs = [
-  { name: 'classic-mobile', url: server.url, flags: [], min: { performance: 95, accessibility: 100, 'best-practices': 100, seo: 100 } },
-  { name: 'classic-desktop', url: server.url, flags: ['--preset=desktop'], min: { performance: 98, accessibility: 100, 'best-practices': 100, seo: 100 } },
+  { name: 'mobile', url: server.url, flags: [], min: { performance: 95, accessibility: 100, 'best-practices': 100, seo: 100 } },
+  { name: 'desktop', url: server.url, flags: ['--preset=desktop'], min: { performance: 98, accessibility: 100, 'best-practices': 100, seo: 100 } },
 ];
-if (args.includes('--world')) jobs.push({ name: 'world-mobile', url: `${server.url}?view=world`, flags: [], min: {} });
+if (args.includes('--wall')) jobs.push({ name: 'desktop in 3D', url: `${server.url}?wall=low`, flags: ['--preset=desktop'], min: {} });
 
 function run(cmd, argv, env, timeout) {
   return new Promise((resolve) => {
@@ -59,7 +57,7 @@ const rows = [];
 for (const job of jobs) {
   const results = [];
   for (let r = 0; r < runs; r++) {
-    const out = `${OUT}/lighthouse/${job.name}-${r + 1}.json`;
+    const out = `${OUT}/lighthouse/${job.name.replaceAll(' ', '-')}-${r + 1}.json`;
     // async: the server runs in this process, so a synchronous spawn would starve it
     const res = await run(
       process.execPath,
@@ -90,7 +88,7 @@ for (const job of jobs) {
   };
   rows.push(row);
   for (const [k, min] of Object.entries(job.min)) if (row[k] < min) problems.push(`${job.name}: ${k} ${row[k]} < ${min}`);
-  if (job.name.startsWith('classic') && row.cls > 0.02) problems.push(`${job.name}: CLS ${row.cls.toFixed(3)} > 0.02`);
+  if (job.min.performance && row.cls > 0.02) problems.push(`${job.name}: CLS ${row.cls.toFixed(3)} > 0.02`);
   // the failing audits, for the report
   const last = results[results.length - 1];
   const failing = Object.values(last.audits)

@@ -1,0 +1,235 @@
+/**
+ * The page's own controls as solid parts: every [data-key] link or button is a key that goes
+ * down when it is pressed, and every [data-fader] range input is a slider in a slot. The
+ * element underneath stays what it is, so the keyboard and screen readers work as always.
+ */
+import { Group } from 'three';
+import { Builder, discard } from './build';
+import { Copies } from './parts';
+import { clamp, Spring } from './rig';
+import { LAYER, type Stage } from './stage';
+import { HUE, M } from './surf';
+
+interface Key {
+  el: HTMLElement;
+  sort: Sort;
+  /** page px, middle */
+  x: number;
+  y: number;
+  w: number;
+  h: number;
+  px: number;
+  text: string;
+  /** the words on it, line by line as the browser broke them, and how far apart the lines are */
+  lines: string[];
+  pitch: number;
+  up: Spring;
+}
+interface Fader {
+  el: HTMLInputElement;
+  x: number;
+  y: number;
+  w: number;
+  at: Spring;
+}
+
+/** how far a key stands out, at rest and pressed */
+const UP = 11;
+const DOWN = 3.5;
+const R = 7;
+/** enamel with little lacquer, so a dark key stays dark under the soft box */
+const CAP = { ...M.white, k: 0.3 };
+/** paint and print for each sort of key, by day and by night */
+const PAINT = {
+  '': [
+    { cap: HUE.white, light: false },
+    { cap: 0x45474a, light: true },
+  ],
+  ink: [
+    { cap: HUE.ink, light: true },
+    { cap: HUE.white, light: false },
+  ],
+  red: [
+    { cap: HUE.red, light: true },
+    { cap: HUE.red, light: true },
+  ],
+} as const;
+type Sort = keyof typeof PAINT;
+/** a key has room for two lines at the most */
+const LINES = 2;
+
+function linesOf(el: HTMLElement, css: CSSStyleDeclaration): string[] {
+  const text = el.textContent!.trim();
+  const node = document.createTreeWalker(el, NodeFilter.SHOW_TEXT).nextNode();
+  if (!node || css.whiteSpace === 'nowrap') return [text];
+  const out: string[] = [];
+  const range = document.createRange();
+  let top = NaN;
+  for (const m of node.textContent!.matchAll(/\S+/g)) {
+    range.setStart(node, m.index);
+    range.setEnd(node, m.index + m[0].length);
+    const t = range.getBoundingClientRect().top;
+    if (out.length && Math.abs(t - top) < 4) out[out.length - 1] += ` ${m[0]}`;
+    else out.push(m[0]);
+    top = t;
+  }
+  return out;
+}
+
+export class Keys {
+  private readonly group = new Group();
+  private keys: Key[] = [];
+  private faders: Fader[] = [];
+  private caps: Copies | null = null;
+  private dark: Copies | null = null;
+  private light: Copies | null = null;
+  private slots: Copies | null = null;
+  private knobs: Copies | null = null;
+  private pressed: HTMLElement | null = null;
+  private sent = false;
+  private night: 0 | 1 = 0;
+
+  constructor(
+    private readonly stage: Stage,
+    private readonly root: HTMLElement,
+    private readonly wake: () => void,
+  ) {
+    stage.scene.add(this.group);
+    root.addEventListener('pointerdown', (e) => this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]')), { passive: true });
+    for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => this.press(null), { passive: true });
+    root.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' || e.key === ' ') this.press((e.target as HTMLElement).closest<HTMLElement>('[data-key]'));
+    });
+    root.addEventListener('keyup', () => this.press(null));
+    root.addEventListener('input', (e) => (e.target as HTMLElement).matches('[data-fader]') && this.wake());
+  }
+
+  setNight(on: boolean): void {
+    this.night = on ? 1 : 0;
+    this.sent = false;
+  }
+
+  private press(el: HTMLElement | null): void {
+    if (el === this.pressed) return;
+    this.pressed = el;
+    this.wake();
+  }
+
+  /** Measure the controls and build them again if any came, went, or changed its words. */
+  layout(ox: number, oy: number): void {
+    const find = (sel: string) => [...this.root.querySelectorAll<HTMLElement>(sel)].filter((e) => e.offsetParent !== null);
+    const old = new Map(this.keys.map((k) => [k.el, k.up]));
+    this.keys = find('[data-key]').map((el) => {
+      const r = el.getBoundingClientRect();
+      const css = getComputedStyle(el);
+      return {
+        el,
+        sort: ((el.dataset.key ?? '') in PAINT ? el.dataset.key : '') as Sort,
+        x: r.left - ox + r.width / 2,
+        y: r.top - oy + r.height / 2,
+        w: r.width,
+        h: r.height,
+        px: parseFloat(css.fontSize),
+        text: el.textContent!.trim(),
+        lines: linesOf(el, css),
+        pitch: parseFloat(css.lineHeight),
+        up: old.get(el) ?? new Spring(UP, UP, 900, 0.62),
+      };
+    });
+    const was = new Map(this.faders.map((f) => [f.el, f.at]));
+    this.faders = find('[data-fader]').map((e) => {
+      const el = e as HTMLInputElement;
+      const r = el.getBoundingClientRect();
+      const k = this.share(el);
+      return { el, x: r.left - ox, y: r.top - oy + r.height / 2, w: r.width, at: was.get(el) ?? new Spring(k, k, 700, 0.9) };
+    });
+    const n = this.keys.length;
+    if (n && (!this.caps || this.caps.max < n)) {
+      for (const c of [this.caps, this.dark, this.light]) this.drop(c);
+      const cap = new Builder();
+      cap.slab(R * 2 + 6, R * 2 + 6, UP + 6, CAP, { r: R, bevel: 1.7, at: [0, 0, -UP - 6] });
+      this.caps = this.add(cap, n, false);
+      this.dark = this.add(new Builder().blank('dark'), n * LINES, true);
+      this.light = this.add(new Builder().blank('light'), n * LINES, true);
+    }
+    const m = this.faders.length;
+    if (m && (!this.slots || this.slots.max < m)) {
+      this.drop(this.slots);
+      this.drop(this.knobs);
+      const slot = new Builder();
+      slot.slab(12, 9, 2.4, M.ink, { r: 4.4, bevel: 0.8 });
+      this.slots = this.add(slot, m, false);
+      const knob = new Builder();
+      knob.slab(18, 30, 13, M.white, { r: 4, bevel: 1.6, at: [0, 0, 2] });
+      knob.box(2.2, 22, 1.2, M.red, { at: [0, 0, 15.2], bevel: 0.4 });
+      this.knobs = this.add(knob, m, false);
+    }
+    this.sent = false;
+  }
+  private add(b: Builder, n: number, print: boolean): Copies {
+    const c = new Copies(b.geometry(), print ? this.stage.ink : this.stage.solid, n);
+    if (print) {
+      c.layers.set(LAYER.over);
+      c.renderOrder = 15;
+    }
+    this.group.add(c);
+    return c;
+  }
+  private drop(c: Copies | null): void {
+    if (!c) return;
+    discard(c.geometry);
+    c.removeFromParent();
+  }
+  private share(el: HTMLInputElement): number {
+    const a = Number(el.min || 0);
+    return clamp((Number(el.value) - a) / (Number(el.max || 100) - a));
+  }
+
+  /** Returns true while something moves. */
+  update(dt: number, px: number, py: number, over: boolean): boolean {
+    let moved = !this.sent;
+    const { caps, dark, light } = this;
+    if (caps && dark && light) {
+      if (!this.sent) {
+        caps.shown = this.keys.length;
+        dark.shown = light.shown = this.keys.length * LINES;
+      }
+      this.keys.forEach((k, i) => {
+        const hover = over && Math.abs(px - k.x) < k.w / 2 && Math.abs(py - k.y) < k.h / 2;
+        k.up.to = this.pressed === k.el ? DOWN : (k.el as HTMLButtonElement).disabled ? 6 : hover ? UP + 3 : UP;
+        const text = k.el.textContent!.trim();
+        if (this.sent && k.up.still && text === k.text) return;
+        if (text !== k.text) k.lines = [text];
+        k.text = text;
+        moved = true;
+        const z = k.up.step(dt);
+        caps.at(i, k.x, -k.y, z);
+        caps.stretch(i, k.w - (R * 2 + 6), k.h - (R * 2 + 6));
+        const paint = PAINT[k.sort][this.night];
+        caps.tint(i, paint.cap);
+        const on = paint.light ? light : dark;
+        const off = paint.light ? dark : light;
+        for (let j = 0; j < LINES; j++) {
+          const line = k.lines[j];
+          off.at(i * LINES + j, 0, 0, -900, 0);
+          if (line) on.print(i * LINES + j, this.stage.labels.get(line, 600, 0, k.px), k.px, k.x, -k.y + ((k.lines.length - 1) / 2 - j) * k.pitch, z + 0.3);
+          else on.at(i * LINES + j, 0, 0, -900, 0);
+        }
+      });
+    }
+    if (this.slots && this.knobs) {
+      if (!this.sent) this.slots.shown = this.knobs.shown = this.faders.length;
+      this.faders.forEach((f, i) => {
+        f.at.to = this.share(f.el);
+        if (this.sent && f.at.still) return;
+        moved = true;
+        const k = f.at.step(dt);
+        this.slots!.at(i, f.x + f.w / 2, -f.y, 0);
+        this.slots!.stretch(i, f.w - 12);
+        this.knobs!.at(i, f.x + 10 + (f.w - 20) * k, -f.y, 0);
+      });
+    }
+    this.sent = true;
+    return moved;
+  }
+}
