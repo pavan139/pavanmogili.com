@@ -53,7 +53,7 @@ const complete = (page) =>
   });
 const COMPLETE = { name: true, job: true, email: true, linkedin: true, github: true, sections: [] };
 
-/** Scrolls the page from top to bottom, so that every lazy picture is fetched, and lists the ones that failed. */
+/** Scrolls the page from top to bottom, so that every lazy picture is fetched, and lists the ones that cannot be seen. */
 const stills = async (page) => {
   const n = await page.locator('img.still').count();
   const missing = [];
@@ -63,9 +63,17 @@ const stills = async (page) => {
     const ok = await img.evaluate(async (el) => {
       await el.decode().catch(() => {});
       const r = el.getBoundingClientRect();
+      // it lies on its section, whose background would cover it, and under its caption
+      const over = (a, b, x, y) => {
+        const here = document.elementsFromPoint(x, y);
+        return !here.includes(b) || (here.includes(a) && here.indexOf(a) < here.indexOf(b));
+      };
+      const caption = el.closest('figure').querySelector('figcaption');
+      const c = caption.getBoundingClientRect();
+      const seen = over(el, el.closest('[data-band]'), r.left + r.width / 2, r.top + r.height / 2) && over(caption, el, c.left + 4, c.top + 8);
       // (it is described in words next to it, for the drawn instrument too)
-      const words = el.closest('[data-rig]').querySelector('.visually-hidden') ?? el.closest('figure').querySelector('figcaption');
-      return el.naturalWidth > 0 && r.width > 0 && r.height > 0 && words.textContent.length > 20;
+      const words = el.closest('[data-rig]').querySelector('.visually-hidden') ?? caption;
+      return el.naturalWidth > 0 && r.width > 0 && seen && words.textContent.length > 20;
     });
     if (!ok) missing.push(await img.getAttribute('src'));
   }
@@ -83,6 +91,8 @@ describe('the page without 3D', () => {
       await page.goto(h.base, { waitUntil: 'load' });
       // (this browser draws WebGL in software, so it gets the still pictures)
       assert.ok(await page.locator('html.is-flat').count(), 'html.is-flat');
+      // nothing moves here, so there is nothing to switch off
+      assert.ok(await page.locator('[data-motion-switch]').isHidden(), 'the motion switch is hidden');
       assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
       assert.deepEqual(await complete(page), COMPLETE);
       const first = await page.evaluate(() => ['.name', '.role', '.job', '.actions'].map((s) => Math.round(innerHeight - document.querySelector(s).getBoundingClientRect().bottom)));
@@ -103,7 +113,7 @@ describe('the page without 3D', () => {
       assert.ok(await noOverflow(p.page), 'horizontal overflow');
       const { n, missing } = await stills(p.page);
       assert.ok(n >= 29, `${n} still pictures`);
-      assert.deepEqual(missing, [], 'pictures that did not load');
+      assert.deepEqual(missing, [], 'pictures that did not load or are covered');
       await p.page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
       await p.page.screenshot({ path: `${SCREENS}/nojs-${viewport.width}x${viewport.height}.png`, fullPage: true });
       await clean(p);

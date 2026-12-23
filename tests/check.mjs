@@ -3,8 +3,9 @@
  * `npm run check`: what every change has to pass before it is merged.
  *
  *   1. unit       node:test on the parts that run without a browser: the language model on
- *                 the first screen against the text it learned, and the rule that decides how
- *                 finely the wall is drawn, on simulated machines
+ *                 the first screen against the text it learned, the rule that decides how
+ *                 finely the wall is drawn, on simulated machines, and the map of passages
+ *                 against the corpus
  *   2. build      npm run build: corpus, vite build, then scripts/postbuild.mjs (byte
  *                 budgets and the content lint: banned copy, emoji, truth rules, JSON-LD,
  *                 anchors, CSP hazards)

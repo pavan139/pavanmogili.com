@@ -217,6 +217,8 @@ input {
   will-change: transform;
 }
 [data-band] {
+  /* (the still pictures lie on this background and behind everything else in the section) */
+  isolation: isolate;
   background: var(--wall);
   color: var(--ink);
 }
@@ -695,33 +697,53 @@ input {
   height: 120%;
   object-fit: contain;
 }
-.machine {
-  isolation: isolate;
-}
 html:not(.js) .still,
 .is-flat .still,
-.is-failed > .still {
+.is-failed .still {
   display: block;
 }
-/* (there is one picture of each, so the slots keep its shape at every width) */
-html:not(.js) .slot-l,
-.is-flat .slot-l {
-  aspect-ratio: 760 / 560;
+/* (the width of the window decides which picture it is, and so the shape of the slot) */
+@media (min-width: 640px) {
+  html:not(.js) .slot-l,
+  .is-flat .slot-l {
+    aspect-ratio: 760 / 560;
+  }
+  html:not(.js) .slot-m,
+  .is-flat .slot-m {
+    aspect-ratio: 620 / 480;
+  }
+  html:not(.js) .slot-wide,
+  .is-flat .slot-wide {
+    aspect-ratio: 1200 / 330;
+  }
 }
-html:not(.js) .slot-m,
-.is-flat .slot-m {
-  aspect-ratio: 620 / 480;
-}
-html:not(.js) .slot-wide,
-.is-flat .slot-wide {
-  aspect-ratio: 1200 / 330;
+@media (max-width: 639px) {
+  html:not(.js) .slot-l,
+  .is-flat .slot-l,
+  html:not(.js) .slot-wide,
+  .is-flat .slot-wide {
+    aspect-ratio: 360 / 420;
+  }
+  html:not(.js) .slot-m,
+  .is-flat .slot-m {
+    aspect-ratio: 360 / 320;
+  }
+  html:not(.js) .slot-model,
+  .is-flat .slot-model {
+    aspect-ratio: 360 / 670;
+  }
 }
 @media (max-width: 1179px) {
   html:not(.js) .slot-model,
   .is-flat .slot-model {
     height: auto;
-    aspect-ratio: 1040 / 900;
     margin-bottom: 32px;
+  }
+}
+@media (min-width: 640px) and (max-width: 1179px) {
+  html:not(.js) .slot-model,
+  .is-flat .slot-model {
+    aspect-ratio: 1040 / 900;
   }
 }
 

@@ -51,7 +51,7 @@ the wall shifts against it. The eye follows the pointer a little.
 | `raise.ts`, `glyph.ts` | Headings as solid letters, from the outlines of the site's own font. |
 | `keys.ts` | The page's buttons and sliders as solid parts. |
 | `pace.ts` | How finely to draw, from how long frames take. |
-| `labels.ts` | Printed lettering: each label is drawn once into one texture, and the shader reads it as ink. |
+| `labels.ts` | Printed lettering: each label is drawn once into one texture, and the shader reads it as ink. When the texture is full, labels that are out of sight make way. |
 
 ### A frame
 
@@ -131,10 +131,10 @@ also switches all motion off and on again, and times how long the instrument tak
 
 ## Checks
 
-`npm run check` runs the unit tests (the language model, and `pace.ts` on simulated machines),
-builds, checks byte budgets and the copy rules (`tests/lint/`), validates the HTML, and runs the
-browser tests (`tests/e2e/`) on the built site under its own security policy. The README lists what
-they cover.
+`npm run check` runs the unit tests (the language model, `pace.ts` on simulated machines, and the
+map of passages against the corpus), builds, checks byte budgets and the copy rules
+(`tests/lint/`), validates the HTML, and runs the browser tests (`tests/e2e/`) on the built site
+under its own security policy. The README lists what they cover.
 
 A machine without graphics hardware draws WebGL in software, where one frame can take seconds. The
 tests therefore wait for frames and never for time, and they run an instrument ahead without

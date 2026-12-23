@@ -1,5 +1,6 @@
 /** Things that move: single parts, and many copies of one solid drawn together. */
 import { Color, InstancedBufferAttribute, type InstancedBufferGeometry, Mesh, type RawShaderMaterial } from 'three';
+import { discard } from './build';
 import type { Print } from './labels';
 
 const _c = new Color();
@@ -22,6 +23,10 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
   private tints: Float32Array | null = null;
   private exts: Float32Array | null = null;
   private uvs: Float32Array | null = null;
+  /** the label each copy shows */
+  private readonly lines: Print[] = [];
+  /** the labels that are part of the solid itself */
+  fixed: readonly Print[] = [];
 
   constructor(
     geometry: InstancedBufferGeometry,
@@ -161,6 +166,12 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
   /** (label sheets, see Kit.labels) Print a line on one: its middle at x, y, and its height in px. */
   print(i: number, p: Print, px: number, x: number, y: number, z: number): this {
     this.uvs ??= attr(this.geometry, 'iUv', this.max, [0, 0, 1, 1]);
+    const was = this.lines[i];
+    if (was !== p) {
+      p.hold();
+      was?.drop();
+      this.lines[i] = p;
+    }
     const w = (p.w + p.pad * 2) * px;
     const h = (p.top + p.bot + p.pad * 2) * px;
     // centered on the x-height, which is where a line of small letters looks centered
@@ -181,6 +192,13 @@ export class Copies extends Mesh<InstancedBufferGeometry, RawShaderMaterial> {
     const c = Math.cos(turn);
     const s = Math.sin(turn);
     return this.pose(i, x, y - s * out + c * dy, z + c * out + s * dy, turn, 0, 0);
+  }
+
+  /** Take them down for good. */
+  discard(): void {
+    for (const p of [...this.lines, ...this.fixed]) p?.drop();
+    discard(this.geometry);
+    this.removeFromParent();
   }
 
   private touch(name: string): void {

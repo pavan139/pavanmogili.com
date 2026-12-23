@@ -10,7 +10,7 @@
 import { BufferAttribute, Euler, InstancedBufferAttribute, InstancedBufferGeometry, Matrix4, Quaternion, ShapeUtils, Vector2, Vector3 } from 'three';
 import { area, layout, letter, type V2 } from './glyph';
 import { M, type Surf } from './surf';
-import type { Labels } from './labels';
+import type { Labels, Print } from './labels';
 
 export type { V2 };
 export type V3 = [number, number, number];
@@ -719,12 +719,13 @@ export class Builder {
    */
   label(text: string, size: number, o: LabelOpts = {}): this {
     if (!this.labels) return this;
-    const g = this.labels.get(text, o.weight ?? 600, o.track ?? 0, size);
+    const g = this.labels.get(text, o.weight ?? 600, o.track ?? 0, size).hold();
     let k = size;
     if (o.max && g.w * k > o.max) k = o.max / g.w;
     const w = g.w * k;
     const x0 = o.align === 'center' ? -w / 2 : o.align === 'right' ? -w : 0;
     const pad = g.pad * k;
+    this.held.push(g);
     const p = (this.prints ??= new Builder(null));
     p.frame.copy(this.frame);
     p.begin({ c: M.inks[o.ink ?? 'dark'], r: 0.55, m: 0 }, o);
@@ -741,6 +742,7 @@ export class Builder {
   }
   /** the labels printed so far: they are drawn separately, over the solids */
   prints: Builder | null = null;
+  readonly held: Print[] = [];
 
   /** A sheet 1 px square that takes its text from the copy it is drawn for (Copies.print). */
   blank(ink: Ink = 'dark'): this {

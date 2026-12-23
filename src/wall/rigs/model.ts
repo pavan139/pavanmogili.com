@@ -51,7 +51,8 @@ interface Tile {
 async function build(k: Kit): Promise<Rig> {
   const lm = await loadModel();
   const { layers, heads, ff, ctx } = lm.config;
-  const small = k.w < 560;
+  // (page.css gives it a tall slot on phones)
+  const small = k.h > k.w;
 
   // ------------------------------------------------------------------ where things go
   // One unit, u, sets every size; page.css uses the same formula for the controls.

@@ -9,7 +9,7 @@ third-party requests.
 
 - **The page is a wall.** It is an ordinary scrolling page with ordinary text. Behind the text a
   canvas draws the same page as a wall that solid parts are mounted on: the headings, the
-  buttons and 31 instruments. Whatever lies on the wall is drawn exactly where the style sheet
+  buttons and 32 instruments. Whatever lies on the wall is drawn exactly where the style sheet
   puts it, so text and solids share one layout.
 - **The language model.** The first screen shows a transformer with 111,216 weights at work. It
   was trained on the 22 definitions further down the page, and it writes them token by token in
@@ -17,9 +17,10 @@ third-party requests.
   its likeliest next tokens, all read from the numbers it computed. A slider sets the
   temperature.
 - **The instruments.** One stands beside each selected project, each group of concepts, each lab,
-  the career path and the search. They read their numbers from `src/content.ts`, from files the
-  projects published, or work them out as they run: the PlanDesk one replays recorded test cases,
-  and the one for speculative decoding accepts and rejects tokens by the published rule.
+  the career path and the search, and one closes the page. They read their numbers from
+  `src/content.ts`, from files the projects published, or work them out as they run: the PlanDesk
+  one replays recorded test cases, and the one for speculative decoding accepts and rejects
+  tokens by the published rule.
 - **Light.** One key light from the top left, soft shadows, reflections of a studio in the metal,
   and a day and a night version. There is one accent color, red, for the thing being followed.
   There is no grain, dither or glow, and nothing pulses.
@@ -106,7 +107,8 @@ Cream colors fail anywhere.
 
 1. **Unit tests.** The language model has to write all 22 definitions word for word from the
    committed weights. The rule that adapts the resolution is run on simulated machines: fast,
-   slow, saving power and hopeless.
+   slow, saving power and hopeless. The map of passages in the retrieval instrument has to match
+   the corpus that the search reads.
 2. **Build.** `npm run build`. After Vite, `scripts/postbuild.mjs` checks the byte budgets in
    `tests/budgets.json`, then runs the content lint in `tests/lint/`. A failure in either fails
    the build.

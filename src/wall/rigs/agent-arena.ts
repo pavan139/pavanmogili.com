@@ -395,7 +395,7 @@ function build(k: Kit): Rig {
     if (!done && i) to = 0;
     if (done && b.route !== route) {
       let same = 0;
-      while (route[same + 1] === b.route[same + 1]) same++;
+      while (same + 1 < route.length && route[same + 1] === b.route[same + 1]) same++;
       to = Math.min(to, same);
       if (all) b.out = to;
       if (b.out <= to) {

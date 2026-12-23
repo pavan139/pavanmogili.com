@@ -520,8 +520,9 @@ export const labGroups: LabGroup[] = [
       },
       {
         repo: 'agent-arena',
-        shows: 'The route is replanned around a new wall. D* Lite repairs the part that changed, and breadth-first search starts over.',
+        shows: 'The route is replanned around a new wall. D* Lite repairs the part that changed, and breadth-first search starts over. The counters add up the cells each one expands on this map.',
         what: 'It tests planning agents that use typed tools and update a route with D* Lite, with repeated breadth-first search as the reference.',
+        result: 'Across 156 map snapshots, D* Lite expanded 5,108 cells and breadth-first search expanded 13,193. D* Lite inspected more edges, 102,522 against 52,268.',
       },
     ],
   },

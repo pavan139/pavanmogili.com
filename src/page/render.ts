@@ -124,19 +124,27 @@ export function renderMeta(): string {
 /** A heading cut from solid letters. The value is how far it stands out, in ems. */
 const raise = (depth: number) => `data-raise="${depth}"`;
 
-/** The slot sizes in page.css, and the size of the still picture for each. */
-const STILL = { model: [1040, 900], l: [760, 560], m: [620, 480], s: [360, 240], wide: [1200, 330] } as const;
-type SlotSize = keyof typeof STILL;
+type SlotSize = 'model' | 'l' | 'm' | 's' | 'wide';
+/** The slot sizes in page.css, and of the still picture for each. The larger ones have a second picture for phones. */
+const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: readonly [w: number, h: number]]> = {
+  model: [1040, 900, [360, 670]],
+  l: [760, 560, [360, 420]],
+  m: [620, 480, [360, 320]],
+  s: [360, 240],
+  wide: [1200, 330, [360, 420]],
+};
 
 /**
  * Where an instrument stands. `rig` is its file in src/wall/rigs. The still picture is only
  * fetched when the page is not drawn in 3D (it is not displayed otherwise).
  */
 function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
-  const [w, h] = STILL[size];
+  const [w, h, phone] = STILL[size];
+  const img = `<img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">`;
+  const still = phone ? `<picture><source media="(max-width: 639px)" srcset="./stills/${rig}-phone.webp" width="${phone[0]}" height="${phone[1]}">${img}</picture>` : img;
   // (drawn or photographed, it is the same instrument: its description belongs to the slot)
   return `<div class="slot slot-${size}" data-rig="${rig}">
-      <img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
+      ${still}${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
     </div>`;
 }
 

@@ -60,12 +60,16 @@ if (rig) {
   const x = Math.max(0, box.x - m);
   const y = Math.max(0, box.y - m);
   const clip = { x, y, width: Math.min(w - x, box.width + m * 2), height: Math.min(h - y, box.height + m * 2) };
+  // (a frame takes a second or more here, and the camera would wait for a gap between them)
+  await page.evaluate(() => window.wall?.setPaused(true));
   await page.screenshot({ path: `${out}.png`, ...(has('window') ? {} : { clip }) });
 } else {
   for (const y of String(opt('scroll', '0')).split(',')) {
     await page.evaluate((v) => window.scrollTo({ top: v, behavior: 'instant' }), Number(y));
     await page.waitForTimeout(Number(opt('wait', 4000)));
+    await page.evaluate(() => window.wall?.setPaused(true));
     await page.screenshot({ path: `${out}-${y}.png`, fullPage: has('full') });
+    await page.evaluate(() => window.wall?.setPaused(false));
   }
 }
 console.log(await page.evaluate(() => ({ height: document.documentElement.scrollHeight, state: document.documentElement.className, built: [...document.querySelectorAll('.is-built')].map((e) => e.dataset.rig) })));

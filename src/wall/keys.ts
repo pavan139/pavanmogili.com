@@ -4,7 +4,7 @@
  * element underneath stays what it is, so the keyboard and screen readers work as always.
  */
 import { Group } from 'three';
-import { Builder, discard } from './build';
+import { Builder } from './build';
 import { Copies } from './parts';
 import { clamp, Spring } from './rig';
 import { LAYER, type Stage } from './stage';
@@ -145,7 +145,7 @@ export class Keys {
     });
     const n = this.keys.length;
     if (n && (!this.caps || this.caps.max < n)) {
-      for (const c of [this.caps, this.dark, this.light]) this.drop(c);
+      for (const c of [this.caps, this.dark, this.light]) c?.discard();
       const cap = new Builder();
       cap.slab(R * 2 + 6, R * 2 + 6, UP + 6, CAP, { r: R, bevel: 1.7, at: [0, 0, -UP - 6] });
       this.caps = this.add(cap, n, false);
@@ -154,8 +154,8 @@ export class Keys {
     }
     const m = this.faders.length;
     if (m && (!this.slots || this.slots.max < m)) {
-      this.drop(this.slots);
-      this.drop(this.knobs);
+      this.slots?.discard();
+      this.knobs?.discard();
       const slot = new Builder();
       slot.slab(12, 9, 2.4, M.ink, { r: 4.4, bevel: 0.8 });
       this.slots = this.add(slot, m, false);
@@ -174,11 +174,6 @@ export class Keys {
     }
     this.group.add(c);
     return c;
-  }
-  private drop(c: Copies | null): void {
-    if (!c) return;
-    discard(c.geometry);
-    c.removeFromParent();
   }
   private share(el: HTMLInputElement): number {
     const a = Number(el.min || 0);

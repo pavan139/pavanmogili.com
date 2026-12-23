@@ -70,6 +70,10 @@ Things that surprise:
   outline. Closer than that, holes are filled in.
 - `lathe` rounds over steps of up to about 28 degrees. Steeper ones are hard edges.
 - Polished steel beside something red looks red. Brushed steel does not.
+- A part that waits just below the surface of another one still stands in the way of the light and
+  leaves a thin line on white enamel. Parts that wait belong far behind the page, at z = -900.
+- Numbers that count up have no end on a page that stays open. A sign fits its text to its width, but
+  look at the instrument an hour in (`--t 3600`) once.
 - Red paint is a little less glossy than other paint, or it would look pink from the front.
 
 ## How they should look

@@ -85,7 +85,7 @@ for (const [label, opts] of [
 
     it('builds and draws every instrument', async () => {
       const names = await rigs(page);
-      assert.ok(names.length >= 31, `${names.length} instruments`);
+      assert.ok(names.length >= 33, `${names.length} instruments`);
       const failed = [];
       for (const name of names) {
         const state = await bring(page, name, 6);
@@ -99,6 +99,32 @@ for (const [label, opts] of [
       }
       assert.deepEqual(failed, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
+    });
+
+    it('keeps every label that is shown when the lettering runs out of room', async () => {
+      const r = await page.evaluate(() => {
+        const { labels } = window.wall.stage;
+        const place = (q) => q.placed && [q.u0, q.v0, q.u1, q.v1].join();
+        const shown = new Map([...labels.made.values()].filter((q) => q.users > 0).map((q) => [q, place(q)]));
+        const used = labels.used;
+        for (let i = 0; i < 5000; i++) labels.get(`revision ${i}`, 600, 0, 12).hold().drop();
+        // the spots of a row lie side by side, from end to end
+        let gaps = 0;
+        for (const { spots } of labels.shelves) {
+          let x = 0;
+          for (const q of spots) {
+            if (q.x !== x) gaps++;
+            x += q.w;
+          }
+          if (x !== 2048) gaps++;
+        }
+        return { used, shown: shown.size, moved: [...shown].filter(([q, at]) => !at || place(q) !== at).map(([q]) => q.text), gaps };
+      });
+      assert.ok(r.shown > 200, `${r.shown} labels are shown`);
+      assert.deepEqual(r.moved, []);
+      assert.equal(r.gaps, 0);
+      assert.ok(r.used < 0.6, `they take ${(r.used * 100).toFixed(0)}% of the room`);
+      await frames(page);
     });
 
     it('raised nothing on the page', async () => {

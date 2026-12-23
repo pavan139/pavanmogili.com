@@ -6,7 +6,7 @@
  * needs to know where it is.
  */
 import { Group, type Object3D } from 'three';
-import { Builder, discard, placed, type Ink, type Place } from './build';
+import { Builder, placed, type Ink, type Place } from './build';
 import type { Print } from './labels';
 import { Copies, Part } from './parts';
 import { LAYER, type Stage } from './stage';
@@ -164,6 +164,7 @@ export class Kit {
   private printed(b: Builder, on: Object3D): void {
     if (!b.prints) return;
     const p = new Part(b.prints.geometry(), this.stage.ink);
+    p.fixed = b.held;
     this.over(p, 15);
     on.add(p);
     this.made.push(p);
@@ -186,7 +187,7 @@ export class Kit {
     this.printed(this.still, this.root);
   }
   dispose(): void {
-    for (const m of this.made) discard(m.geometry);
+    for (const m of this.made) m.discard();
     this.root.removeFromParent();
   }
 }

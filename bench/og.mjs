@@ -37,6 +37,7 @@ await page.waitForSelector('html.is-solid [data-rig="model"].is-built', { state:
 await page.evaluate((s) => window.wall.skip('model', s), Number(opt('ahead', 12.4)));
 // until the letters and the instrument have risen from the page and a few frames are drawn
 await page.waitForFunction((n) => window.wall.frames > n, (await page.evaluate(() => window.wall.frames)) + 40, { timeout: 300_000 });
+await page.evaluate(() => window.wall.setPaused(true));
 await page.screenshot({ path: out });
 console.log(out, await page.evaluate(() => `${document.documentElement.scrollWidth}px wide`));
 await browser.close();
