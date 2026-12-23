@@ -108,34 +108,59 @@ export async function frames(page, n = 2) {
   await page.waitForFunction((to) => window.wall.frames >= to || (window.wall.wake(), false), from + n, { timeout: SLOW, polling: 60 });
 }
 
+/** Does something while the wall goes on without drawing: a frame takes half a second in software. */
+export async function undrawn(page, fn) {
+  await page.evaluate(() => (window.wall.draw = () => {}));
+  const r = await fn();
+  await page.evaluate(() => delete window.wall.draw);
+  return r;
+}
+
+/**
+ * Everything stands out of the wall at once, and a quarter of the pixels is drawn. (Whatever
+ * rises from the wall takes twenty frames.)
+ */
+export async function hurry(page) {
+  await page.evaluate(() => {
+    const { wall } = window;
+    for (const s of wall.slots) s.rise.set(1);
+    for (const r of wall.raised) r.settle();
+    wall.pace.scale = 0.5;
+    wall.stale = true;
+  });
+  await frames(page);
+}
+
 /** The names of the instruments on the page, in order. */
-export const rigs = (page) => page.evaluate(() => [...document.querySelectorAll('[data-rig]')].map((el) => el.dataset.rig));
+export const rigs = (page, sel = '[data-rig]') => page.evaluate((s) => [...document.querySelectorAll(s)].map((el) => el.dataset.rig), sel);
 
 /**
  * Brings an instrument to the middle of the window, waits until it is built, and runs it ahead
  * by some seconds, because a second of it takes far longer than that to draw in software.
  */
 export async function bring(page, name, ahead = 0) {
-  await page.evaluate((n) => {
-    const r = document.querySelector(`[data-rig="${n}"]`).getBoundingClientRect();
-    window.scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2, behavior: 'instant' });
-    window.wall.wake();
-  }, name);
-  await page.waitForFunction((n) => {
-    const s = window.wall.slots.find((q) => q.name === n);
-    return s && (s.state === 'ready' || s.state === 'failed');
-  }, name, { timeout: SLOW, polling: 100 });
-  const state = await page.evaluate(([n, s]) => {
-    const slot = window.wall.slots.find((q) => q.name === n);
-    if (slot.state === 'ready') {
-      // risen from the page, and at work
-      slot.rise.set(1);
-      slot.kit.root.scale.z = slot.kit.scale;
-      window.wall.skip(n, s);
-    }
-    return slot.state;
-  }, [name, ahead]);
-  await frames(page);
+  const state = await undrawn(page, async () => {
+    await page.evaluate((n) => {
+      const r = document.querySelector(`[data-rig="${n}"]`).getBoundingClientRect();
+      window.scrollTo({ top: scrollY + r.top + r.height / 2 - innerHeight / 2, behavior: 'instant' });
+      window.wall.wake();
+    }, name);
+    await page.waitForFunction((n) => {
+      const s = window.wall.slots.find((q) => q.name === n);
+      return s && (s.state === 'ready' || s.state === 'failed');
+    }, name, { timeout: SLOW, polling: 60 });
+    return page.evaluate(([n, s]) => {
+      const slot = window.wall.slots.find((q) => q.name === n);
+      if (slot.state === 'ready') {
+        // risen from the page, and at work
+        slot.rise.set(1);
+        slot.kit.root.scale.z = slot.kit.scale;
+        window.wall.skip(n, s);
+      }
+      return slot.state;
+    }, [name, ahead]);
+  });
+  await frames(page, 1);
   return state;
 }
 

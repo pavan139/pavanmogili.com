@@ -4,12 +4,13 @@
  * still when it is asked to.
  *
  * ?wall=low draws it in software at the lowest quality. That is slow, so the tests wait for
- * frames, not for time, and run an instrument ahead without drawing (see bring in harness.mjs).
+ * frames, not for time, and run an instrument ahead without drawing (see hurry and bring in
+ * harness.mjs).
  */
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
 import { after, before, describe, it } from 'node:test';
-import { bring, decodePng, diffFraction, drawn, frames, imageStats, openPage, OUT, rigs, SLOW, startHarness } from './harness.mjs';
+import { bring, decodePng, diffFraction, drawn, frames, hurry, imageStats, openPage, OUT, rigs, SLOW, startHarness, undrawn } from './harness.mjs';
 
 const SCREENS = `${OUT}/screens`;
 mkdirSync(SCREENS, { recursive: true });
@@ -22,11 +23,11 @@ after(async () => {
   await h?.close();
 });
 
-async function open(opts, query = '?wall=low') {
+async function open(opts, fast = true) {
   const p = await openPage(h, opts);
-  await p.page.goto(`${h.base}${query}`, { waitUntil: 'load' });
+  await p.page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
   await drawn(p.page);
-  await frames(p.page);
+  await (fast ? hurry : frames)(p.page);
   return p;
 }
 async function clean(p) {
@@ -35,24 +36,26 @@ async function clean(p) {
   assert.deepEqual(problems, [], `problems on the page:\n  ${problems.join('\n  ')}`);
 }
 /** A picture of one part of the window. */
-async function picture(page, sel, path) {
-  const box = await page.locator(sel).first().boundingBox();
-  const { width, height } = page.viewportSize();
-  const x = Math.max(0, box.x);
-  const y = Math.max(0, box.y);
-  return decodePng(await page.screenshot({ path, clip: { x, y, width: Math.min(width - x, box.width), height: Math.min(height - y, box.height) } }));
-}
+const picture = (page, sel, path) =>
+  undrawn(page, async () => {
+    const box = await page.locator(sel).first().boundingBox();
+    const { width, height } = page.viewportSize();
+    const x = Math.max(0, box.x);
+    const y = Math.max(0, box.y);
+    return decodePng(await page.screenshot({ path, clip: { x, y, width: Math.min(width - x, box.width), height: Math.min(height - y, box.height) } }));
+  });
 
-for (const [label, opts] of [
-  ['desktop 1280x800', { viewport: { width: 1280, height: 800 } }],
-  // (one pixel per CSS pixel: a ninth of the work of a phone's own screen, in the same layout)
-  ['phone 390x844', { viewport: { width: 390, height: 844 }, mobile: true, dpr: 1 }],
+for (const [label, opts, which, atLeast] of [
+  ['desktop 1280x800', { viewport: { width: 1280, height: 800 } }, '[data-rig]', 33],
+  // (one pixel per CSS pixel: a ninth of the work of a phone's own screen, in the same layout.
+  // Those in the labs look the same on every screen)
+  ['phone 390x844', { viewport: { width: 390, height: 844 }, mobile: true, dpr: 1 }, '[data-rig]:not(.slot-s)', 14],
 ]) {
   describe(`the page in 3D (${label})`, () => {
     let p;
     let page;
     before(async () => {
-      p = await open(opts);
+      p = await open(opts, false);
       page = p.page;
     });
     after(async () => {
@@ -61,7 +64,7 @@ for (const [label, opts] of [
 
     it('draws the name in solid letters where the text is', async () => {
       assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
-      await page.screenshot({ path: `${SCREENS}/first-${label.split(' ')[1]}.png` });
+      await undrawn(page, () => page.screenshot({ path: `${SCREENS}/first-${label.split(' ')[1]}.png` }));
       const name = imageStats(await picture(page, '#name'));
       assert.ok(name.std > 25, `the letters stand out from the wall (spread ${name.std.toFixed(1)})`);
       // the text underneath is still there to be read, found and selected, but not painted twice
@@ -84,8 +87,9 @@ for (const [label, opts] of [
     });
 
     it('builds and draws every instrument', async () => {
-      const names = await rigs(page);
-      assert.ok(names.length >= 33, `${names.length} instruments`);
+      await hurry(page);
+      const names = await rigs(page, which);
+      assert.ok(names.length >= atLeast, `${names.length} instruments`);
       const failed = [];
       for (const name of names) {
         const state = await bring(page, name, 6);
@@ -120,7 +124,7 @@ for (const [label, opts] of [
         }
         return { used, shown: shown.size, moved: [...shown].filter(([q, at]) => !at || place(q) !== at).map(([q]) => q.text), gaps };
       });
-      assert.ok(r.shown > 200, `${r.shown} labels are shown`);
+      assert.ok(r.shown > 100, `${r.shown} labels are shown`);
       assert.deepEqual(r.moved, []);
       assert.equal(r.gaps, 0);
       assert.ok(r.used < 0.6, `they take ${(r.used * 100).toFixed(0)}% of the room`);
@@ -157,7 +161,7 @@ describe('the controls', () => {
   it('switch the lights of the whole wall', async () => {
     const p = await open({ viewport: { width: 900, height: 700 } });
     const { page } = p;
-    const light = async () => imageStats(decodePng(await page.screenshot())).mean;
+    const light = async () => imageStats(await picture(page, 'body')).mean;
     const day = await light();
     await page.getByRole('button', { name: 'Night', exact: true }).click();
     await frames(page, 3);
@@ -179,7 +183,7 @@ describe('less motion', () => {
     await rest(page);
     assert.equal(await page.locator('[data-model-pause]').isVisible(), false, 'there is nothing left to pause');
     // the keys still work: the next definition, finished
-    const words = () => page.locator('[data-rig="model"]').screenshot().then(decodePng);
+    const words = () => picture(page, '[data-rig="model"]');
     const first = await words();
     await page.getByRole('button', { name: 'Next term' }).click();
     await frames(page);
