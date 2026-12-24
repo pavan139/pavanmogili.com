@@ -104,7 +104,7 @@ export function renderMeta(): string {
   <meta property="og:title" content="${esc(site.ogTitle)}">
   <meta property="og:description" content="${esc(site.ogDescription)}">
   <meta property="og:image" content="${site.ogImage}">
-  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${esc(site.ogImageAlt)}">
@@ -232,7 +232,7 @@ function hero(): string {
 
 /** The sign that asks whether the page may be heard. src/main.ts has it let down once the wall stands. */
 function offerSign(): string {
-  return `<section class="offer" role="dialog" aria-labelledby="offer-title" aria-describedby="offer-text" data-offer hidden>
+  return `<section class="offer" aria-labelledby="offer-title" aria-describedby="offer-text" data-offer hidden>
     <p class="visually-hidden" id="offer-title">${esc(offer.title)}</p>
     <p class="visually-hidden" id="offer-text" data-lines="${esc(offer.lines.join('|'))}">${esc(offer.text)}</p>
     <button type="button" data-offer-yes>${esc(offer.yes)}</button>

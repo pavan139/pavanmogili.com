@@ -168,6 +168,25 @@ input {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* goes through the parts of an instrument: seen once the keyboard has come to it */
+[data-parts] {
+  /* (there is more to see than the button) */
+  scroll-margin-bottom: 60vh;
+}
+[data-parts]:focus-visible {
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: auto;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  clip-path: none;
+  background: var(--ink);
+  color: var(--wall);
+  font: 600 0.9375rem/1 var(--font);
+}
 .skip {
   position: fixed;
   left: 12px;
@@ -241,6 +260,8 @@ input {
 .offer {
   position: absolute;
   z-index: 2;
+  /* (until it hangs there, whatever is under it can be pressed) */
+  pointer-events: none;
   top: max(24px, calc((100svh - var(--bar-h) - 492px) / 2));
   left: calc(50% - 190px);
   width: 380px;
@@ -417,8 +438,9 @@ input {
   min-width: 2.9rem;
 }
 /* A phone has room for three of the four. The link is also in the text below, so it makes way for
-   the switches where there are some; on the smallest phones the sound does as well. (In em, here and
-   below: with a larger default size of type there is less room.) */
+   the switches where there are some; on the smallest phones the sound does as well, but once
+   something is to be heard it takes the place of the lights. (In em, here and below: with a larger
+   default size of type there is less room.) */
 @media (max-width: 26.8125em) {
   .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-link {
     display: none;
@@ -434,7 +456,8 @@ input {
   }
 }
 @media (max-width: 21.9375em) {
-  .bar-sound,
+  :root:not([data-loud]) .bar-sound,
+  :root[data-loud] .bar-lights,
   .bar-link {
     display: none;
   }
@@ -473,7 +496,7 @@ input {
     justify-content: space-between;
     gap: 0 8px;
   }
-  .sections li:nth-child(5) {
+  .sections li:nth-child(4) {
     display: none;
   }
 }
@@ -945,6 +968,11 @@ figure figcaption {
 .is-flat .still,
 .is-failed .still {
   display: block;
+}
+/* (a picture has no parts to go through) */
+.is-flat [data-parts],
+.is-failed [data-parts] {
+  display: none;
 }
 /* (not "until the script has run": the browser would fetch pictures that are never shown) */
 @media (scripting: none) {
@@ -1629,6 +1657,10 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
   }
+  /* (or its column would be as wide as the picture's file) */
+  .portrait {
+    width: 352px;
+  }
   .closing {
     grid-column: 1 / -1;
     text-align: right;
@@ -1672,11 +1704,24 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
   .skip,
   .closing,
   .ask-form,
-  .ask-examples {
+  .ask-examples,
+  .offer {
     display: none;
+  }
+  /* (what stands there at this moment only makes sense beside the moving picture) */
+  .says,
+  .tells {
+    display: none !important;
+  }
+  .is-told > figcaption {
+    opacity: 1;
   }
   .page {
     background: none !important;
+  }
+  /* (the sign for the sound cuts itself a place out of the words) */
+  .hero {
+    clip-path: none !important;
   }
   :root:root,
   .topic-dark {

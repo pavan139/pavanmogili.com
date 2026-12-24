@@ -192,11 +192,24 @@ class Offer implements Rig {
     this.gone = this.t + after;
     this.answered.t = this.t;
     this.answered.at = performance.now();
+    // (nothing is moved out of sight, so whoever has scrolled away from it would keep it)
+    this.timer = window.setTimeout(() => this.finish(), (after + RISES) * 1000 + 300);
     this.kit.wake();
   }
+  private timer = 0;
+  /** It is out of the window: the page is whole again. */
+  private finish(): void {
+    if (this.done) return;
+    this.done = true;
+    clearTimeout(this.timer);
+    if (this.over) this.over.style.clipPath = '';
+    this.kit.slot!.dispatchEvent(new Event('gone', { bubbles: true }));
+  }
+  /** It hangs in its place. Only then is it in the way of what is written behind it. */
+  private there = false;
   /** A press on the loudspeaker is a "yes" too. */
   press(x: number, y: number): void {
-    if (Math.hypot(x, y - this.my) < this.rim + 24) this.spots[0]?.el.click();
+    if (this.there && Math.hypot(x, y - this.my) < this.rim + 24) this.spots[0]?.el.click();
   }
 
   /** Where the ball is, this long after it was let go: how far out, how far round, and in which groove. */
@@ -235,12 +248,12 @@ class Offer implements Rig {
     const down = since(t, 0.15, 2.1);
     const up = this.gone < 0 ? 0 : since(t, this.gone, this.gone + RISES);
     this.drop = (1 - down) * (h + 420) + up * (h + 620);
-    if (up === 1 && !this.done) {
-      this.done = true;
-      if (this.over) this.over.style.clipPath = '';
-      this.kit.slot!.dispatchEvent(new Event('gone', { bubbles: true }));
+    if (up === 1) {
+      this.finish();
       return false;
     }
+    const there = down > 0.98 && this.gone < 0;
+    if (there !== this.there) this.kit.slot!.style.pointerEvents = (this.there = there) ? 'auto' : '';
 
     // the rings: a slow wave while it waits, then the ripple, and the funnel
     const n = this.rings.length;
@@ -377,6 +390,8 @@ class Offer implements Rig {
   private was = '';
 
   dispose(): void {
+    clearTimeout(this.timer);
+    this.kit.slot!.style.pointerEvents = '';
     if (this.over) this.over.style.clipPath = '';
   }
 }

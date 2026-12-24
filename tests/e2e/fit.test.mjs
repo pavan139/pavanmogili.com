@@ -10,7 +10,7 @@
  *  - One margin. The bar's name, the headline, the section titles, the projects and the footer
  *    all begin on it, to the pixel.
  *  - Type is never small (14px at the least), and everything to tap is 44px high or more, or
- *    has its line to itself.
+ *    has its line to itself. The way to get in touch is always at the upper edge of the window.
  *
  * On a laptop the first window also holds the whole of the first instrument, down to the rail it
  * writes on.
@@ -27,6 +27,7 @@ const SIZES = [
   { name: 'a phone', width: 390, height: 844, mobile: true },
   { name: 'a large phone', width: 430, height: 932, mobile: true },
   { name: 'a tablet', width: 768, height: 1024, mobile: true },
+  { name: 'half a desktop', width: 900, height: 1000, mobile: false },
   { name: 'a tablet on its side', width: 1024, height: 768, mobile: true },
   { name: 'a large tablet on its side', width: 1180, height: 820, mobile: true },
   { name: 'a small laptop', width: 1280, height: 720, mobile: false },
@@ -111,6 +112,7 @@ const measure = (page) =>
       lefts: left(`.bar-name, .name, ${beside ? '' : `${words}, `}.section:not(.contact) > .title, .section > .intro, .station, .path, .tools, .labs-list, .ask-form, .contact > :first-child, .footer p`),
       column: beside ? { from: role.left, name: big.right, lefts: left(words) } : null,
       tools: document.querySelector('.bar-tools').getBoundingClientRect().right,
+      contact: ((el) => shown(el) && el.getBoundingClientRect().right <= innerWidth)(document.querySelector('.sections [href="#contact"]')),
       lines: lines.length,
       touching,
       small: [...small],
@@ -127,7 +129,12 @@ describe('fit', () => {
       const p = await openPage(h, { viewport: { width, height }, mobile, dpr: 1 });
       const { page } = p;
       await page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
-      await page.evaluate(() => document.fonts.ready);
+      // (a picture that has not come yet has no width to push anything with)
+      await page.evaluate(async () => {
+        const portrait = document.querySelector('.portrait img');
+        portrait.loading = 'eager';
+        await Promise.all([portrait.decode(), document.fonts.ready]);
+      });
       const m = await measure(page);
       assert.ok(m.lines > 200, `the whole page is measured (${m.lines} lines)`);
       assert.ok(m.scroll <= width + 1, `the page is ${m.scroll}px wide in a window of ${width}px`);
@@ -144,6 +151,7 @@ describe('fit', () => {
         assert.deepEqual(m.column.lefts.filter(([, x]) => !near(x, m.column.from)), [], 'not in the column beside the name');
       }
       assert.ok(near(m.tools, width - m.margin), `the bar ends at ${m.tools}, not on the margin`);
+      assert.ok(m.contact, 'the link to the contact is not among the sections');
       assert.deepEqual(await p.collect(), []);
       await p.close();
     });

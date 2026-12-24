@@ -28,6 +28,9 @@ const WALLS = ['1b1c1f', 'dfe1e3'];
 /** width of the small picture, and how good it is */
 const SMALL = [780, 0.42];
 const QUALITY = 0.62;
+/** the largest a file may get, in KB (tests/budgets.json allows a little more): beyond it, it is
+    encoded again with less */
+const LARGEST = 190;
 const OUT = 'public/stills';
 
 const base = await startServer();
@@ -67,7 +70,7 @@ for (const { file, name, phone, w, h } of list) {
     );
   }
   const files = await page.evaluate(
-    async ([[[a, wallA], [b, wallB]], sizes]) => {
+    async ([[[a, wallA], [b, wallB]], sizes, largest]) => {
       const pixels = async (url) => {
         const img = new Image();
         img.src = url;
@@ -103,14 +106,15 @@ for (const { file, name, phone, w, h } of list) {
         const g = d.getContext('2d');
         g.imageSmoothingQuality = 'high';
         g.drawImage(c, 0, 0, d.width, d.height);
-        const blob = await d.convertToBlob({ type: 'image/webp', quality });
+        let blob = await d.convertToBlob({ type: 'image/webp', quality });
+        for (let q = quality - 0.04; blob.size > largest * 1024 && q > 0.3; q -= 0.04) blob = await d.convertToBlob({ type: 'image/webp', quality: q });
         let s = '';
         for (const x of new Uint8Array(await blob.arrayBuffer())) s += String.fromCharCode(x);
         files.push(btoa(s));
       }
       return files;
     },
-    [shots, [[0, QUALITY], ...(sketches.includes(file) ? [SMALL] : [])]],
+    [shots, [[0, QUALITY], ...(sketches.includes(file) ? [SMALL] : [])], LARGEST],
   );
   files.forEach((f, i) => {
     const data = Buffer.from(f, 'base64');

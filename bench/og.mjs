@@ -1,7 +1,7 @@
 /**
- * Draws the picture shown when someone shares a link to the site (public/og.png, 1200 x 630):
+ * Draws the picture shown when someone shares a link to the site (public/og.jpg, 1200 x 630):
  *
- *   node bench/og.mjs [out] [--ahead 12.4] [--day]
+ *   node bench/og.mjs [out] [--ahead 13] [--day]
  *
  * It is the first screen of the page in 3D, cut down to what can still be read at the size of a
  * link preview: the name, the role and the instrument.
@@ -12,7 +12,7 @@ import { startServer } from './shoot.mjs';
 const { chromium } = createRequire(import.meta.url)('playwright-core');
 const args = process.argv.slice(2);
 const opt = (n, d) => (args.includes(`--${n}`) ? args[args.indexOf(`--${n}`) + 1] : d);
-const out = args[0]?.startsWith('--') || !args[0] ? 'public/og.png' : args[0];
+const out = args[0]?.startsWith('--') || !args[0] ? 'public/og.jpg' : args[0];
 
 const css = `
   :root { --bar-h: 0px; --m: 56px; }
@@ -35,11 +35,12 @@ await page.goto(new URL('/?wall=high', base).href, { waitUntil: 'domcontentloade
 await page.addStyleTag({ content: css });
 if (args.includes('--day')) await page.evaluate(() => document.querySelector('[data-lights]').click());
 await page.waitForSelector('html.is-solid [data-rig="model"].is-built', { state: 'attached', timeout: 120_000 });
-await page.evaluate((s) => window.wall.skip('model', s), Number(opt('ahead', 12.4)));
+await page.evaluate((s) => window.wall.skip('model', s), Number(opt('ahead', 13)));
 // until the letters and the instrument have risen from the page and a few frames are drawn
 await page.waitForFunction((n) => window.wall.frames > n, (await page.evaluate(() => window.wall.frames)) + 40, { timeout: 300_000 });
 await page.evaluate(() => window.wall.setPaused(true));
-await page.screenshot({ path: out });
+// (a PNG would be three times as large, and some apps leave out a picture of that size)
+await page.screenshot(out.endsWith('.jpg') ? { path: out, type: 'jpeg', quality: 92 } : { path: out });
 console.log(out, await page.evaluate(() => `${document.documentElement.scrollWidth}px wide`));
 await browser.close();
 process.exit(0);

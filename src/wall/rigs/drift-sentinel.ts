@@ -315,7 +315,7 @@ function build(k: Kit): Rig {
   const penIs = k.tell({ x: 91, y: STRIP.y, z: 28, w: 40, h: 22, name: 'Mean', plain: 'How far the average of the latest data has moved from the reference.', exact: 'A change of variance with the same mean may be missed' });
   k.tell({ x: WHEEL.x, y: WHEEL.y, z: 20, w: 78, h: 78, name: 'Counter', plain: 'It counts looks outside the band, and only those in a row.', exact: 'Consecutive positive looks; one look inside sets it to 0' });
   k.tell({ x: 72, y: PUSHER.y, z: 20, w: 60, h: 20, name: 'Pusher', plain: 'One stroke for each look outside the band moves the counter on by one.', exact: 'Look j spends 6 / (pi^2 j^2) of the error budget' });
-  k.tell({ x: WHEEL.x + 12, y: POST.y - 14, z: 36, w: 56, h: 52, name: 'Signal', plain: 'The arm goes up when an alert opens, and down when it closes.', exact: 'Saved run: 24 of 24 mean shifts found, 24 steady runs with no alert' });
+  k.tell({ x: WHEEL.x + 12, y: POST.y - 14, z: 36, w: 56, h: 52, name: 'Signal', plain: 'The arm goes up when an alert opens, and down when it closes.', exact: 'Saved run: 24 of 24 mean shifts found; no alert in 24 steady runs (95% interval up to 0.138)' });
   k.tell({ x: -88, y: -93, z: 23, w: 168, h: 32, name: 'Status', plain: 'After an alert the monitor waits a little before it counts again.', exact: 'States: open, resolve, cooldown; the budget is never reset' });
 
   return {

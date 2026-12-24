@@ -375,8 +375,10 @@ void main() {
   // The edge between two faces is cut bright, down to the bare metal (see build.ts for the marks).
   // Red and brass keep their color there.
   vec2 e0 = vUv, e1 = vUv - vec2(1., 0.), e2 = vUv - vec2(0., 1.);
-  float cut = step(.5, metal) * smoothstep(.008, .05, min(dot(e0, e0), min(dot(e1, e1), dot(e2, e2))));
   float top = max(base.r, max(base.g, base.b)), low = min(base.r, min(base.g, base.b));
+  float cut = step(.5, metal) * smoothstep(.008, .05, min(dot(e0, e0), min(dot(e1, e1), dot(e2, e2))));
+  // (not on dark letters that stand on a bright wall: the edge would eat into them. Only letters are this little of a metal.)
+  cut *= max(step(.82, metal), smoothstep(.02, .3, top));
   float hue = smoothstep(.3, .6, (top - low) / max(top, .001));
   base = mix(base, vec3(.52, .53, .55), cut * (1. - .85 * hue));
   rough = mix(rough, .16, cut);

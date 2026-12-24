@@ -220,8 +220,8 @@ function build(k: Kit): Rig {
     releaseIs.x = x;
 
     if (at > BACK) k.say('Everything goes back, and the test starts again.');
-    else if (at > OPEN) k.say('The gate opens, and the release may go out.');
-    else if (caught === PINS) k.say('All 128 are caught, so the check itself works.');
+    else if (at > OPEN) k.say('The gate opens, and the next version may go to the check.');
+    else if (caught === PINS) k.say('All 128 are caught, so the check can be used on a new version.');
     else if (at > RUN * 0.72) k.say('The last planted faults are on their way to the check.');
     else if (at > RUN * 0.42) k.say('The check has to find every one. A single miss would count.');
     else k.say('Faults are planted on purpose, one type after another.');
@@ -233,7 +233,7 @@ function build(k: Kit): Rig {
   k.tell({ x: -130, y: 0, z: PLANTER + 5, w: 78, h: 25, name: 'Planting', plain: 'A correct run of the agent is changed in one place, so the right verdict is known.', exact: 'Faults go into a deterministic agent that makes no model calls' });
   k.tell({ x: 8, y: 0, z: AXLE + 12, w: 77, h: 25, name: 'The check', plain: 'It looks at the answer and at every step on the way to it.', exact: 'Grades answer, tool, call ID and evidence in the trace' });
   k.tell({ x: COLUMN, y: 86, z: 29, w: 114, h: 52, name: 'Counter', plain: 'How many of the planted faults the check has found in this round.', exact: '128 of 128, and 21 of 21 unchanged baseline cases pass' });
-  k.tell({ x: COLUMN, y: 8, z: 24, w: 40, h: 88, name: 'Gate', plain: 'A new version of the agent may only go out when nothing was missed.', exact: 'Exit status 1 blocks the release in CI' });
+  k.tell({ x: COLUMN, y: 8, z: 24, w: 40, h: 88, name: 'Gate', plain: 'It stays shut until the check has caught every planted fault.', exact: 'In CI, a version that breaks a case ends with exit status 1' });
   const releaseIs = k.tell({ x: BLOCK.from, y: LANE, z: 29, w: BLOCK.w, h: BLOCK.h, name: 'The release', plain: 'The next version of the agent. It waits for the check.', exact: 'Missing cases block it as well' });
 
   return {

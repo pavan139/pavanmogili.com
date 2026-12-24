@@ -44,7 +44,7 @@ function build(k: Kit): Rig {
   const track = k.copies(
     n,
     (b) => {
-      b.prism(rackOutline(-long / 2 - pitch / 2, long / 2 - pitch / 2, module, 7 * u), 6.5 * u, M.steel, { at: [R, 0, 3.5 * u], rot: [0, 0, Math.PI / 2], bevel: Math.min(0.7, 0.8 * u) });
+      b.prism(rackOutline(-long / 2 - pitch / 2, long / 2 - pitch / 2, module, 7 * u), 6.5 * u, M.steel, { at: [R, 0, 3.5 * u], rot: [0, 0, Math.PI / 2], bevel: u < 0.6 ? 0 : Math.min(0.7, 0.8 * u) });
       b.rod([-18 * u, -long / 2, 7.5 * u], [-18 * u, long / 2, 7.5 * u], 2.3 * u, M.rod, { segs: 12 });
       // its foot, screwed to the wall
       b.slab(46 * u, 12 * u, 3.2 * u, M.black, { at: [1 * u, 0, 0], r: 2 * u, bevel: 0.7 });

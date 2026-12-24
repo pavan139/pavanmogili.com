@@ -848,7 +848,7 @@ async function build(k: Kit): Promise<Rig> {
     let text = `${written + added()} ${written + added() === 1 ? 'token' : 'tokens'} so far, in ${strokes + 1} ${strokes ? 'passes' : 'pass'} of the larger model.`;
     if (t < at.press) text = `The small model drafts ${COUNT[n]} ${n === 1 ? 'token' : 'tokens, one after the other'}.`;
     else if (t < at.lift + 0.3) text = n === 1 ? 'The larger model checks the draft in one pass.' : `The larger model checks ${n === 2 ? 'both' : `all ${COUNT[n]}`} in one pass.`;
-    else if (t < at.own) text = kept === 0 ? 'The larger model would have written none of them.' : kept === n ? 'The larger model agrees with every draft. All are kept.' : `The larger model agrees with the first ${kept === 1 ? 'one' : COUNT[kept]}. ${n - kept === 1 ? 'The last one goes' : 'The rest go'}.`;
+    else if (t < at.own) text = kept === 0 ? (n === 1 ? 'The larger model does not agree with it, so it goes.' : 'The larger model does not agree with the first one, so all of them go.') : kept === n ? 'The larger model agrees with every draft. All are kept.' : `The larger model agrees with the first ${kept === 1 ? 'one' : COUNT[kept]}. ${n - kept === 1 ? 'The last one goes' : 'The rest go'}.`;
     else if (own >= 0 && t < at.rest + 0.4) text = kept < n ? 'It puts its own token, in red, in place of the wrong one.' : 'It adds one token of its own, in red.';
     if (text === line || now - spoken < STAND) return;
     k.say((line = text));

@@ -303,7 +303,7 @@ function build(k: Kit): Rig {
   for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + gateY, z: frontZ, w: bedW, h: row.gate + (small ? 6 : 8), name: 'Gate', plain: 'A steel bar with gaps. Closed, it stands between the plugs and their sockets.', exact: 'No tool answers before the connection is approved' });
   for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + restY + row.lift / 2 - row.h / 2, z: frontZ, w: bedW, h: row.h + row.lift, name: 'Plugs', plain: 'Each plug is one tool that the assistant can use once it is connected.', exact: '32 tools on a Model Context Protocol (MCP) server' });
   for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + camY, z: barZ, w: bedW, h: row.disk * 2 + 4, name: 'Cams and rods', plain: 'The rod turns every cam at once. Each cam lifts its plug a little after the last one.', exact: `Cranks in parallel: a cam lifts over ${RISE}°, the last one ${LATER}° later` });
-  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'It turns the first crank. When the gates are shut it feels the stop and turns back.', exact: 'One motor and 36 cranks' });
+  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'It turns one crank, and the rods turn the others. When the gates are shut it feels the stop and turns back.', exact: 'One motor and 36 cranks' });
   k.tell({ x: right - (small ? 51 : 79), y: headY, z: bed + 26, w: small ? 62 : 84, h: small ? 18 : 24, name: 'Counter', plain: 'How many of the tools are connected now.', exact: 'One approval covers all 32' });
 
   // ------------------------------------------------------------------ its state

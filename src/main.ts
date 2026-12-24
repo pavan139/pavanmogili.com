@@ -62,26 +62,39 @@ choice(motion, '(prefers-reduced-motion: reduce)', ['Pause', 'Play'], ['Pause al
 // Off on every visit until somebody asks for it (and only shown when there is something to hear)
 const sound = document.querySelector<HTMLButtonElement>('[data-sound]');
 let loud = false;
+function setLoud(on: boolean): void {
+  loud = on;
+  html.toggleAttribute('data-loud', on);
+  if (sound) [sound.textContent, sound.ariaLabel] = on ? ['Mute', 'Mute all sound'] : ['Sound', 'Turn sound on'];
+}
 sound?.addEventListener('click', () => {
-  loud = !loud;
-  sound.textContent = loud ? 'Mute' : 'Sound';
-  sound.ariaLabel = loud ? 'Mute all sound' : 'Turn sound on';
+  setLoud(!loud);
   wall?.setSound(loud);
-  if (loud) yes?.click();
+  if (loud) answer(true);
 });
 
 // Once in each visit a sign comes down and asks (src/wall/rigs/offer.ts)
-const yes = offer?.querySelector<HTMLButtonElement>('[data-offer-yes]');
-yes?.addEventListener('click', () => !loud && sound?.click());
+offer?.querySelector('[data-offer-yes]')?.addEventListener('click', () => !loud && sound?.click());
 offer?.addEventListener('gone', () => {
+  const pressed = offer.contains(document.activeElement);
   offer.hidden = true;
+  // (whoever answered with the keyboard goes on from here, not from the top of the page)
+  if (pressed) document.querySelector<HTMLElement>('#main')?.focus({ preventScroll: true });
   // (once the picture is drawn in which it left)
   setTimeout(() => wall?.remove(offer));
 });
-const no = () => offer && !offer.hidden && offer.querySelector<HTMLButtonElement>('[data-offer-no]')?.click();
-addEventListener('keydown', (e) => e.key === 'Escape' && no());
-// (whoever goes on with something else has answered too)
-addEventListener('pointerdown', (e) => !(e.target as Element).closest('[data-offer], [data-sound]') && no(), { passive: true });
+/** Answers it for the visitor. A sign whose file has not come yet is called back. */
+function answer(yes: boolean): void {
+  if (!offer || offer.hidden) return;
+  if (offer.classList.contains('is-built')) return offer.querySelector<HTMLButtonElement>(yes ? '[data-offer-yes]' : '[data-offer-no]')?.click();
+  offer.hidden = true;
+  wall?.remove(offer);
+}
+addEventListener('keydown', (e) => e.key === 'Escape' && answer(false));
+// (whoever goes on with something else has answered too: with a press, by reading on, or with the keyboard)
+addEventListener('pointerdown', (e) => !(e.target as Element).closest('[data-offer], [data-sound]') && answer(false), { passive: true });
+addEventListener('scroll', () => scrollY > innerHeight && answer(false), { passive: true });
+addEventListener('focusin', (e) => (e.target as Element).closest('main') && !(e.target as Element).closest('[data-offer]') && answer(false));
 function ask(): void {
   if (!offer || !wall || loud || still || sound?.hidden !== false) return;
   // (not to somebody who is already reading on, nor where there is no room for it)
@@ -118,6 +131,9 @@ async function solid(canvas: HTMLCanvasElement): Promise<void> {
   // (from now on the visitor's own colors count, and a drawing would not follow them)
   matchMedia('(forced-colors: active)').addEventListener('change', (e) => e.matches && giveUp('forced-colors'));
   sketch();
+  // (a file that never comes: pictures are better than empty places. A tab in the background waits)
+  let left = PATIENCE;
+  if (!pinned) late = window.setInterval(() => !document.hidden && --left <= 0 && giveUp('too-late'), 1000);
   // (the page asks for this file by itself, see vite.config.ts, so it is already on its way)
   const { Wall, ahead } = await import('./wall/page');
   if (scrollY < innerHeight) {
@@ -128,9 +144,10 @@ async function solid(canvas: HTMLCanvasElement): Promise<void> {
   await document.fonts.ready;
   if (html.classList.contains('is-flat')) return;
   canvas.hidden = false;
-  wall = new Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp });
+  wall = new Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp, silent: () => setLoud(false) });
   canvas.addEventListener('webglcontextlost', () => wall && giveUp('context-lost'));
   await wall.start();
+  clearInterval(late);
   if (html.classList.contains('is-flat')) return;
   if (motion) motion.hidden = false;
   if (sound && 'AudioContext' in window) sound.hidden = false;
@@ -139,6 +156,9 @@ async function solid(canvas: HTMLCanvasElement): Promise<void> {
   if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 1200);
 }
 
+/** seconds in which somebody looks at the page and nothing is drawn yet: after this many, it stays flat */
+const PATIENCE = 20;
+let late = 0;
 /** ms after which a slow line or a slow machine gets a small picture of the first instrument */
 const LATE = 1600;
 /** A picture stands in for the first instrument until it is there itself (see .sketch in page.css). */
@@ -159,6 +179,7 @@ function sketch(): void {
 
 /** Still pictures, for good: there is no graphics hardware, or it is too slow, or it gave up. */
 function giveUp(why: string): void {
+  clearInterval(late);
   const was = wall;
   wall = null;
   was?.end();

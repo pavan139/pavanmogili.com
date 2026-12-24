@@ -65,7 +65,8 @@ const PAINT = {
     { cap: HUE.white, light: false },
   ],
   red: [
-    { cap: HUE.red, light: true },
+    // (daylight brightens it, and its print is white)
+    { cap: 0xa8230d, light: true },
     { cap: HUE.red, light: true },
   ],
 } as const;

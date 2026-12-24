@@ -242,11 +242,11 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what they are, for whoever points at them
   const five = small ? { x: 0, y: cells[2]!.y, z: cellZ + 9, w: W - 6, h: 62 } : { x: W / 2 - 77, y: -4, z: 26, w: 146, h: 296 };
   const last = small ? { ...cells[NEAREST]!, z: cellZ + 9, w: cellW, h: 20 } : { x: W / 2 - 77, y: cells[NEAREST]!.y, z: 34, w: 146, h: 30 };
-  k.tell({ x: 0, y: barY, z: barZ + barH / 2, w: barW, h: barH - 4, name: 'The question', plain: 'What somebody asks. It is turned into numbers, and so gets a place on the map.', exact: `An embedding of ${data.dims} dimensions, set to length 1` });
+  k.tell({ x: 0, y: barY, z: barZ + barH / 2, w: barW, h: barH - 4, name: 'The question', plain: 'What somebody asks. It is turned into numbers, and so gets a place on the map.', exact: `Latent semantic analysis: TF-IDF and SVD, ${data.dims} dimensions, length 1` });
   k.tell({ x: field.x, y: rail.screw - 8 * u, z: rail.z, w: field.w - 20, h: 34 * u, name: 'Long screw', plain: 'It turns, and the bridge moves left or right to where the question belongs.', exact: 'Lead screw with three starts: one lead for each turn' });
-  k.tell({ ...five, name: 'Five nearest', plain: 'The passages closest in meaning to the question. The model gets these to read.', exact: 'Top 5 by cosine similarity, 1 is the same direction' });
+  k.tell({ ...five, name: 'Five nearest', plain: 'The passages most similar to the question. The model gets these to read.', exact: 'Top 5 by cosine similarity, 1 is the same direction' });
   k.tell({ ...last, name: 'Where from', plain: 'Every passage comes from the description of one of the projects on this page.', exact: `${n} passages from ${names.length} READMEs` });
-  const about = k.tell({ x: 0, y: 0, z: bridgeZ, w: 44 * u, h: 44 * u, name: 'Its place', plain: 'The question stands here, among the passages with a similar meaning.', exact: `${data.dims} dimensions, laid out in 3 with t-SNE` });
+  const about = k.tell({ x: 0, y: 0, z: bridgeZ, w: 44 * u, h: 44 * u, name: 'Its place', plain: 'The question stands here, among the passages most similar to it.', exact: `${data.dims} dimensions, laid out in 3 with t-SNE` });
 
   function ask(i: number): void {
     for (const f of questions[which]!.nearest) raised[f.i] = 0;

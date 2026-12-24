@@ -1,6 +1,6 @@
 # pavanmogili.com
 
-[![The first screen: the name in solid steel letters beside a language model built as a machine](public/og.png)](https://pavanmogili.com/)
+[![The first screen: the name in solid steel letters beside a language model built as a machine](public/og.jpg)](https://pavanmogili.com/)
 
 The personal site of Pavan Reddy Mogili: a one-page portfolio in which every section has a
 machine, drawn in 3D, that shows how a part of an LLM application behaves. The first one is a
@@ -114,7 +114,7 @@ sentences of the READMEs out of the search, and lists them with the reasons.
 
 After changing an instrument, run `node bench/motion.mjs <name>`, which finds parts that jerk,
 `node bench/listen.mjs <name>`, which says what is heard of it, and `npm run stills <name>` for its
-still picture. `node bench/og.mjs` draws `public/og.png`, the picture for link previews, from the
+still picture. `node bench/og.mjs` draws `public/og.jpg`, the picture for link previews, from the
 first screen. `node scripts/lighthouse.mjs` measures how the page opens.
 
 ## The copy
@@ -149,7 +149,7 @@ every string or style that breaks one.
    `dist/_headers`. It checks the page without JavaScript, without WebGL and with less motion;
    that every instrument is built and drawn at a desktop's size, and all but the labs at a phone's;
    the controls, the switches, the sound and the search; the page inside a sandboxed frame; and, at
-   ten sizes from a small phone to a large desktop, that no word is cut off or covered and every
+   twelve sizes from a small phone to a large desktop, that no word is cut off or covered and every
    edge is on the margin. Chrome is found through `CHROME_PATH`, or at `/usr/bin/google-chrome`.
 
 `npm run check:quick` stops after step 5.

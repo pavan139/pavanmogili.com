@@ -237,7 +237,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what the parts are
   k.tell({ x: FROM, y: BLOCK.foot + 12, z: 34, w: 50, h: 30, name: 'Kept message', plain: 'The outbox keeps the original until a receipt has come back.', exact: 'Transactional outbox: intent stored with the action' });
-  k.tell({ x: -PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Outbox', plain: 'It sends a copy, and sends it again if no receipt comes.', exact: 'At-least-once delivery, five attempts at the most' });
+  k.tell({ x: -PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Outbox', plain: 'It sends a copy, and sends it again if no receipt comes.', exact: 'Sent until a receipt comes: five attempts at the most, then a dead letter' });
   k.tell({ x: 0, y: WHEEL.y, z: Z, w: 200, h: 70, name: 'Chain', plain: 'The brass wheel drives it. Messages go out above, receipts come back below.', exact: 'Two databases, no transaction across them' });
   k.tell({ x: 26, y: WHEEL.y, z: 31, w: 52, h: 30, name: 'New or seen', plain: 'The inbox looks up every message: is it new, or was it here before.', exact: 'Same key, same payload: a duplicate receipt, no new credit' });
   k.tell({ x: 118, y: SLIDE.y - 8, z: 20, w: 90, h: 28, name: 'Slide', plain: 'The first copy pushes it to the end. A second copy has nothing left to push.', exact: 'Inbox key + payload check: an idempotent effect' });

@@ -142,6 +142,8 @@ export async function hurry(page) {
     }
     for (const r of wall.raised) r.settle();
     wall.pace.scale = 0.5;
+    // (half a pixel for each px of the page: a visitor's wall never goes down to that)
+    wall.pace.ratio = () => 0.5;
     wall.stale = true;
   });
   await frames(page);
@@ -195,7 +197,8 @@ export const printed = (page) =>
       if (light(s.color)) wrong.push(`${el.tagName} "${el.textContent.trim().slice(0, 40)}" is ${s.color}`);
     }
     for (const sel of ['h1', '.role', '.hero .key', '#work-title', '.ways a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
-    for (const sel of ['.bar', '.wall', '.skip', '.ask-form']) if (document.querySelector(sel).getBoundingClientRect().width) wrong.push(`${sel} is printed`);
+    for (const sel of ['.bar', '.wall', '.skip', '.ask-form', '.offer', '.says']) if (document.querySelector(sel).getBoundingClientRect().width) wrong.push(`${sel} is printed`);
+    if (getComputedStyle(document.querySelector('.hero')).clipPath !== 'none') wrong.push('a piece of the first screen is cut out');
     const stills = [...document.querySelectorAll('.still')];
     const none = stills.filter((el) => !el.getBoundingClientRect().width).length;
     if (none) wrong.push(`${none} of ${stills.length} still pictures are missing`);

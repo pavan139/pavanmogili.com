@@ -964,7 +964,7 @@ async function build(k: Kit): Promise<Rig> {
     x: barX + barMax / 2, y: colBottom + (colH - colHead) / 2, z: barZ, w: barMax, h: colH - colHead - 10 * u, name: 'The slides',
     plain: 'The farther a slide is out, the likelier it is that its piece of text comes next.', exact: 'The scale is a square root, so that small chances can be seen.',
   });
-  k.tell({ x: colX, y: colTop - colHead / 2, z: face, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab }) });
+  k.tell({ x: colX, y: colTop - colHead / 2, z: face, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab, top: TOP }) });
   for (let l = 0; l < layers; l++) {
     const { y, z, sin, cos } = bands[l]!;
     const up = keysY + (N * deep) / 2;
@@ -980,11 +980,11 @@ async function build(k: Kit): Promise<Rig> {
           let best = 0;
           const at = (pos * layers * heads + l * heads + h) * ctx;
           for (let p = 0; p <= pos; p++) if (past[at + p]! > past[at + best]!) best = p;
-          return pos < 0 ? '' : fill(tells.head.exact, { newest: word(ids[pos]!), other: word(ids[best]!), share: percent(past[at + best]!) });
+          return pos < 0 ? '' : fill(best === pos ? tells.head.own : tells.head.exact, { newest: word(ids[pos]!), other: word(ids[best]!), share: percent(past[at + best]!) });
         },
       };
       Object.defineProperty(region, 'name', {
-        get: () => (mine() ? fill(tells.key.name, { one: word(ids[placeOf(cellOf(key)[0])]!), other: word(ids[placeOf(cellOf(key)[1])]!) }) : fill(tells.head.name, { layer: l + 1, head: h + 1 })),
+        get: () => (mine() ? fill(cellOf(key)[0] === cellOf(key)[1] ? tells.key.own : tells.key.name, { one: word(ids[placeOf(cellOf(key)[0])]!), other: word(ids[placeOf(cellOf(key)[1])]!) }) : fill(tells.head.name, { layer: l + 1, head: h + 1 })),
       });
       k.tell(region);
     }
@@ -1001,7 +1001,7 @@ async function build(k: Kit): Promise<Rig> {
       candidate.y = rowY(r);
       candidate.name = word(id);
       candidate.plain = fill(mode === 'write' && !calm ? tells.candidate.plain : tells.candidate.only, { share: percent(odds[r]!) });
-      candidate.exact = fill(tells.candidate.exact, { rank: r + 1, vocab, heat: heat.toFixed(2).replace(/\.?0+$/, '') });
+      candidate.exact = fill(heat < 0.05 ? tells.candidate.exact : tells.candidate.drawn, { rank: r + 1, vocab, top: TOP, heat: heat.toFixed(2).replace(/\.?0+$/, '') });
       return candidate;
     }
     const q = pointAt(px, py, railZ + tileT, from);

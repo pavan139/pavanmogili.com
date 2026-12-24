@@ -36,6 +36,11 @@ export function partAt(kit: Kit, x: number, y: number, eye: Eye): Region | null 
 }
 
 const textOf = (s: string | (() => string) | undefined): string => (typeof s === 'function' ? s() : (s ?? ''));
+const saidOf = (r: Region): string[] => [`${r.name}.`, textOf(r.plain), textOf(r.exact)];
+/** Everything that is said about a part. */
+export const wordsOf = (r: Region): string => saidOf(r).join(' ').trim();
+/** (the same words with another number in them) */
+const bare = (said: string[]): string => said.join('|').replace(/\d[\d,.]*/g, '#');
 
 /** Changes the words of a line softly: the old ones fade before the new ones come. */
 export function reword(line: HTMLElement, write: () => void): void {
@@ -67,7 +72,7 @@ export class Explainer {
   private figure: Element | null = null;
   /** what they are about */
   private at: Element | null = null;
-  private said = '';
+  private said: string[] = [];
   private later = 0;
 
   constructor(stage: Stage) {
@@ -135,22 +140,33 @@ export class Explainer {
   /** Writes what a part is into the place of the lines under its instrument. Whatever stands there goes first. */
   private tell(part: Region | null, at: Element | null): void {
     const figure = part ? at : null;
-    const said = part ? [part.name, textOf(part.plain), textOf(part.exact)] : [];
-    if (figure === this.at && said.join('|') === this.said) return;
-    this.said = said.join('|');
+    const said = part ? saidOf(part) : [];
+    // (somebody has scrolled since, and the words went with the page)
+    const lost = !!figure && figure === this.at && this.astray();
+    if (figure === this.at && !lost && bare(said) === bare(this.said)) {
+      // (a number that runs is changed where it stands)
+      if (said.join() === this.said.join()) return;
+      this.said = said;
+      if (this.words.classList.contains('is-on')) this.write();
+      return;
+    }
+    this.said = said;
     clearTimeout(this.later);
     this.words.classList.remove('is-on');
-    if (figure && figure !== this.at) this.place(figure);
+    if (figure && (figure !== this.at || lost)) this.place(figure);
     this.at = figure;
     this.later = window.setTimeout(() => {
       if (!figure) return this.free();
-      const strong = document.createElement('strong');
-      strong.textContent = `${said[0]}.`;
-      const more = document.createElement('span');
-      more.textContent = said[2]!;
-      this.words.replaceChildren(strong, ` ${said[1]} `, more);
+      this.write();
       this.words.classList.add('is-on');
     }, FADE);
+  }
+  private write(): void {
+    const strong = document.createElement('strong');
+    const more = document.createElement('span');
+    strong.textContent = this.said[0]!;
+    more.textContent = this.said[2]!;
+    this.words.replaceChildren(strong, ` ${this.said[1]} `, more);
   }
 
   /** The place of the lines under an instrument, or the lower edge of the window when that is out of sight. */
@@ -166,6 +182,11 @@ export class Explainer {
     if (out) return;
     this.figure = figure;
     figure.classList.add('is-told');
+  }
+  private astray(): boolean {
+    if (!this.figure) return false;
+    const { top, bottom } = this.words.getBoundingClientRect();
+    return top > innerHeight - SEEN || bottom < 0;
   }
   /** Its lines come back. */
   private free(): void {
