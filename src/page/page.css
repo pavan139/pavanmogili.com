@@ -728,7 +728,7 @@ input {
   }
   /* as large as it can be with the whole instrument in the window, down to its caption */
   .name {
-    font-size: clamp(62px, calc((100svh - 536px) / 3.2), min(8.6vw, 170px));
+    font-size: clamp(60px, calc((100svh - 536px) / 3.2), min(8.6vw, 170px));
   }
   .role {
     margin-top: clamp(10px, calc(4svh - 15px), 30px);
@@ -764,13 +764,29 @@ input {
     width: calc(522 * var(--u));
     height: calc(76 * var(--u));
   }
-  /* (in a small window the slider gives way) */
+  /* (in a small window the slider gives way, and then the keys do: the number ends before the wires) */
   .slot-model .fader {
     flex-wrap: nowrap;
     min-width: 0;
   }
+  @container (max-width: 700px) or (max-height: 560px) {
+    .slot-model .panel {
+      gap: 9px;
+    }
+    .slot-model .panel .key {
+      padding: 0 11px;
+    }
+    .slot-model .panel [data-model-pause] {
+      min-width: 5em;
+    }
+    .slot-model .fader {
+      gap: 8px;
+    }
+  }
   .machine figcaption {
-    /* it runs under the rail, from the left margin on */
+    /* it runs under the rail, from the left margin on. (Two lines of room: the explanation of a
+       part takes its place, and must not cover the rail) */
+    min-height: 3em;
     margin: 14px 0 0 calc(-1 * (var(--copy) + var(--apart)));
   }
   .machine .tells {
@@ -780,10 +796,10 @@ input {
 @media (min-width: 1180px) and (max-height: 719px) {
   /* a low window takes the name in two lines */
   .hero {
-    padding-top: 12px;
+    padding-top: 10px;
   }
   .name {
-    font-size: 66px;
+    font-size: 62px;
   }
   .name span:nth-child(-n + 2) {
     display: inline;
