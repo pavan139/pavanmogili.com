@@ -149,7 +149,7 @@ every string or style that breaks one.
    `dist/_headers`. It checks the page without JavaScript, without WebGL and with less motion;
    that every instrument is built and drawn at a desktop's size, and all but the labs at a phone's;
    the controls, the switches, the sound and the search; the page inside a sandboxed frame; and, at
-   twelve sizes from a small phone to a large desktop, that no word is cut off or covered and every
+   fourteen sizes from a small phone to a large desktop, that no word is cut off or covered and every
    edge is on the margin. Chrome is found through `CHROME_PATH`, or at `/usr/bin/google-chrome`.
 
 `npm run check:quick` stops after step 5.
