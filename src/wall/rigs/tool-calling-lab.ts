@@ -13,15 +13,17 @@
  * training (DPO) learns from. The outcomes are not written down here: `run` works them out by the
  * rules in the project's README.
  *
- * What drives what: a motor behind the plate turns the small gear, and that the large one. Each turn
- * of the large gear takes the pin on it through one slot of the step wheel (a Geneva drive), which
+ * What drives what: a motor behind the plate turns the brass gear, and that the crank gear. Each turn
+ * of the crank gear takes the pin on it through one slot of the step wheel (a Geneva drive), which
  * moves on by a sixth and stands still in between. The gear on the step wheel moves the rack by
- * one cell, and the robot rides on the rack. The hand rides on a screw with a motor of its own.
+ * one cell, and the robot rides on the rack. The motor never waits: while the robot stands at the
+ * ruby, the pin swings round its far side, where there is no slot, and comes back from there. The
+ * hand rides on a screw with a motor of its own.
  */
 import { circle, sector, type V2 } from '../build';
 import { carriage, flange, motor, pillow, rail } from '../machine';
 import { Geneva, meshed, pitchRadius, rackOutline, rolling, screwTurn, TAU } from '../mechanics';
-import { SIZE, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { clamp, SIZE, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -62,46 +64,47 @@ function run(program: readonly Call[]): Outcome {
 const spell = (call: Call): string => (call.tool === 'move' ? `move(east, ${call.steps})` : 'pick(ruby)');
 const verdict = (o: Outcome): string => (o.good ? 'task done' : o.blocked ? 'off the board' : 'no pickup');
 
-/** Seconds: the hand goes to a call, one cell, the lean on the edge, the pickup, a look at the outcome, the way back for each cell. */
-const HAND = 0.9;
-const STEP = 1.5;
-const LEAN = 2.4;
-const PICK = 1.2;
-const LOOK = 1.9;
-const BACK = 1.25;
-/** the outcome stands before the next program begins, and longer after the last one */
-const PAUSE = 0.5;
-const REST = 2.8;
+/** Seconds: a turn of the crank gear, and with it one cell; and how long it takes to get going and to stop. */
+const TURN = 1.8;
+const SOFT = 0.7;
+/**
+ * The pin is in a slot during the middle third of a turn. How far past its far side the gear swings
+ * before it turns back, in turns: where the robot sets off, at the ruby, and with the robot against
+ * the edge of the board.
+ */
+const NEAR = 0.1;
+const FAR = 0.3;
+const EDGE = 0.4;
+/** px per second of the hand */
+const HAND = 110;
 
 /** A program, and the seconds at which things happen to it. */
 interface Job extends Outcome {
   calls: string[];
   verdict: string;
-  /** the robot sets off, stands, the ruby is up or the robot has leaned on the edge, the program is judged, the robot goes back, all is over */
-  go: number;
+  /** the robot stands in its last cell, the drive turns back, the robot leaves the cell; what came of it is shown, the program is judged; all is over */
   stop: number;
+  there: number;
+  leave: number;
   done: number;
   judged: number;
-  back: number;
   end: number;
 }
-const JOBS = PROGRAMS.map((program, i): Job => {
+const JOBS = PROGRAMS.map((program): Job => {
   const o = run(program);
-  const go = HAND;
-  const stop = go + o.steps * STEP;
+  const stop = (NEAR + o.steps - 1 / 3) * TURN + SOFT / 2;
+  const there = (NEAR + o.steps + (o.blocked ? EDGE : FAR)) * TURN + SOFT;
   // (a program that forgets the pickup leaves the robot standing there as well, long enough to notice)
-  const done = stop + (o.blocked ? LEAN : o.holds ? 1 + PICK : 2);
-  const judged = done + LOOK;
-  const back = judged + 0.8 + (o.holds ? PICK : 0) + (i === PROGRAMS.length - 1 ? REST : 0);
-  return { ...o, calls: program.map(spell), verdict: verdict(o), go, stop, done, judged, back, end: back + o.steps * BACK + PAUSE };
+  const done = o.blocked ? there : stop + (o.holds ? 1 : 1.3);
+  return { ...o, calls: program.map(spell), verdict: verdict(o), stop, there, leave: 2 * there - stop, done, judged: done + 2.2, end: 2 * there };
 });
 
 /** a cell, and so the way of the rack for one step of the step wheel */
 const CELL = 28;
 const PLACES = 6;
-const PINION = { teeth: 24, r: (CELL * PLACES) / TAU };
+const PINION = { teeth: 18, r: (CELL * PLACES) / TAU };
 /** the two gears of the drive */
-const DRIVE = { teeth: 48, mate: 14, module: 1.5 };
+const DRIVE = { teeth: 18, mate: 12, module: 4 };
 /** how far the robot gives when it leans on the edge, in px */
 const GIVE = 1.8;
 
@@ -131,16 +134,15 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ the drive
   const wheelAt: V2 = [-104, -18];
   const geneva = new Geneva(PLACES, 56, 3.6);
-  /** from the axis of the large gear to that of the step wheel */
+  /** from the axis of the crank gear to that of the step wheel */
   const toward = (Math.PI * 3) / 4;
   const driveAt: V2 = [wheelAt[0] - geneva.apart * Math.cos(toward), wheelAt[1] - geneva.apart * Math.sin(toward)];
   const [R, r] = [pitchRadius(DRIVE.teeth, DRIVE.module), pitchRadius(DRIVE.mate, DRIVE.module)];
-  const mateToward = -0.12;
+  const mateToward = -0.04;
   const mateAt: V2 = [driveAt[0] + (R + r) * Math.cos(mateToward), driveAt[1] + (R + r) * Math.sin(mateToward)];
-  flange(s, mateAt[0], mateAt[1], base, 18, 3.4, { t: 4, screws: 4, balls: 0 });
-  for (const [x, y] of [wheelAt, driveAt]) s.lathe([[9, 0], [9, 1.4], [0, 1.4]], M.brass, { at: [x, y, base], segs: 24 });
+  for (const [x, y] of [wheelAt, driveAt, mateAt]) s.lathe([[9, 0], [9, 1.4], [0, 1.4]], M.brass, { at: [x, y, base], segs: 24 });
   const large = k.part((b) => {
-    b.gear({ teeth: DRIVE.teeth, r: R, t: 3, spokes: 5, hub: geneva.lock * 0.9, rim: 5 }, M.steel, { bevel: 0.4 });
+    b.gear({ teeth: DRIVE.teeth, r: R, t: 3, hub: geneva.lock * 0.9 }, M.steel, { bevel: 0.4 });
     // the disk that holds the step wheel between two steps, cut away where the pin is, and the pin
     const free = 0.75;
     const n = 40;
@@ -148,12 +150,16 @@ function build(k: Kit): Rig {
       const a = free + ((TAU - 2 * free) * i) / n;
       return [geneva.lock * Math.cos(a), geneva.lock * Math.sin(a)];
     });
-    b.prism([...disk, [geneva.lock * 0.36, 0]], 5, M.black, { at: [0, 0, 3], bevel: 0.7 });
+    const holes = [1.25, 2.2, -2.2, -1.25].map((a) => circle(4, 15.5 * Math.cos(a), 15.5 * Math.sin(a)));
+    b.prism([...disk, [geneva.lock * 0.36, 0]], 5, M.black, { at: [0, 0, 3], bevel: 0.7, holes });
     b.cyl(geneva.pin, 7, M.brass, { at: [geneva.pinAt, 0, 3], segs: 18, bevel: 0.6 });
     b.cyl(5, 12, M.turned, { segs: 20 });
     b.screw(0, 0, 12, 3, M.black);
   }, { at: [driveAt[0], driveAt[1], base + 1.6] });
-  const small = k.part((b) => void b.gear({ teeth: DRIVE.mate, r, t: 5, hub: 5 }, M.brass, { bevel: 0.4, hubSurf: M.turned }), { at: [mateAt[0], mateAt[1], base + 4.2] });
+  const small = k.part((b) => {
+    b.gear({ teeth: DRIVE.mate, r, t: 4, spokes: 4, hub: 6.5, rim: 4 }, M.brass, { bevel: 0.6, hubSurf: M.turned });
+    b.screw(0, 0, 5, 3, M.black);
+  }, { at: [mateAt[0], mateAt[1], base + 1.6] });
   /** where the step wheel stands when nothing moves, and the gear on it, with a gap at the rack */
   const wheel0 = toward + geneva.turn(-Math.PI);
   const gearZ = 10.6;
@@ -202,19 +208,22 @@ function build(k: Kit): Rig {
   const screwX = 45;
   const screwZ = 13;
   const [top, foot] = [77, -92] as const;
-  const lead = 30;
+  const lead = 48;
   for (const y of [top, foot]) pillow(s, screwX, y, base, 3, screwZ - base, { along: 'y', deep: 8 });
   s.in({ at: [screwX, foot - 5, screwZ - 7], rot: [0, 0, Math.PI / 2] }, (b) => motor(b, 14, 17));
-  const spindle = k.part((b) => void b.thread(3, lead, top - foot, M.steel, { at: [0, (foot - top) / 2, 0], rot: [-Math.PI / 2, 0, 0], segs: 10 }), { at: [screwX, (top + foot) / 2, screwZ] });
+  const spindle = k.part((b) => b.in({ at: [0, (foot - top) / 2, 0], rot: [-Math.PI / 2, 0, 0] }, (q) => {
+    // (two threads side by side)
+    for (const a of [0, Math.PI]) q.thread(3, lead, top - foot, M.steel, { rot: [0, 0, a], segs: 12 });
+  }), { at: [screwX, (top + foot) / 2, screwZ] });
   const hand = k.part((b) => {
     b.box(15, 13, 12, M.brass, { bevel: 1.2 });
     b.prism([[6, 4.5], [6, -4.5], [15, -1], [15, 1]], 4, M.red, { at: [0, 0, 3.4], bevel: 0.6 });
   });
 
   // ------------------------------------------------------------------ where everything is at a moment
-  /** the turn of the large gear for each step: from the pin on the far side, once round, to the far side again */
+  /** the turn of the crank gear for each step: from the pin on the far side, once round, to the far side again */
   const turnOf = (step: number) => step * TAU - Math.PI;
-  /** the way of the rack at a turn of the large gear */
+  /** the way of the rack at a turn of the crank gear */
   const wayOf = (turn: number) => (wheel0 - toward - geneva.turn(turn)) * PINION.r;
   /** how far it can turn on until the robot meets the edge */
   let give = Math.PI * 0.75;
@@ -223,8 +232,9 @@ function build(k: Kit): Rig {
   let which = 0;
   let clock = 0;
   let asked = -1;
-  let handY = callY(0, 0);
-  let handFrom = handY;
+  /** the hand follows a point that goes to the call at an even speed */
+  let point = callY(0, 0);
+  const handY = new Spring(point, point, 40);
   const tapped = JOBS.map(() => new Spring(0, 0, 90));
   /** the programs that have been judged in this round, and how dark the signs of the rejected ones are */
   const judged = JOBS.map(() => false);
@@ -237,38 +247,38 @@ function build(k: Kit): Rig {
     return judged[i] ? (job.good ? 'chosen' : 'rejected') : i === which && clock >= job.done ? job.verdict : `candidate ${i + 1}`;
   }
 
+  /** the program that follows this one */
+  const after = (): number => (asked >= 0 ? asked : (which + 1) % JOBS.length);
   function begin(i: number): void {
     // a new round begins with clean signs
     if (i <= which) judged.fill(false, i);
     which = i;
-    clock = 0;
-    handFrom = handY;
+    asked = -1;
   }
 
   function draw(f: Frame, all: boolean): void {
     const job = JOBS[which]!;
     const t = clock;
-    // the large gear: a turn for each cell, and a last one that comes to nothing at the edge
-    const out = job.steps * (t < job.back ? glide(t - job.go, job.steps * STEP, 0.7) : 1 - glide(t - job.back, job.steps * BACK, 0.7));
-    const lean = job.blocked ? give * (ramp(job.stop, job.stop + LEAN * 0.5, t) - ramp(job.stop + LEAN * 0.5, job.done, t)) : 0;
-    const turn = turnOf(out) + lean;
+    // the crank gear: a turn for each cell, and a bit more, and all of it back again
+    const way = NEAR + job.steps + (job.blocked ? give / TAU : FAR);
+    const turn = turnOf(way * (t < job.there ? glide(t, job.there, SOFT) : 1 - glide(t - job.there, job.there, SOFT)) - NEAR);
     large.rotation.z = toward + turn;
     small.rotation.z = meshed(large.rotation.z, DRIVE.teeth, DRIVE.mate, mateToward);
     wheel.rotation.z = toward + geneva.turn(turn);
     robot.position.x = home + wayOf(turn);
 
-    // the ruby rises into the collet of the robot, and is set down again before it goes back
-    const pick = job.done - PICK;
-    const down = job.back - PICK - 0.1;
-    const lifted = job.holds ? ramp(pick + 0.25, pick + 0.95, t) - ramp(down + 0.25, down + 0.95, t) : 0;
+    // the ruby rises into the collet of the robot, and is set down again before the robot leaves
+    const lifted = job.holds ? ramp(job.stop + 0.1, job.stop + 0.9, t) - ramp(job.leave - 0.9, job.leave - 0.1, t) : 0;
     ruby.position.set(cellX(RUBY), laneY, mix(cellTop - 4, robotZ + 14, lifted));
 
-    // the hand: at the first call, and at the second one if there is one and it is reached
-    const second = job.calls.length > 1 && !job.blocked ? ramp(job.stop - 0.3, job.stop - 0.3 + HAND * 0.8, t) : 0;
-    handY = mix(mix(handFrom, callY(which, 0), ramp(0, HAND, t)), callY(which, 1), second);
-    if (which === JOBS.length - 1) handY = mix(handY, callY(0, 0), ramp(job.back, job.back + 2.2, t));
-    hand.position.set(screwX, handY, screwZ + 0.5);
-    spindle.rotation.y = screwTurn(handY - rowY(1), lead);
+    // the hand: at the first call, at the second one if there is one and it is reached, and at the next program before
+    // the robot sets off for it
+    const to = t > job.end - 1.2 ? callY(after(), 0) : callY(which, job.calls.length > 1 && !job.blocked && t > job.stop - 0.3 ? 1 : 0);
+    point = all ? to : point + clamp(to - point, -HAND * f.dt, HAND * f.dt);
+    handY.to = point;
+    const y = all ? handY.set(to).x : handY.step(f.dt);
+    hand.position.set(screwX, y, screwZ + 0.5);
+    spindle.rotation.y = screwTurn(y - rowY(1), lead);
 
     if (t >= job.judged) judged[which] = true;
     JOBS.forEach((_, i) => {
@@ -283,9 +293,10 @@ function build(k: Kit): Rig {
     finds.step(f.dt, all);
     robotSpot.x = robot.position.x;
     k.say(
-      t < job.stop - 0.3 ? `Candidate ${which + 1} is run: the robot does what it says.`
-      : t < job.done ? (job.blocked ? 'One more cell would take it off the board.' : 'It is in the right cell, and the ruby has to come up.')
-      : t < job.back - (job.good ? REST : 0) ? (job.good ? 'The task is done, so this program is chosen.' : job.blocked ? 'It broke a rule, so none of it counts: rejected.' : 'It never picked up the ruby, so it is rejected.')
+      t < job.stop ? `Candidate ${which + 1} is run: the robot does what it says.`
+      : job.blocked ? 'One more cell is off the board, so none of it counts: rejected.'
+      : !job.good ? 'It never picked up the ruby, so it is rejected.'
+      : t < job.leave && !all ? 'The task is done, so this program is chosen.'
       : 'Chosen and rejected programs become training pairs for a model.',
     );
   }
@@ -306,27 +317,25 @@ function build(k: Kit): Rig {
         judged.fill(true);
         asked = -1;
         which = JOBS.length - 1;
-        clock = JOBS[which]!.back - PICK - 0.2;
+        clock = JOBS[which]!.there;
         draw(f, true);
         return false;
       }
       clock += f.dt;
-      const job = JOBS[which]!;
-      if (clock >= (asked >= 0 ? job.end - PAUSE : job.end)) {
-        begin(asked >= 0 ? asked : (which + 1) % JOBS.length);
-        asked = -1;
+      const { end } = JOBS[which]!;
+      if (clock >= end) {
+        clock -= end;
+        begin(after());
       }
-      // (one that waits to be run cuts the rest short)
-      if (asked >= 0 && clock > job.judged + 0.8 && clock < job.back - PICK - 0.2) clock = job.back - PICK - 0.2;
       draw(f, first);
       first = false;
       return true;
     },
     /** A tap on a program runs it as soon as the present one is through; one anywhere else, the next one. */
     press(x, y) {
-      asked = x > screwX ? JOBS.reduce((best, _, i) => (Math.abs(rowY(i) - 10 - y) < Math.abs(rowY(best) - 10 - y) ? i : best), 0) : (which + 1) % JOBS.length;
+      asked = x > screwX ? JOBS.reduce((best, _, i) => (Math.abs(rowY(i) - 10 - y) < Math.abs(rowY(best) - 10 - y) ? i : best), 0) : after();
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.7, build } satisfies RigModule;

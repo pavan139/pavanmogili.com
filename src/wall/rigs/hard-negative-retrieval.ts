@@ -11,7 +11,8 @@
  * What drives what: the brass pinion turns the large gear, and the cam and the arm sit on its shaft.
  * Half of the cam's edge is high. Every step turns it under one more roller, whose rod is pushed
  * outward and tips a lid open by the short lever under its hinge. The rods stay out for as long as
- * the high part is under them, and at the end of the turn their springs close the lids again.
+ * the high part is under them, and at the end of the turn their springs close the lids again. The
+ * gear never stops: it only turns slowly where there are numbers to read.
  *
  * The cups are in the order in which they are probed. How many documents each one holds is not
  * recorded, so what lies in it is the top of a heap and not a count.
@@ -21,7 +22,7 @@
 import { type Builder, circle, type V2, type V3 } from '../build';
 import { LYING, standoff } from '../machine';
 import { Cam, gearOutline, meshed, TAU } from '../mechanics';
-import { clamp, dice, type Frame, glide, type Kit, lasting, mix, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { clamp, dice, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -63,14 +64,21 @@ const PINION = { teeth: 10, r: 13, at: -46 * RAD };
 /** steps to a whole turn, after which every lid is closed again */
 const WHOLE = TAU / STEP;
 
-/** Where the arm stops, for how many seconds, and how fast it goes there (steps a second). */
-const STOPS = [
-  { at: 1, stay: 2.9, speed: 0.9 },
-  { at: 2, stay: 3.1, speed: 0.9 },
-  { at: CLUSTERS, stay: 3.6, speed: 1.1 },
-  { at: WHOLE, stay: 1.6, speed: 2 },
-] as const;
-const SOFT = 0.7;
+/** How many times faster than the seconds in this file it runs. */
+const PACE = 2;
+/**
+ * Steps a second: slowly while one, two and all eight clusters are open, quickly over those between
+ * them, and quickly while the lids close. A lid is open 0.6 of a step after the arm has set off for it.
+ */
+const SPEED = { slow: 0.36, opening: 1.8, closing: 2.3 };
+const speedAt = (gone: number): number => {
+  const opening = ramp(2.4, 3.6, gone) - ramp(6.7, 7.8, gone);
+  const closing = gone > CLUSTERS ? ramp(8.4, 10, gone) - ramp(15.2, 17, gone) : 1 - ramp(15.2 - WHOLE, 17 - WHOLE, gone);
+  return SPEED.slow + (SPEED.opening - SPEED.slow) * opening + (SPEED.closing - SPEED.slow) * closing;
+};
+/** What was measured is read from here on, and after a click on a cluster it turns at this speed for so many seconds. */
+const READ = [0.7, 1.7, 7.7, WHOLE + 0.7] as const;
+const CREEP = { speed: 0.18, time: 5 };
 
 /** A document. No one sees a ball in a bowl from below, so it has no lower side. */
 const BALL = 5.4;
@@ -122,7 +130,8 @@ function build(k: Kit): Rig {
     (b) => {
       b.prism(gearOutline(GEAR.teeth, GEAR.r), 6, M.gray, { at: [0, 0, DECK + 4], bevel: 0 });
       const holes = Array.from({ length: 6 }, (_, i) => circle(5.6, 26 * Math.cos((i / 6) * TAU), 26 * Math.sin((i / 6) * TAU), 12));
-      b.prism(cam.outline(72), 10, M.steel, { at: [0, 0, camZ], bevel: 0.8, holes });
+      // (a shade darker than other steel, so that it does not flash as it turns through the light)
+      b.prism(cam.outline(72), 10, { ...M.steel, c: 0xb0b4b9, r: 0.35 }, { at: [0, 0, camZ], bevel: 0.8, holes });
       b.lathe([[14, 0], [14, 4], [10, 7], [10, 11], [0, 11]], M.turned, { at: [0, 0, camZ + 10], segs: 22, bevel: 0 });
       b.ball(11, M.red, { segs: 18, at: [0, 0, camZ + 27] });
       // the arm lies on the cam, with its tip over the roller that was lifted last
@@ -200,30 +209,17 @@ function build(k: Kit): Rig {
   facts.forEach(([name, plain, exact], i) => k.tell({ x: cells[i]!.x, y: cells[i]!.y + 5, z: DECK + 18, w: wide, h: 30, name, plain, exact }));
 
   // ------------------------------------------------------------------ the search
-  /** how far the arm has gone, in steps, and where it set out from and is going */
-  let gone = 0;
-  /** the steps of the rounds before this one */
+  /** how far the arm has gone in this round, and the steps of the rounds before it */
+  let gone = 0.1;
   let before = 0;
-  let start = 0;
-  let goal: number = STOPS[0].at;
-  let time = lasting(goal, STOPS[0].speed, SOFT);
-  /** (it rests for a moment before it sets out) */
-  let clock = -1.4;
-  let stay = 1;
-  let stop = 0;
-  /** the cluster that was clicked while the arm was on its way */
-  let wish = 0;
+  /** where a click sends it (or -1), how much it follows that, and for how many seconds more it stays there */
+  let wish = -1;
+  const pull = new Spring(0, 0, 90);
+  let stay = 0;
+  let hold = 0;
   /** the closed lid under the pointer is lifted a crack, and its roller leaves the cam */
   const crack = cups.map(() => new Spring(0, 0, 60));
   let settled = false;
-
-  function go(next: number, hold: number, speed: number): void {
-    start = gone;
-    goal = next;
-    time = lasting(Math.abs(goal - start), speed, SOFT);
-    clock = 0;
-    stay = hold;
-  }
 
   function show(f: Frame, all: boolean): void {
     const turn = -(gone + before) * STEP;
@@ -251,61 +247,59 @@ function build(k: Kit): Rig {
     nearest.x = last.x;
     nearest.y = last.y;
 
-    const m = MEASURED[open];
-    const none = open ? 'no data' : '';
+    // (while the lids close it is not the nearest clusters that are open, and nothing is searched)
+    const closing = gone > CLUSTERS && open < CLUSTERS;
+    const m = closing ? null : MEASURED[open];
+    const none = open && !closing ? 'no data' : '';
     flips.show(0, `${open} of ${CLUSTERS}`);
     for (let i = 0; i < 3; i++) flips.show(i + 1, m?.[i] ?? none);
     flips.step(f.dt, all);
-    k.say(
-      !open ? 'A search begins with the cluster that is nearest to the query.'
-      : gone > CLUSTERS + 0.1 ? 'The lids close again, one after another.'
-      : open === 1 ? 'One cluster searched finds 3.7 of the five best matches on average.'
-      : open === 2 ? 'Two clusters find 4.6 of the five, for about four times the work.'
-      : open < CLUSTERS ? 'It goes on to the rest. Nothing was measured on the way.'
-      : 'With all eight open nothing is skipped, and it takes the most work.',
-    );
+    // (one line for each row of the table)
+    if (closing) return;
+    if (open === 1) k.say('One cluster searched finds 3.7 of the five best matches on average.');
+    else if (open === 2) k.say('Two clusters find 4.6 of the five, for about four times the work.');
+    else if (open === CLUSTERS) k.say('With all eight open nothing is skipped, and it takes the most work.');
   }
 
+  flips.show(0, `0 of ${CLUSTERS}`).step(0, true);
   return {
     update(f) {
       if (f.calm) {
         // two of the eight are open: one can see both what was searched and what was not
         if (settled) return false;
         settled = true;
-        gone = start = goal = 2;
-        stop = 1;
-        clock = time = 0;
+        gone = 2;
+        wish = -1;
+        pull.set(0);
         show(f, true);
         return false;
       }
       settled = false;
-      clock += f.dt;
-      gone = mix(start, goal, time ? glide(clock, time, SOFT) : 1);
-      if (clock > time + stay) {
-        if (goal >= WHOLE) {
-          gone -= WHOLE;
-          before += WHOLE;
-        }
-        // (the first stop that lies ahead)
-        const next = STOPS.findIndex((p) => p.at > gone + 0.01);
-        stop = next < 0 ? 0 : next;
-        if (wish) go(wish, 5, 2);
-        else go(STOPS[stop]!.at, STOPS[stop]!.stay, STOPS[stop]!.speed);
-        wish = 0;
+      const { dt } = f;
+      // where it is sent: there quickly, and then on slowly for a while
+      if (wish >= 0 && !stay && Math.abs(wish - gone) < 0.08) stay = hold || 0.01;
+      if (stay && (stay -= dt) <= 0) [stay, wish] = [0, -1];
+      pull.to = wish < 0 ? 0 : 1;
+      const sent = wish < 0 || stay ? CREEP.speed : clamp((wish - gone) * 2.6, -3.6, 3.6);
+      gone += mix(speedAt(gone), sent, pull.step(dt)) * dt;
+      if (gone >= WHOLE) {
+        gone -= WHOLE;
+        before += WHOLE;
+        if (wish >= 0) wish -= WHOLE;
       }
       show(f, false);
       return true;
     },
     press(x, y) {
-      const moving = clock < time;
       const i = cups.findIndex((c) => Math.hypot(c.x - x, c.y - y) < CUP.r + 3);
-      // a click on a cluster opens the index up to there, forward or back; anywhere else it goes on
-      if (!moving && i >= 0 && gone <= CLUSTERS) return go(i + 1, 5, 2);
-      if (i >= 0) wish = i + 1;
-      if (!moving || wish) stay = 0;
+      // a click on a cluster opens the index up to there, forward or back; anywhere else it goes on to the next numbers
+      const closing = gone > CLUSTERS + 0.5;
+      wish = i >= 0 ? i + READ[0] + (closing ? WHOLE : 0) : READ.find((at) => at > gone + 0.4) ?? READ[0] + WHOLE;
+      hold = i >= 0 ? CREEP.time : 0;
+      stay = 0;
       settled = false;
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: PACE, begin: 1, build } satisfies RigModule;

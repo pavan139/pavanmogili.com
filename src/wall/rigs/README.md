@@ -19,7 +19,8 @@ function build(k: Kit): Rig {
   const keys = k.copies(30, (b) => void b.box(20, 20, 20, M.steel)); // many copies of one solid
   return { update(f) { arm.position.x = 100 * Math.sin(f.t); } };
 }
-export default { ...SIZE.m, build } satisfies RigModule;
+// it goes 1.8 times as fast as its numbers say, and has been at work for 0.6 seconds when it is first seen
+export default { ...SIZE.m, pace: 1.8, begin: 0.6, build } satisfies RigModule;
 ```
 
 | Where | What |
@@ -58,6 +59,10 @@ Things to know:
   bench prints the sum over all passes. By that count a lab should stay under 60 calls and 90,000
   triangles, a larger instrument under 120 and 260,000. Put everything that never moves in
   `k.still`. A ball or a cylinder that is small on the screen needs few segments (`segs: 10`).
+- **Built ahead, in small steps.** `build` only says what there is to make. The functions given to
+  `part`, `copies` and `glass` run a little later, a few milliseconds at a time, while somebody may be
+  scrolling. So what they read must not change after `build`, and whatever needs a finished solid
+  (its `geometry`, say) goes into `k.later(() => ...)`.
 - **No allocations in `update`** beyond a few numbers: it runs 60 times a second.
 - **`f.calm`** means the visitor asked for less motion: show the finished state at once and return
   false. It is also the state the still pictures are taken in, so it has to explain itself.
@@ -119,27 +124,32 @@ Somebody who builds machines should be able to follow the force from the motor t
 
 ## How they move
 
-As if somebody took care not to make a noise. Everything gets going slowly, is never in a hurry, and
-is set down rather than dropped. Watching it should feel like listening to it, down to the smallest
-pin.
+Briskly, and without a jolt. Somebody who flicks past sees an instrument for half a second, and has to
+see it at work in that time. Somebody who stays should enjoy the way it does it.
 
+- **Always at work.** Whenever somebody looks, something large enough to be noticed is moving:
+  `node bench/alive.mjs` measures it. Nothing waits at the end of a round. What drives the rest (a
+  shaft, a belt, a flywheel) keeps turning through every pause between two steps, and there is no
+  pause longer than 0.4 of the visitor's seconds in which nothing else moves.
+- **A pace of its own.** `pace` in the module says how many times faster than the numbers in the file
+  its time goes: about 1.6 for a press or a thick plate, 2 for levers and wheels, 2.2 for pins, balls
+  and tiles. `begin` is the second of its own clock at which it is first seen. It should be in
+  the middle of something then.
 - **No jolts.** Nothing starts or stops from one picture to the next. What moves, moves with `ramp`
   or a `Spring`, never in proportion to the time, and never with `ease` (that is for light and color).
-- **Take the time.** A move of `d` px takes half a second at the least, and `d / 215` seconds if that
-  is more: the fastest moment of a `ramp` is 1.9 times its average, and 420 px a second is enough.
-  `Flips` turn in 0.6 seconds everywhere.
-- **Hand over.** The next movement sets off while the one before it comes to rest, so the eye is led
-  on. Nobody should have to wait, or be made to jump. The beat is even: steps of a kind take the
-  same time.
-- **Many things move as a wave.** Each sets off 0.03 to 0.09 seconds after its neighbor, and every one
-  of them takes its time.
-- **Touching is slow.** What meets something solid arrives at walking pace, leans on it, and does not
+  What only turns, all the time, turns evenly.
+- **Hand over.** The next movement sets off before the one before it comes to rest, so the eye is led
+  on. The beat is even: steps of a kind take the same time.
+- **Many things move as a wave.** Each sets off a little after its neighbor.
+- **Touching is soft.** What meets something solid slows down before it, leans on it, and does not
   bounce. Balls roll to their places and nudge the ones that lie there. They do not rain.
 - **Nothing shakes, rattles, flickers or flashes.** A refusal is a part that comes up against a stop,
-  leans on it for a moment, and goes back as slowly as it came. Color and light fade.
-- **What goes back to the start** does so in sight, as slowly as everything else, or behind the wall.
+  leans on it, and goes back. Color and light fade.
+- **What goes back to the start** does so in sight, as softly as everything else, or behind the wall,
+  and the next round begins meanwhile.
+- **While the page is scrolled** the page lets the time of every instrument run faster still, the
+  faster the scroll. `dt` stays under 1/20: the page takes several steps for one picture then.
 - The pointer and a press get the same treatment: the answer comes at once, and softly.
-- At the end of a round everything rests for two or three seconds.
 
 ## Looking at one
 
@@ -153,6 +163,7 @@ The bench takes `night=1`, `small=1`, `calm=1`, `ex` and `ey` (where the eye is,
 `px`, `py` (the pointer). See the top of `bench/bench.ts`.
 
 ```sh
+node bench/alive.mjs plandesk --small   # how much of it is seen to move, and when it seems to stand still
 node bench/motion.mjs plandesk          # every part that jerks, and what a step costs
 node bench/listen.mjs plandesk --out .  # how much of it is heard, how loud, and a recording
 ```

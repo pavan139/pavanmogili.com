@@ -241,10 +241,40 @@ export class Builder {
   /** how many teeth go by in one turn, of its largest gear: this is heard when it turns (ear.ts) */
   teeth = 0;
 
-  constructor(readonly labels: Labels | null = null) {}
+  /** what is still to be done, and in which frame, when it is not done at once */
+  private plan: [frame: number[], make: () => unknown][] | null;
+  private done = 0;
+
+  /** With `later` solids are only noted down, and made by `work`: a large builder is a lot of work. */
+  constructor(
+    readonly labels: Labels | null = null,
+    later = false,
+  ) {
+    this.plan = later ? [] : null;
+  }
 
   get empty(): boolean {
-    return this.nv === 0;
+    return this.nv === 0 && !this.plan?.length;
+  }
+
+  private note(make: () => unknown): this {
+    this.plan!.push([this.frame, make]);
+    return this;
+  }
+  /** Makes what was noted down, one solid after the other, until the time is up. False: there is more. */
+  work(until = Infinity): boolean {
+    const { plan, frame } = this;
+    if (!plan) return true;
+    this.plan = null;
+    while (this.done < plan.length && (until === Infinity || performance.now() < until)) {
+      const [at, make] = plan[this.done++]!;
+      this.frame = at;
+      make();
+    }
+    this.frame = frame;
+    if (this.done === plan.length) return true;
+    this.plan = plan;
+    return false;
   }
 
   /** Runs `fn` in a local frame. */
@@ -335,6 +365,7 @@ export class Builder {
 
   /** A solid from an outline, standing on z = 0 and `t` thick. */
   prism(outline: readonly V2[], t: number, s: Surf, o: PrismOpts = {}): this {
+    if (this.plan) return this.note(() => this.prism(outline, t, s, o));
     this.begin(s, o);
     const bevel = Math.min(o.bevel ?? 1, t * 0.49);
     const rounds = bevel > 0 ? (o.round ?? (bevel > 3 ? 3 : 1)) : 0;
@@ -476,6 +507,7 @@ export class Builder {
       // (turned about the middle of its base, as a slab is)
       return this.in({ at: [o.at![0], o.at![1], o.at![2] - d / 2], rot: o.rot }, (b) => void b.box(w, h, d, s, { at: [0, 0, d / 2], bevel: o.bevel }));
     }
+    if (this.plan) return this.note(() => this.box(w, h, d, s, o));
     this.begin(s, o);
     this.reserve(24, 132);
     const sharp = o.bevel ?? 1;
@@ -520,6 +552,7 @@ export class Builder {
    * Corners get a small bevel, so a profile can be written as it would be drawn.
    */
   lathe(profile: readonly V2[], s: Surf, o: LatheOpts = {}): this {
+    if (this.plan) return this.note(() => this.lathe(profile, s, o));
     this.begin(s, o);
     const bevel = o.bevel ?? 0.7;
     const rmax = profile.reduce((a, p) => Math.max(a, p[0]), 0);
@@ -604,6 +637,7 @@ export class Builder {
 
   /** A bent bar, pipe or cable through these points. */
   tube(points: readonly V3[], r: number, s: Surf, o: TubeOpts = {}): this {
+    if (this.plan) return this.note(() => this.tube(points, r, s, o));
     this.begin(s, o);
     const n = points.length;
     if (n < 2) return this;
@@ -654,6 +688,7 @@ export class Builder {
   }
 
   ball(r: number, s: Surf, o: Place & { segs?: number } = {}): this {
+    if (this.plan) return this.note(() => this.ball(r, s, o));
     const n = o.segs ?? Math.max(10, Math.min(40, Math.round(10 + r)));
     const p: V2[] = [];
     for (let i = 0; i <= n / 2; i++) {
@@ -702,6 +737,7 @@ export class Builder {
     const deep = o.deep ?? Math.min(lead * 0.42, r * 0.34);
     const segs = o.segs ?? 14;
     const core = r - deep;
+    if (this.plan) return this.note(() => this.thread(r, lead, length, s, o));
     this.begin(s, o);
     // ground, flank, crest, flank: where each begins along one turn, and its radius
     const turn = [[0, core, 0], [0.32, core, 0], [0.5, r, 1], [0.82, r, 1], [1, core, 0]] as const;
@@ -801,20 +837,22 @@ export class Builder {
 
   /** A flat sheet facing the viewer with texture coordinates 0 to 1 (for pictures). */
   sheet(w: number, h: number, s: Surf, o: Place = {}): this {
+    if (this.plan) return this.note(() => this.sheet(w, h, s, o));
     this.begin(s, o);
     this.reserve(4, 6);
     this.q(this.v(-w / 2, -h / 2, 0, 0, 0, 1, 0, 0), this.v(w / 2, -h / 2, 0, 0, 0, 1, 1, 0), this.v(w / 2, h / 2, 0, 0, 0, 1, 1, 1), this.v(-w / 2, h / 2, 0, 0, 0, 1, 0, 1));
     return this;
   }
 
-  /** The finished solid. The builder can be thrown away after that. */
-  geometry(): Geometry {
+  /** The finished solid (`into` one that was waiting for it). The builder can be thrown away after that. */
+  geometry(g = new Geometry()): Geometry {
+    this.work();
     const n = this.nv;
     // The last part goes first: what is built later stands in front of what was there, and a
     // pixel that is covered already costs nothing (see Stage.render).
     const all = this.idx.subarray(0, this.ni).reverse();
     for (let i = 0; i < all.length; i += 3) [all[i], all[i + 2]] = [all[i + 2]!, all[i]!];
-    const g = new Geometry(n < 65536 ? new Uint16Array(all) : new Uint32Array(all));
+    g.index = n < 65536 ? new Uint16Array(all) : new Uint32Array(all);
     g.set('position', new Attribute(new Store(this.pos.slice(0, n * 3)), 3));
     g.set('normal', new Attribute(new Store(this.nor.slice(0, n * 4)), 4));
     g.set('aCol', new Attribute(new Store(this.col.slice(0, n * 4)), 4));

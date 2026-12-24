@@ -104,20 +104,26 @@ export const drawn = (page) => page.waitForSelector('html.is-solid', { state: 'a
 
 /** Waits until this many more frames have been drawn. (It draws none while nothing moves.) */
 export async function frames(page, n = 2) {
-  const from = await page.evaluate(() => {
-    window.wall.wake();
-    return window.wall.frames;
-  });
-  await page.waitForFunction((to) => window.wall.frames >= to || (window.wall.wake(), false), from + n, { timeout: SLOW, polling: 60 });
+  const to = await page.evaluate((more) => {
+    const { wall } = window;
+    if (wall.wanted !== undefined) wall.wanted = more;
+    wall.wake();
+    return wall.frames + more;
+  }, n);
+  await page.waitForFunction((last) => (window.wall.wanted === undefined ? window.wall.frames >= last : !window.wall.wanted) || (window.wall.wake(), false), to, { timeout: SLOW, polling: 60 });
 }
 
 /** Does something while the wall goes on without drawing: a frame takes half a second in software. */
 export async function undrawn(page, fn) {
-  await page.evaluate(() => (window.wall.draw = () => {}));
+  await page.evaluate(() => {
+    const { wall } = window;
+    (wall.were ??= []).push(wall.draw);
+    wall.draw = () => {};
+  });
   try {
     return await fn();
   } finally {
-    await page.evaluate(() => delete window.wall.draw);
+    await page.evaluate(() => (window.wall.draw = window.wall.were.pop()));
   }
 }
 
@@ -129,12 +135,22 @@ export const ticks = (page, n = 3) =>
   }, n);
 
 /**
- * Everything stands out of the wall at once, and a quarter of the pixels is drawn. (Whatever
- * rises from the wall takes twenty frames.)
+ * Everything stands out of the wall at once, a quarter of the pixels is drawn, and from here on
+ * only the frames that a test asks for (see frames). The others are counted and left out, so that
+ * the page runs as smoothly as it does for a visitor.
  */
 export async function hurry(page) {
   await page.evaluate(() => {
     const { wall } = window;
+    if (wall.wanted === undefined) {
+      const { draw } = wall;
+      wall.wanted = 0;
+      wall.draw = function (...at) {
+        if (!wall.wanted) return void wall.frames++;
+        wall.wanted--;
+        draw.apply(wall, at);
+      };
+    }
     for (const s of wall.slots) {
       s.rise.set(1);
       // (one that is built already is only scaled while it rises)
@@ -196,7 +212,7 @@ export const printed = (page) =>
       if (!el.getBoundingClientRect().width || !el.textContent.trim()) continue;
       if (light(s.color)) wrong.push(`${el.tagName} "${el.textContent.trim().slice(0, 40)}" is ${s.color}`);
     }
-    for (const sel of ['h1', '.role', '.hero .key', '#work-title', '.ways a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
+    for (const sel of ['h1', '.role', '.actions .key', '#work-title', '.ways a']) if (!document.querySelector(sel)?.getBoundingClientRect().width) wrong.push(`${sel} is missing`);
     for (const sel of ['.bar', '.wall', '.skip', '.ask-form', '.offer', '.says']) if (document.querySelector(sel).getBoundingClientRect().width) wrong.push(`${sel} is printed`);
     if (getComputedStyle(document.querySelector('.hero')).clipPath !== 'none') wrong.push('a piece of the first screen is cut out');
     const stills = [...document.querySelectorAll('.still')];

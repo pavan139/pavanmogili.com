@@ -30,13 +30,15 @@ third-party requests.
 - **Mechanics.** Every instrument is built like a machine that could run. Gears have involute teeth
   and stay in mesh, a nut moves by the lead of its screw, a rod keeps its length, and a cam lifts
   what rests on it. `src/wall/mechanics.ts` works out how such parts move each other, and the tests
-  check it. Movements start slowly and end softly.
+  check it. Each runs at a pace of its own, and faster while the page scrolls past it.
 - **Explanations.** The line under an instrument says what is happening at that moment. Pointing
   at a part, tapping it or reaching it with the keyboard shows what it stands for, first in plain
   words and then with the terms and numbers. The story of an instrument waits until it is in view.
 - **Sound.** It is off until somebody switches it on, on the sign that appears once the page has
-  opened or in the bar. Nothing is recorded. The page watches how its parts move, and what touches
-  something else is heard as soft, tuned steel in a single scale, about once a second.
+  opened or in the bar. The page watches how its parts move, and what touches something else is
+  heard, once or twice a second, as a soft and dry click, tick or knock. They are made from
+  recordings of keys, switches, latches and locks by Josh Comeau (`public/sounds.txt` has the
+  license).
 - **Light.** One key light from the top left, soft shadows, and the reflections of a studio in the
   metal. The wall is black steel at first, and a switch in the bar turns it to bright steel. There
   is one accent color, red, for the thing being followed.
@@ -108,13 +110,14 @@ Some files are made from others and committed. They have to be made again when t
 | an example question of the search | `python scripts/embed.py` |
 | `public/pavan-reddy-mogili.png` | `python scripts/portrait.py` |
 | the font | `python scripts/glyphs.py`, for the outlines of the solid letters |
+| which recordings the sounds are made of | `python scripts/recordings.py` |
 
 The head of each Python script says what it needs. `scripts/build-corpus.mjs` leaves a few
 sentences of the READMEs out of the search, and lists them with the reasons.
 
-After changing an instrument, run `node bench/motion.mjs <name>`, which finds parts that jerk,
-`node bench/listen.mjs <name>`, which says what is heard of it, and `npm run stills <name>` for its
-still picture. `node bench/og.mjs` draws `public/og.jpg`, the picture for link previews, from the
+After changing an instrument, run `node bench/alive.mjs <name>`, which says how much of it is seen
+to move, `node bench/motion.mjs <name>`, which finds parts that jerk, `node bench/listen.mjs <name>`,
+which says what is heard of it, and `npm run stills <name>` for its still picture. `node bench/og.mjs` draws `public/og.jpg`, the picture for link previews, from the
 first screen. `node scripts/lighthouse.mjs` measures how the page opens.
 
 ## The copy
@@ -136,8 +139,8 @@ every string or style that breaks one.
 1. **Types.** `tsc` on the source, the build's configuration and the bench.
 2. **Unit tests.** The language model has to write all 22 definitions word for word from the
    committed weights. Gears have to stay in mesh, and rods have to keep their length. Made-up parts
-   are moved to see what is heard of them, and the sound itself is measured: no click, nothing
-   shrill, no note outside the scale. The rule that adapts the resolution is run on simulated
+   are moved to see what is heard of them, and the sounds themselves are measured: nothing rings,
+   nothing is shrill, and one is about as loud as the other. The rule that adapts the resolution is run on simulated
    machines: fast, slow, saving power and hopeless. The map of passages in the retrieval instrument
    has to match the corpus that the search reads.
 3. **Build.** `npm run build`. After Vite, `scripts/postbuild.mjs` checks the byte budgets in

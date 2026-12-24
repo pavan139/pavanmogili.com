@@ -11,6 +11,11 @@
  * leader of their own, and its entry reaches three. When the network is whole again, the red one
  * gives way to it.
  *
+ * Each server has a rotor that never stops, inside its hollow crank. A leader keeps sending small
+ * beads along the line, which only say that it is still there; an entry goes out as a larger one in
+ * the same row. Once no bead comes through the block any more, the three on the other side choose a
+ * leader of their own.
+ *
  * What drives what: a message that arrives turns the server's crank a quarter, the crank pin moves
  * the slide in its slot, a pulley on the slide pushes the cable aside and the cable lifts the
  * weight. The pinion moves the block that cuts the line by its rack.
@@ -18,10 +23,10 @@
  * The rule and the story are those of the project's README: a minority leader accepts a write, and
  * it does not appear in the committed history.
  */
-import { rrect, slot } from '../build';
+import { circle, rrect, slot } from '../build';
 import { rail } from '../machine';
 import { rackOutline, rolling, TAU, type V2 } from '../mechanics';
-import { blend, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { blend, type Kit, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips, plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -29,13 +34,23 @@ const X = [-146, -102, -34, 10, 54] as const;
 const [OLD, FOLLOWER, THIRD, NEW, FIFTH] = [0, 1, 2, 3, 4] as const;
 const MAJORITY = Math.floor(X.length / 2) + 1;
 
-/** Seconds from the start of a round. */
-const AT = { cut: 0.5, write: 2.6, copy: 3.5, stuck: 4.9, elect: 8, newWrite: 8.8, newCopy: 9.7, heal: 13.9, repair: 15.7, back: 22.7, end: 25.1 } as const;
-const CUT = 1.6;
-const CRANK = 1.1;
-const HOP = 0.95;
+/** what runs along the line: how fast, and from one bead to the next */
+const SPEED = 55;
+const BEAT = 0.72;
+/** the second at which a leader sends its bead number `n` */
+const sent = (n: number) => n * BEAT;
+/** Seconds from the start of a round. It begins as everything goes back to where it was. */
+const AT = { cut: 2.5, write: 2.3, copy: sent(4), stuck: sent(5), elect: 5.2, newWrite: 5.5, newCopy: sent(9), heal: 9, repair: sent(13), end: sent(21) } as const;
+const CUT = 1.2;
+const CRANK = 1;
+const BACK = 1.3;
+/** the way of a bead from one server to the next, in seconds, and how long before it is there the crank sets off */
+const HOP = 44 / SPEED;
+const EARLY = 0.13;
 /** The state for a still picture: two have the red entry, and three have the other one. */
-const TELLING = 12.6;
+const TELLING = 8.6;
+/** how fast the rotors turn, in radians a second */
+const ROTOR = 3.75;
 
 const BASE = 5;
 /** the cables and pulleys, the crank with its pin, and the line the messages run on */
@@ -65,8 +80,8 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the pulleys
   const wheel = (b: typeof s, x: number, y: number, r: number, z0: number) => {
-    b.cyl(r - 0.6, Z + 1.4 - z0, M.black, { at: [x, y, z0], segs: 8, bevel: 0 });
-    b.cyl(r + 2, 2, M.turned, { at: [x, y, Z + 1.4], segs: 18, bevel: 0.5 });
+    b.cyl(r - 0.6, Z + 1.4 - z0, M.black, { at: [x, y, z0], segs: 7, bevel: 0 });
+    b.cyl(r + 2, 2, M.turned, { at: [x, y, Z + 1.4], segs: r > PULLEY ? 18 : 14, bevel: 0.5 });
     b.cyl(r * 0.45, 1.8, M.black, { at: [x, y, Z + 3.4], segs: 6, bevel: 0 });
   };
   const posts = [...new Set(X.flatMap((x) => [x - GAP, x + GAP]))];
@@ -78,7 +93,7 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the five servers
   for (const x of X) {
-    s.cyl(25, 3, M.ink, { at: [x, 0, BASE], segs: 30, bevel: 0.8 });
+    s.cyl(25, 3, M.ink, { at: [x, 0, BASE], segs: 26, bevel: 0.8 });
     // what guides the slide, and carries the line above it and the sign below it
     for (const y of [LINE.y, TAG]) {
       for (const d of [-1, 1]) s.prism(rrect(6, 13), 24, M.black, { at: [x + d * 7, y, BASE], bevel: 0 });
@@ -88,9 +103,14 @@ function build(k: Kit): Rig {
   }
   for (const [a, b] of [[X[0], GATE.x - 9], [GATE.x + 9, X[4]]] as const) s.rod([a, LINE.y, LINE.z], [b, LINE.y, LINE.z], 1.8, M.rod, { segs: 8 });
   const cranks = k.copies(X.length, (b) => {
-    b.cyl(21.6, 6, M.white, { segs: 28, bevel: 1 });
-    b.lathe([[5, 6], [5, 8], [2.4, 8], [0, 7.6]], M.turned, { segs: 14, bevel: 0.6 });
-    b.cyl(2.7, 14, M.rod, { at: [R, 0, 5], segs: 12, bevel: 0.6 });
+    b.prism(circle(21.6, 0, 0, 28), 6, M.white, { holes: [circle(14.6, 0, 0, 20)], bevel: 1 });
+    b.cyl(2.7, 14, M.rod, { at: [R, 0, 5], segs: 10, bevel: 0 });
+  });
+  const rotors = k.copies(X.length, (b) => {
+    // six blades that lean back a little
+    const blades = Array.from({ length: 6 }, (_, i) => [[4, 0.02], [13.4, 0.3], [13.4, 0.82], [4, 0.72]].map(([r, a]): V2 => [r! * Math.cos((i + a!) * (TAU / 6)), r! * Math.sin((i + a!) * (TAU / 6))])).flat();
+    b.prism(blades, 3, M.steelY, { bevel: 0.5, crease: 20 });
+    b.cyl(4.6, 5, M.brass, { segs: 12, bevel: 0.7 });
   });
   const slides = k.copies(X.length, (b) => {
     // a slot for the crank pin, which only ever is on its right side, and a stem to each pulley
@@ -126,21 +146,18 @@ function build(k: Kit): Rig {
   );
 
   // ------------------------------------------------------------------ the messages
-  /** from a leader to another server, or as far as the block that is in the way */
-  const messages = [
-    { t: AT.copy, from: OLD, to: X[FOLLOWER], red: true, d: HOP },
-    { t: AT.stuck, from: OLD, to: GATE.x - 14, red: true, d: 1.2, back: AT.stuck + 2 },
-    { t: AT.newCopy, from: NEW, to: X[THIRD], d: HOP },
-    { t: AT.newCopy + 0.2, from: NEW, to: X[FIFTH], d: HOP },
-    { t: AT.repair, from: NEW, to: X[FOLLOWER], d: 1.5 },
-    { t: AT.repair + 1.1, from: NEW, to: X[OLD], d: 1.7 },
+  // three rows of beads: from the old leader to the right, and from the new one to either side.
+  // Each says how far its bead number `n` goes, and has as many beads as can be under way at once
+  const rows = [
+    { from: OLD, way: 1, first: 0, beads: 6, far: (n: number) => (n < 2 ? 200 : n < 15 ? 44 : 0) },
+    { from: NEW, way: -1, first: 6, beads: 5, far: (n: number) => (n < 8 || n > 19 ? 0 : n < 13 || n > 18 ? 44 : n < 17 ? 156 : 112) },
+    { from: NEW, way: 1, first: 11, beads: 2, far: (n: number) => (n < 8 || n > 19 ? 0 : 44) },
   ] as const;
-  const beads = k.copies(messages.length, (b) => void b.lathe([[4, -7], [6, -5], [6, 5], [4, 7]], M.white, { rot: [0, Math.PI / 2, 0], segs: 16, bevel: 0.8 }));
-  messages.forEach((m, i) => 'red' in m && beads.tint(i, HUE.red));
-  /** when each server takes the red entry, and when the steel one: a little before its message has come to rest */
-  const early = 0.15;
-  const red = [AT.write, AT.copy + HOP - early, 99, 99, 99];
-  const steel = [AT.repair + 1.1 + 1.7 - early, AT.repair + 1.5 - early, AT.newCopy + HOP - early, AT.newWrite, AT.newCopy + 0.2 + HOP - early];
+  const beads = k.copies(13, (b) => void b.lathe([[4, -7], [6, -5], [6, 5], [4, 7]], M.white, { rot: [0, Math.PI / 2, 0], segs: 12, bevel: 0 }));
+  /** when each server takes the red entry, and when the steel one: a little before its message is there */
+  const red = [AT.write, AT.copy + HOP - EARLY, 99, 99, 99];
+  const steel = [AT.repair + 156 / SPEED - EARLY, AT.repair + 112 / SPEED - EARLY, AT.newCopy + HOP - EARLY, AT.newWrite, AT.newCopy + HOP - EARLY];
+  const won = AT.newCopy + HOP - EARLY + CRANK;
 
   // ------------------------------------------------------------------ the cables and what they lift
   const chainOf = (d: 1 | -1): { turns: Turn[]; movers: Turn[] } => {
@@ -194,17 +211,14 @@ function build(k: Kit): Rig {
   for (let n = 0; n <= X.length; n++) {
     const most = n === MAJORITY;
     s.box(most ? 74 : 20, most ? 1.8 : 1, 1, M.white, { at: [SCALE.mid, mark(n) + (most ? -unit / 2 : 0), BASE + 6.4], bevel: 0 });
-    s.slab(13, 11, 1.6, M.black, { at: [SCALE.mid, mark(n), BASE + 6], r: 1 });
+    s.box(13, 11, 1.6, M.black, { at: [SCALE.mid, mark(n), BASE + 6.8], bevel: 0.5 });
     s.label(String(n), 10.5, { at: [SCALE.mid, mark(n) - 3.7, BASE + 7.8], ink: 'light', align: 'center', weight: most ? 700 : 500 });
   }
-  const weights = k.copies(2, (b) => {
-    b.prism(rrect(24, 11, 2), 13, M.white, { at: [0, 0, BASE + 11], bevel: 1.2 });
-    b.cyl(2.6, 5, M.brass, { at: [0, 5, Z], rot: [-Math.PI / 2, 0, 0], segs: 10, bevel: 0.6 });
-  });
-  weights.tint(0, HUE.red);
-
-  // ------------------------------------------------------------------ the signs
-  const signs = new Flips(k, X.length + 1, { w: 40, h: 14, px: 10.5, pad: 2 });
+  // ------------------------------------------------------------------ the signs, and the two weights
+  const signs = new Flips(k, X.length + 3, { w: 40, h: 14, px: 10.5, pad: 2 });
+  const WEIGHT = X.length + 1;
+  for (const i of [0, 1]) signs.bars.stretch(WEIGHT + i, -15, -2);
+  signs.paint(WEIGHT, HUE.red);
   X.forEach((x, i) => signs.at(i, x, TAG, 41));
   signs.at(X.length, SCALE.mid + 17, -105, 17);
   s.slab(SCALE.wide, 20, 5, M.black, { at: [SCALE.mid, -105, BASE], r: 2 });
@@ -213,63 +227,68 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ every part at second c
   const nudges = X.map(() => new Spring(0));
   const ups = X.map(() => 0);
-  function pose(c: number): void {
-    const home = ramp(AT.back + 1.6, AT.back, c);
+  let spun = 0;
+  function pose(c: number, dt: number): void {
+    const home = ramp(BACK, 0, c);
+    spun = (spun + dt * ROTOR) % TAU;
     X.forEach((x, i) => {
-      const turn = ramp(red[i]!, red[i]! + CRANK, c) - ramp(steel[i]!, steel[i]! + (red[i]! < 99 ? 2.4 : CRANK), c) * (red[i]! < 99 ? 2 : 1);
-      const a = turn * home * (Math.PI / 2) + nudges[i]!.x;
+      // (as the round begins they still stand where the last one has left them)
+      const turn = c < BACK ? -home : ramp(red[i]!, red[i]! + CRANK, c) - ramp(steel[i]!, steel[i]! + (red[i]! < 99 ? 1.75 : CRANK), c) * (red[i]! < 99 ? 2 : 1);
+      const a = turn * (Math.PI / 2) + nudges[i]!.x;
       const up = (ups[i] = Math.sin(a));
       cranks.pose(i, x, 0, BASE + 4, 0, 0, a);
+      rotors.pose(i, x, 0, BASE + 4.5, 0, 0, spun + i * 0.4);
       slides.at(i, x, up * R, 0);
       // (dark in the middle, so that one color never turns into the other)
-      cranks.tint(i, blend(HUE.graphite, turn > 0 ? HUE.red : HUE.white, Math.min(1, Math.abs(turn * home) * 1.4)));
+      cranks.tint(i, blend(HUE.graphite, turn > 0 ? HUE.red : HUE.white, Math.min(1, Math.abs(turn) * 1.4)));
     });
     let first = 0;
     cables.forEach(({ turns }, i) => {
       const y = SCALE.low + at(i, first, ups) - slack[i]!;
       first += turns.length;
-      weights.at(i, SCALE.x[i]!, y, 0);
-      wires.aim(pieces + i, SCALE.x[i]!, y + 8, Z, SCALE.x[i]!, SCALE.top, Z);
+      signs.at(WEIGHT + i, SCALE.x[i]!, y, BASE + 18);
+      wires.aim(pieces + i, SCALE.x[i]!, y + 5, Z, SCALE.x[i]!, SCALE.top, Z);
     });
 
     const cut = ramp(AT.cut, AT.cut + CUT, c) * ramp(AT.heal + CUT, AT.heal, c);
     block.position.set(GATE.x, LINE.y - cut * GATE.way, 0);
     pinion.rotation.z = rolling(cut * GATE.way, pinionR, GATE.teeth, Math.PI);
 
-    messages.forEach((m, i) => {
-      const gone = 'back' in m ? ramp(m.back + 1, m.back, c) : 1;
-      const x = mix(X[m.from], m.to, ramp(m.t, m.t + m.d, c) * gone);
-      // (inside a server it is out of sight)
-      beads.at(i, x, LINE.y, c > m.t && c < ('back' in m ? m.back + 1 : m.t + m.d + 0.2) ? LINE.z : -900);
-    });
+    for (const { from, way, first, beads: many, far } of rows) {
+      const last = Math.floor(c / BEAT);
+      for (let n = last; n > last - many; n--) {
+        const t = c - sent(n);
+        const i = first + (((n % many) + many) % many);
+        const message = (from === OLD && (n === 4 || n === 5)) || (from === NEW && (n === 9 || (n === 13 && way < 0)));
+        // (one of the red ones goes on as far as the block, waits, and turns back)
+        const stuck = from === OLD && n === 5;
+        const on = n >= 0 && (stuck ? t < HOP + 1.7 : t * SPEED < far(n));
+        const x = X[from] + way * Math.min(t * SPEED, 44 * (stuck ? 1 : 9)) + (stuck ? (GATE.x - 15 - X[FOLLOWER]) * ramp(HOP, HOP + 0.7, t) * ramp(HOP + 1.7, HOP + 1, t) : 0);
+        // (inside a server it is out of sight)
+        beads.at(i, x, LINE.y, on ? LINE.z : -900, message ? 1 : 0.74);
+        beads.tint(i, !message ? HUE.gray : from === OLD ? HUE.red : HUE.white, message ? 1 : 0.4);
+      }
+    }
 
-    const over = c > AT.back;
-    X.forEach((_, i) => signs.show(i, (i === OLD && (over || c < AT.heal + 1)) || (i === NEW && !over && c > AT.elect) ? 'leader' : 'server'));
-    const won = Math.max(...[steel[THIRD]!, steel[FIFTH]!]) + CRANK;
-    signs.show(X.length, over || c < AT.copy + HOP ? '' : c < won - 0.2 ? 'open' : 'counts');
+    X.forEach((_, i) => signs.show(i, (i === OLD && c < steel[OLD]!) || (i === NEW && c > AT.elect) ? 'leader' : 'server'));
+    signs.show(X.length, c < AT.copy + HOP ? '' : c < won - 0.2 ? 'open' : 'counts');
     k.say(
-      c < AT.write - 0.3
+      c < AT.copy + 0.5
         ? 'The network breaks: two servers here, three over there.'
-        : c < AT.stuck
-          ? 'The leader writes a red entry and sends it to the others.'
-          : c < AT.elect - 0.2
-            ? 'Only two of five have it. It does not count.'
-            : c < won - 0.2
+        : c < AT.elect + 0.4
+          ? 'Only two of five have the red entry, so it does not count.'
+          : c < AT.heal + 0.4
+            ? c < won - 0.4
               ? 'The other three choose a leader, which writes its own entry.'
-              : c < AT.heal
-                ? 'Three of five have this one. That is a majority, so it counts.'
-                : c < steel[OLD]! + 2
-                  ? 'The network is whole again. The red entry gives way.'
-                  : c < AT.back
-                    ? 'All five servers hold the same history.'
-                    : 'Back to the start, before anything was written.',
+              : 'Three of five have the entry of the new leader, so it counts.'
+            : 'The network is whole again, and the red entry gives way.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are
   k.tell({ x: (X[0] + X[1]) / 2, y: -9, z: 24, w: 90, h: 76, name: 'Two servers', plain: 'Cut off from the rest, they can write an entry, but never make it count.', exact: 'minority partition: accepted, never committed' });
   k.tell({ x: X[3], y: -9, z: 24, w: 136, h: 76, name: 'Three servers', plain: 'More than half of the five. What they agree on stays.', exact: 'majority of 2f + 1 servers: f + 1 = 3, f = 2' });
-  k.tell({ x: -46, y: LINE.y, z: 48, w: 236, h: 18, name: 'Network', plain: 'Messages run along this line from the leader to the other servers.', exact: 'AppendEntries, from the leader to each follower' });
+  k.tell({ x: -46, y: LINE.y, z: 48, w: 236, h: 18, name: 'Network', plain: 'Messages run along this line from the leader to the others. The small ones only say that it is still there.', exact: 'AppendEntries, from the leader to each follower' });
   k.tell({ x: GATE.x + 5, y: LINE.y + 16, z: 46, w: 34, h: 66, name: 'Network break', plain: 'Pushed down, this block stops every message between the two sides.', exact: 'network partition, 2 | 3' });
   k.tell({ x: -46, y: 78, z: 26, w: 250, h: 26, name: 'Red cable', plain: 'Every server that takes the red entry pulls it in by the same length.', exact: 'a cable adder: lift = sum of the slides' });
   k.tell({ x: -46, y: -78, z: 26, w: 250, h: 26, name: 'Steel cable', plain: 'It counts the servers that have the other entry in the same way.', exact: 'one entry per log index on each server' });
@@ -286,7 +305,7 @@ function build(k: Kit): Rig {
         settled = true;
         clock.at = TELLING;
         for (const n of nudges) n.set(0);
-        pose(clock.at);
+        pose(clock.at, 0);
         signs.step(0, true);
         return false;
       }
@@ -297,14 +316,14 @@ function build(k: Kit): Rig {
         nudges[i]!.to = f.pointer.over && Math.hypot(f.pointer.x - x, f.pointer.y) < 24 ? 0.1 : 0;
         nudges[i]!.step(f.dt);
       });
-      pose(clock.at);
+      pose(clock.at, dt);
       signs.step(dt);
       return true;
     },
     press() {
-      clock.press(AT.cut);
+      clock.press(0);
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 2.6, build } satisfies RigModule;

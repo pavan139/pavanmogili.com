@@ -8,7 +8,7 @@
 import { Builder, type Ink, type Place } from './build';
 import type { Print } from './labels';
 import { Copies, Part } from './parts';
-import { Group } from './solid';
+import { Geometry, Group } from './solid';
 import type { Note } from './sound';
 import type { Stage } from './stage';
 
@@ -22,7 +22,8 @@ export interface Pointer {
 }
 
 export interface Frame {
-  /** seconds since the rig came into view, and since the last frame (never more than 1/20) */
+  /** seconds since the rig came into view, and since the last frame (never more than 1/20), by the
+      rig's own clock: see `pace` in RigModule */
   t: number;
   dt: number;
   /** how far the rig has come through the window: 0 as it enters at the bottom, 1 as it leaves */
@@ -106,8 +107,17 @@ export interface RigModule {
    * column of the page the instrument is drawn a little smaller for it, to stay clear of the lift.
    */
   reach?: readonly [x: number, z: number];
+  /**
+   * How many times faster its time goes than the numbers in its file say: `t` and `dt` of its
+   * frames are counted that way. Heavy things take longer than light ones.
+   */
+  pace?: number;
+  /** It has been at work for so many seconds, by its own clock, when it is first seen. */
+  begin?: number;
   build(kit: Kit): Rig | Promise<Rig>;
 }
+/** The pace of an instrument that names none. */
+export const PACE = 1.7;
 
 /** The slots the page has (page.css gives them the same shapes at the same widths). */
 export const SIZE = {
@@ -160,42 +170,75 @@ export class Kit {
     /** the slot in the page, for text and controls that belong to the rig */
     readonly slot: HTMLElement | null,
   ) {
-    this.still = new Builder(stage.labels);
+    this.still = new Builder(stage.labels, true);
+  }
+
+  /** what is still to be made of it, one thing after the other; each says whether it is done */
+  private readonly todo: ((until: number) => boolean)[] = [];
+  private step = 0;
+  private sent = 0;
+  /** everything there was to make is made */
+  private whole = false;
+
+  /**
+   * Building all of an instrument at once would hold the page up for longer than a picture may
+   * take. So `build` only says what there is to make, and it is made in small steps, ahead of time.
+   * What needs a solid that has its corners waits for its turn here.
+   */
+  later(job: () => void): void {
+    if (this.whole) job();
+    else this.todo.push(() => (job(), true));
+  }
+  /** (the page, after `finish`) Goes on with it until the time is up. False: there is more to do. */
+  work(until = Infinity): boolean {
+    while (this.step < this.todo.length) {
+      if (until !== Infinity && performance.now() >= until) return false;
+      if (this.todo[this.step]!(until)) this.step++;
+    }
+    return (this.whole = true);
+  }
+  /** (the page) Sends its solids to the graphics card before they are needed. False: there is more to send. */
+  send(until = Infinity): boolean {
+    while (this.sent < this.made.length) {
+      if (performance.now() >= until) return false;
+      this.stage.gl.hand(this.made[this.sent++]!.geometry);
+    }
+    return true;
   }
 
   /** One part that moves on its own. `parent` lets parts ride on parts. */
   part(build: (b: Builder) => void, place?: Place, parent: Group = this.root): Part {
-    const b = new Builder(this.stage.labels);
-    build(b);
-    const p = new Part(b.geometry(), this.stage.solid);
-    this.put(p, place, parent);
-    this.printed(b, p);
-    return p;
+    return this.make(new Part(new Geometry(), this.stage.solid), build, place, parent, true);
   }
 
   /** Many copies of one solid. They start in a heap at the origin: place each with `at`. */
   copies(n: number, build: (b: Builder) => void, parent: Group = this.root): Copies {
-    const b = new Builder(null);
-    build(b);
-    const c = new Copies(b.geometry(), this.stage.solid, n);
-    this.put(c, undefined, parent);
-    return c;
+    return this.make(new Copies(new Geometry(), this.stage.solid, n), build, undefined, parent, false);
   }
 
   /** Labels whose text or place changes: see Copies.print. */
   prints(n: number, ink: Ink = 'dark', parent: Group = this.root): Copies {
-    const c = new Copies(new Builder(null).blank(ink).geometry(), this.stage.ink, n);
-    this.put(c, undefined, parent);
-    return c;
+    return this.make(new Copies(new Geometry(), this.stage.ink, n), (b) => void b.blank(ink), undefined, parent, false);
   }
 
   /** A clear part. It casts no shadow. */
   glass(build: (b: Builder) => void, place?: Place, parent: Group = this.root): Part {
-    const b = new Builder(this.stage.labels);
-    build(b);
-    const p = new Part(b.geometry(), this.stage.glass);
-    this.put(p, place, parent);
-    return p;
+    return this.make(new Part(new Geometry(), this.stage.glass), build, place, parent, false);
+  }
+
+  private make<T extends Copies>(c: T, build: (b: Builder) => void, place: Place | undefined, parent: Group, printed: boolean): T {
+    if (place?.at) c.position.set(...place.at);
+    if (place?.rot) c.rotation.set(...place.rot);
+    if (place?.scale) c.scale.setScalar(place.scale);
+    parent.add(c);
+    this.made.push(c);
+    this.later(() => {
+      const b = new Builder(printed ? this.stage.labels : null);
+      build(b);
+      b.geometry(c.geometry);
+      this.printed(b, c);
+    });
+    return c;
   }
 
   /** The print of a line of text, for `Copies.print`. */
@@ -217,13 +260,6 @@ export class Kit {
     on.add(p);
     this.made.push(p);
   }
-  private put(c: Copies, place: Place | undefined, parent: Group): void {
-    if (place?.at) c.position.set(...place.at);
-    if (place?.rot) c.rotation.set(...place.rot);
-    if (place?.scale) c.scale.setScalar(place.scale);
-    parent.add(c);
-    this.made.push(c);
-  }
 
   /** everything opaque in it, for the ear (ear.ts); print and glass make no sound */
   get solids(): Copies[] {
@@ -232,21 +268,28 @@ export class Kit {
 
   /** (the page calls this once the rig is built) */
   finish(): void {
-    if (this.still.empty) return;
-    const p = new Part(this.still.geometry(), this.stage.solid);
+    const { still } = this;
+    if (still.empty) return;
+    const p = new Part(new Geometry(), this.stage.solid);
     this.root.add(p);
     this.made.push(p);
-    this.printed(this.still, this.root);
+    this.todo.push((until) => still.work(until));
+    this.later(() => {
+      still.geometry(p.geometry);
+      this.printed(still, this.root);
+    });
   }
   dispose(): void {
     for (const m of this.made) m.discard();
+    // (one that is taken away before it is made: nothing holds these labels yet)
+    if (!this.whole) for (const p of this.still.held) p.drop();
     this.root.removeFromParent();
   }
 }
 
 // ---------------------------------------------------------------------------------------
-// Motion. Everything on the wall moves as if somebody took care not to make a noise: it gets
-// going slowly, never hurries, and is set down rather than dropped (see rigs/README.md).
+// Motion. Everything on the wall moves briskly and without a jolt: it speeds up and slows down
+// softly, and is set down rather than dropped (see rigs/README.md).
 // ---------------------------------------------------------------------------------------
 
 /**
@@ -267,10 +310,11 @@ export class Spring {
   }
   step(dt: number): number {
     const w = Math.sqrt(this.k);
-    // two half steps keep stiff springs steady at 30 frames a second
-    const h = dt / 2;
+    // (small steps keep a stiff spring steady when pictures come late)
+    const n = Math.max(2, Math.ceil(w * dt * 2.5));
+    const h = dt / n;
     const near = 1 - Math.exp(-w * h);
-    for (let i = 0; i < 2; i++) {
+    for (let i = 0; i < n; i++) {
       this.aim += (this.to - this.aim) * near;
       this.v += (this.k * (this.aim - this.x) - 2 * this.z * w * this.v) * h;
       this.x += this.v * h;

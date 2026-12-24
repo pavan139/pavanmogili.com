@@ -16,9 +16,9 @@ const ARM = 11;
 const THICK = 2.6;
 const ROOM = 5;
 /** the pointer has to stay on a part for this long, in seconds, so nothing flickers on its way across */
-const DWELL = 0.12;
+const DWELL = 0.08;
 /** ms that words take to go (page.css has the same) */
-const FADE = 150;
+const FADE = 100;
 /** px of the words that have to be in the window, or they stand at its lower edge instead */
 const SEEN = 44;
 
@@ -56,12 +56,12 @@ export class Explainer {
   private readonly corners: Copies;
   private readonly group = new Group();
   /** the middle of the frame, its size, how far out it stands, and whether it is there: 0 to 1 */
-  private readonly x = new Spring(0, 0, 130);
-  private readonly y = new Spring(0, 0, 130);
-  private readonly w = new Spring(0, 0, 130);
-  private readonly h = new Spring(0, 0, 130);
-  private readonly z = new Spring(0, 0, 130);
-  private readonly open = new Spring(0, 0, 160);
+  private readonly x = new Spring(0, 0, 300);
+  private readonly y = new Spring(0, 0, 300);
+  private readonly w = new Spring(0, 0, 300);
+  private readonly h = new Spring(0, 0, 300);
+  private readonly z = new Spring(0, 0, 300);
+  private readonly open = new Spring(0, 0, 380);
   /** the instrument and the part that are explained now, and the one the pointer has just come to */
   private kit: Kit | null = null;
   private part: Region | null = null;

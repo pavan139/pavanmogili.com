@@ -6,10 +6,13 @@
  * steel plates closes off everything to the right of it, and with it the purchase, which hangs in
  * a seat under the lower rail.
  *
- * What drives what: a motor turns the screw along the upper edge, and its brass nut carries the
- * pointer, which opens and closes the cover. Each decision has a tray on a rack, and a pinion
- * lifts it to what lies open at that time. At 12 the purchase is still covered, and the tray goes
- * down empty. At 20 the pointer has passed both clamps, and the second tray takes the purchase.
+ * What drives what: a motor keeps two screws along the upper edge turning, one each way. The pointer
+ * rides on both, with a brass nut on each. A nut that is let go turns along with its screw; one that
+ * is held takes the pointer with it. So the upper screw moves the pointer on and the lower one
+ * brings it back, never faster than the threads run, and with it the cover opens and closes. Each
+ * decision has a tray on a rack, and a pinion lifts it to what lies open at that time. At 12 the
+ * purchase is still covered, and the tray goes down empty. At 20 the pointer has passed both clamps,
+ * and the second tray takes the purchase.
  *
  * The times are those of the example in the README; the count is the project's own feature of
  * that name.
@@ -17,7 +20,7 @@
 import { type Builder, rrect } from '../build';
 import { LYING, motor, rail } from '../machine';
 import { gearOutline, rackOutline, rolling, screwTurn } from '../mechanics';
-import { SIZE, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { SIZE, type Frame, glide, type Kit, lasting, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, Round } from '../shared';
 import { M, type Surf } from '../surf';
 
@@ -42,26 +45,32 @@ const BLOCK = { w: 58, h: 22, t: 21, z: 8 };
 /** how far a tray comes up to meet the purchase */
 const LIFT = Y.seat - BLOCK.h / 2 - Y.shelf;
 
+/** how far the threads of the two screws run in a second, and how long the nuts take to grip and to let go */
+const RUN = 56;
+const GRIP = 0.6;
+/** when the pointer is under way: to a time, from another one */
+const trip = (at: number, from: number, to: number) => [at, at + lasting(Math.abs(xAt(to) - xAt(from)), RUN, GRIP)] as const;
+
 /**
  * The round: from which second to which everything moves. Each thing sets off while the one before
  * it comes to rest.
  */
 const PLAY = {
   /** the pointer: to the first decision, on to the second, and home */
-  pointer: [[0.4, 2.3], [5.7, 8.4], [14.7, 17.9]],
+  pointer: [trip(0, START, DECISIONS[0]), trip(3.5, ...DECISIONS), trip(9.4, DECISIONS[1], START)],
   /** the trays, up and down in turn. The second one takes the purchase, and later brings it back */
   trays: [
-    [[2.2, 3.1], [5, 5.9]],
-    [[8.25, 9.15], [9.4, 10.4], [12.9, 13.9], [14.05, 14.95]],
+    [[1.45, 2.4], [3.2, 4.15]],
+    [[5.9, 6.85], [6.95, 7.95], [9.4, 10.4], [10.45, 11.35]],
   ],
   /** the purchase is on the tray */
-  taken: [9.3, 14],
+  taken: [6.9, 10.42],
   /** a count comes in once its tray is up, and clears as the pointer goes back past its decision */
-  counts: [[3.2, 16.2], [9.5, 14.8]],
-  end: 18.2,
+  counts: [[2.2, 11.7], [6.9, 9.8]],
 } as const;
-/** both decisions are made, and everything rests */
-const RESULT = 11.6;
+const END = PLAY.pointer[2]![1];
+/** both decisions are made */
+const RESULT = 8.8;
 /** seconds a bar takes to roll over (see Flips) */
 const ROLL = 0.6;
 
@@ -78,14 +87,19 @@ function build(k: Kit): Rig {
     s.slab(13, 236, 44, M.black, { at: [x * side, 0, 0], r: 3 });
     for (const y of [-1, 1]) s.screw(x * side, y * 109, 44, 3, M.steel);
   }
-  /** the axis of the screw, how far its nut goes with one turn, and what the pointer slides on */
-  const axis = { y: 101, z: 36, lead: 16 };
-  const drive = 136;
-  rail(s, -161, axis.y, 161, axis.y, { z: 5, w: 11, h: 8, step: 46 });
-  motor(s, 20, 25, { at: [drive, axis.y, axis.z - 10], rot: [0, 0, Math.PI] });
-  s.box(22, 18, axis.z - 10 - 13, M.black, { at: [drive + 13, axis.y, (axis.z + 3) / 2], bevel: 0.6 });
-  s.cyl(6.5, 4, M.brass, { at: [-161, axis.y, axis.z], rot: LYING, segs: 18, bevel: 0.6 });
-  const screw = k.part((b) => void b.thread(4, axis.lead, drive + 160, M.steel, { at: [-160, 0, 0], rot: LYING, segs: 10 }), { at: [0, axis.y, axis.z] });
+  /** the axes of the two screws lie so far above and below `y`; how far a nut goes with one turn, and what the pointer slides on */
+  const axis = { y: 101, off: 5.6, z: 36, lead: 18 };
+  const [left, drive] = [-158, 128];
+  rail(s, -161, axis.y, 161, axis.y, { z: 5, w: 11, h: 8, step: 46, surf: M.black });
+  // the gears of the motor turn the lower screw against the upper one
+  motor(s, 22, 25, { at: [drive + 8, axis.y, axis.z - 11], rot: [0, 0, Math.PI] });
+  s.slab(8, 25, 42, M.black, { at: [drive + 4, axis.y, 5], r: 1.6 });
+  s.slab(6, 25, 42, M.black, { at: [left - 1, axis.y, 5], r: 1.6 });
+  for (const d of [-1, 1]) for (const x of [left + 2, drive - 2]) s.cyl(5.2, 2.6, M.brass, { at: [x - 1.3, axis.y + d * axis.off, axis.z], rot: LYING, segs: 18, bevel: 0.5, back: true });
+  const screws = k.copies(2, (b) => {
+    b.cyl(3.3, drive - left, M.ink, { at: [left, 0, 0], rot: LYING, segs: 12, bevel: 0 });
+    b.thread(4.6, axis.lead, drive - left, M.steel, { at: [left, 0, 0], rot: LYING, segs: 11, deep: 1.7 });
+  });
   const base = { y: -108, h: 22, z: 26 };
   s.slab(323, base.h, base.z, M.black, { at: [0, base.y, 0], r: 2 });
 
@@ -141,7 +155,10 @@ function build(k: Kit): Rig {
   /** the light print of all that moves: on the trays, the purchase and the cover */
   const titles = k.prints(4, 'light');
   const [onPurchase, onCover, ...onTrays] = ['purchase', 'future', ...DECISIONS.map((time) => `Decision at ${time}`)].map((text) => k.print(text, 12, 600));
-  const counts = new Flips(k, 2, { w: 84, h: 16, px: 12 });
+  /** what changes: the time the pointer stands at, and on each tray what it counts, on bars that are wider by so much */
+  const WIDER = 50;
+  const signs = new Flips(k, 3, { w: 34, h: 18, px: 13, pad: -37 });
+  for (const i of [1, 2]) signs.bars.stretch(i, WIDER);
 
   // ------------------------------------------------------------------ the pointer and the cover
   /** the plates of the cover: how wide, how high, and the height of the front one */
@@ -158,11 +175,11 @@ function build(k: Kit): Rig {
     // its left edge is the present
     b.slab(9, axis.y - plates.low, 12, M.white, { at: [4.5, (axis.y + plates.low) / 2, plates.z - 7], bevel: 1.2 });
     b.slab(38, 23, 30, M.black, { at: [4.5, axis.y, 13.6], r: 3 });
-    for (const d of [-1, 1]) b.cyl(7.5, 4, M.brass, { at: [4.5 + d * 20.4 - 2, axis.y, axis.z], rot: LYING, segs: 18, bevel: 0.6 });
+    // (a nut is round: whether it turns with its screw or is held cannot be seen)
+    for (const d of [-1, 1]) for (const e of [-1, 1]) b.cyl(5.3, 4.4, M.brass, { at: [4.5 + d * 20.6 - 2.2, axis.y + e * axis.off, axis.z], rot: LYING, segs: 18, bevel: 0.6, back: true });
     coverPlate(b, 9, plates.z);
     for (const y of [plates.top - 14, plates.low + 8]) for (const x of [18, plates.w + 2]) b.screw(x, y, plates.z + 1.8, 2, M.black);
   });
-  const time = new Flips(k, 1, { w: 34, h: 20, px: 14 });
   // the plates between the first one, which the pointer carries, and the last one, which is screwed on
   const cover = k.copies(plates.n - 2, (b) => coverPlate(b, 0, 0));
   coverPlate(s, right - plates.w, plates.z - 3 * 2.6);
@@ -170,13 +187,15 @@ function build(k: Kit): Rig {
   s.box(322, 6, 4, M.black, { at: [0, plates.top, 24], bevel: 0.6 });
 
   // ------------------------------------------------------------------ playing it
-  const round = new Round(PLAY.end);
+  const round = new Round(END);
+  /** how far the threads have run */
+  let run = 0;
   const near = new Spring(0);
 
   /** The time the pointer stands at, `t` seconds into the round. */
   function present(t: number): number {
     let now = START;
-    PLAY.pointer.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * ramp(from, to, t)));
+    PLAY.pointer.forEach(([from, to], i) => (now += ((DECISIONS[i] ?? START) - (DECISIONS[i - 1] ?? START)) * glide(t - from, to - from, GRIP)));
     return now;
   }
   /** And how far up a tray is. */
@@ -190,32 +209,31 @@ function build(k: Kit): Rig {
     const t = round.at;
     const x = xAt(present(t)) + AFTER;
     pointer.position.x = x;
-    // the nut goes along because the screw turns, and the plates share the way between them
-    screw.rotation.x = screwTurn(x, axis.lead);
+    // (the threads run on, whether a nut goes with them or not)
+    run = (run + dt * RUN) % axis.lead;
+    for (const d of [0, 1]) screws.pose(d, 0, axis.y + (d ? -axis.off : axis.off), axis.z, (d ? -1 : 1) * screwTurn(run, axis.lead), 0, 0);
+    // the plates share the way of the pointer between them
     for (let i = 1; i < plates.n - 1; i++) cover.at(i - 1, mix(x + 9, right - plates.w, i / (plates.n - 1)), 0, plates.z - i * 2.6);
     // the sign sets off early, so that every number is right when it has rolled up
-    time.at(0, x + 4.5, axis.y, 13.6 + 30 + 2);
-    time.show(0, String(Math.round(present(t + ROLL))));
-    time.step(dt, all);
+    signs.at(0, x + 4.5, axis.y, 13.6 + 30 + 2);
+    signs.show(0, String(Math.round(present(t + ROLL))));
 
     PLAY.counts.forEach(([from, to], i) => {
       const up = lifted(i, t);
       trays.at(i, trayX[i]!, Y.shelf + up, 0);
       cogs.pose(i, trayX[i]! + RACK + cogR, cogY, base.z + 2, 0, 0, rolling(cogY - (Y.shelf + up + 4 - trayH), cogR, COG.teeth, Math.PI));
       titles.print(i, onTrays[i]!, 11.5, trayX[i]!, Y.shelf + up - 13, 20.3);
-      counts.at(i, trayX[i]!, Y.shelf + up - 30, 20);
-      counts.show(i, t > from && t < to ? COUNTS[i]! : '');
+      signs.at(i + 1, trayX[i]!, Y.shelf + up - 30, 20);
+      signs.show(i + 1, t > from && t < to ? COUNTS[i]! : '');
       told[i]!.y = Y.shelf + up - trayH / 2;
     });
-    counts.step(dt, all);
+    signs.step(dt, all);
     k.say(
-      t < PLAY.trays[0][0][0] || t > PLAY.pointer[2][0]
+      t < PLAY.trays[0][0][0] || t > PLAY.pointer[2]![0]
         ? 'The cover hides everything that is still to come.'
-        : t < PLAY.pointer[1][0]
+        : t < PLAY.trays[1][0][0]
           ? 'A purchase was made at 10, but a decision at 12 cannot see it yet.'
-          : t < PLAY.trays[1][0][0]
-            ? 'Time goes on. At 15 the purchase comes into view.'
-            : 'A decision at 20 can use it: by then it had been seen.',
+          : 'A decision at 20 can use it: by then it had been seen.',
     );
     titles.print(3, onCover!, 12, x + 10 + plates.w / 2, Y.seen + 36, plates.z + 2.1);
     future.x = (x + 9 + right) / 2;
@@ -237,7 +255,7 @@ function build(k: Kit): Rig {
     k.tell({ x: trayX[i]!, y: 0, z: 20, w: trayW, h: trayH, name: `Decision at ${at}`, plain: i ? 'Made after the purchase was seen, so it counts one.' : 'Made before the purchase was seen, so it counts none.', exact: `Query(label_time=${at}) counts ${i ? 1 : 0}` }),
   );
   const future = k.tell({ x: 0, y: plateY, z: plates.z, w: 0, h: plateH, name: 'Future', plain: 'Covers all that is still to come, so no decision can use it.', exact: 'Point-in-time query: no leak from later observations' });
-  k.tell({ x: 0, y: axis.y, z: axis.z + 4, w: 322, h: 22, name: 'Time drive', plain: 'The screw turns and moves the present along.', exact: 'An indexed ASOF query finds what was visible at that time' });
+  k.tell({ x: 0, y: axis.y, z: axis.z + 4, w: 322, h: 22, name: 'Time drive', plain: 'Two screws that keep turning. One moves the present on, the other brings it back.', exact: 'An indexed ASOF query finds what was visible at that time' });
 
   let fresh = true;
   return {
@@ -255,9 +273,9 @@ function build(k: Kit): Rig {
       // the rest after the second decision is over at once, and what is under way goes on faster
       const [, down, back] = PLAY.trays[1];
       if (round.at > down[1] && round.at < back[0]) round.at = back[0];
-      else round.press(PLAY.pointer[0][0]);
+      else round.press(0);
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.4, build } satisfies RigModule;

@@ -13,7 +13,7 @@
  *    has its line to itself. The way to get in touch is always at the upper edge of the window.
  *
  * On a laptop the first window also holds the whole of the first instrument, down to the rail it
- * writes on, and has room for an explanation below that.
+ * writes on, and has room for an explanation below that. On a phone it begins right under the name.
  *
  * The flat page is measured: the 3D is drawn behind the same text and changes no layout.
  */
@@ -179,6 +179,20 @@ describe('fit', () => {
       // the explanation of a part is up to two lines long and takes the place of the caption
       const room = height - (await box('.machine figcaption')).top;
       assert.ok(room >= 45, `there are ${Math.round(room)}px for the words under the rail`);
+      await p.close();
+    });
+  }
+
+  // (what a browser leaves of the screen of a phone)
+  for (const [width, height] of [[360, 640], [390, 664], [430, 740]]) {
+    it(`the first instrument begins right under the name (${width} x ${height})`, async () => {
+      const p = await openPage(h, { viewport: { width, height }, mobile: true, dpr: 1 });
+      await p.page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
+      await p.page.evaluate(() => document.fonts.ready);
+      const box = (sel) => p.page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON());
+      const slot = await box('.slot-model');
+      assert.ok(slot.top > (await box('.job')).bottom && slot.top < height * 0.55, `it begins ${Math.round(slot.top)}px down the window`);
+      assert.ok((await box('.lede')).top > slot.bottom, 'the words about the work come after it');
       await p.close();
     });
   }

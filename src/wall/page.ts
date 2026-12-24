@@ -4,13 +4,16 @@
  *
  *   [data-band]   a stretch of wall; its color is the CSS variable --wall
  *   [data-raise]  a heading drawn as solid letters; the value is their depth in ems
+ *   [data-rule]   a line drawn as a steel rod with a nut on it (rails.ts)
  *   [data-rig]    a slot for an instrument, named after its file in src/wall/rigs
  *   [data-key]    a link or button drawn as a key, and [data-fader], a slider (keys.ts)
  */
+import recordings from '../generated/recordings.bin?url';
 import { Explainer, partAt, reword, wordsOf } from './explain';
 import { Keys } from './keys';
 import { Pace } from './pace';
-import { Kit, type Frame, type Region, type Rig, type RigModule, Spring, clamp, dip, ease, eyeDistance, type Wave } from './rig';
+import { Kit, type Frame, PACE, type Region, type Rig, type RigModule, Spring, clamp, dip, ease, eyeDistance, type Wave } from './rig';
+import { Rails } from './rails';
 import { Raised } from './raise';
 import type { Near, Sound, Touch } from './sound';
 import { SPEC, Stage, type Quality } from './stage';
@@ -30,8 +33,8 @@ interface Slot {
   /** the middle of its instrument */
   cx: number;
   cy: number;
-  /** idle, then its file is fetched, then it is built, then it moves */
-  state: 'idle' | 'loading' | 'loaded' | 'building' | 'ready' | 'failed';
+  /** idle, then its file is fetched, then it is laid out, then it is made bit by bit, then it moves */
+  state: 'idle' | 'loading' | 'loaded' | 'planning' | 'making' | 'ready' | 'failed';
   mod: RigModule | null;
   kit: Kit | null;
   rig: Rig | null;
@@ -39,14 +42,15 @@ interface Slot {
   built: string;
   rise: Spring;
   frame: Frame;
-  /** it has been in view, so its story has begun */
-  met: boolean;
   /** it said it has nothing more to do until something changes */
   resting: boolean;
-  /** the figure it stands in, the line under it, and what that says now */
+  /** the figure it stands in, the line under it, what that says now, and until when it stays */
   figure: Element;
   line: HTMLElement | null;
   said: string;
+  until: number;
+  /** what the instrument has said last */
+  next: string;
   /** how fast its time goes: slower while one of its parts is explained */
   tempo: number;
   /** it runs down the whole page, whatever the height of that is */
@@ -87,12 +91,26 @@ const FORGOTTEN = 180_000;
 /** The least time between two pictures, in ms: some screens ask for 240 a second. A strong machine
     may draw 120 or 144 of them, the others save their strength. */
 const APART: Record<Quality, number> = { low: 9, mid: 9, high: 5 };
+/** Scrolling drives the instruments: at this many px a second they run twice as fast, and so on up
+    to MOST times faster. Then they run down like a flywheel. */
+const PUSH = 800;
+const MOST = 3.4;
+/** What comes into the window stands already when it is scrolled fast: it stands up this many seconds ahead. */
+const AHEAD = 0.45;
+/** ms of each picture that go into getting ready what comes next, as many when somebody waits for it, and
+    as many until the first instrument stands: nothing else moves yet that could be held up */
+const SPARE = 5;
+const URGENT = 14;
+const FIRST = 48;
+/** the visitor asked their browser to fetch little */
+const SAVES = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
 export class Wall {
   readonly stage: Stage;
   private readonly slots: Slot[] = [];
   private raised: Raised[] = [];
   private readonly keys: Keys;
+  private readonly rails: Rails;
   private readonly explainer: Explainer;
   /** the part that was tapped or reached with the keyboard, and until when it is explained */
   private held: { slot: Slot; part: Region; until: number } | null = null;
@@ -100,8 +118,8 @@ export class Wall {
   private hushed: Region | null = null;
   /** (Escape was pressed since the last picture) */
   private hush = false;
-  private readonly eyeX = new Spring(0, 0, 16);
-  private readonly eyeY = new Spring(0, 0, 16);
+  private readonly eyeX = new Spring(0, 0, 44);
+  private readonly eyeY = new Spring(0, 0, 44);
   private pointer = { x: -1e4, y: -1e4, over: false, down: false };
   private width = 0;
   private height = 0;
@@ -110,8 +128,11 @@ export class Wall {
   private page = 0;
   private over = 0;
   private lastScroll = -1;
-  /** where the page was at the last picture */
+  /** where the page was at the last picture, and at the last look */
   private wasAt = 0;
+  private at = NaN;
+  /** how fast it goes by, in px a second, and how fast its instruments still are from that */
+  private speed = 0;
   private last = 0;
   /** when somebody was last here */
   private seenAt = performance.now();
@@ -138,6 +159,8 @@ export class Wall {
   /** the slot of the lift in the margin: the text has none, because only the page in 3D has a lift */
   private readonly lift = document.createElement('div');
   private first = true;
+  /** an instrument has been ready */
+  private shown = false;
   /** something was set down on the page: where, and how far the wave from it has come */
   private wave: Wave | null = null;
   /** frames drawn (for tests) */
@@ -149,6 +172,7 @@ export class Wall {
     this.page = o.root.offsetHeight;
     this.stage = new Stage(o.canvas, o.quality, this.canvasSize(o.root.clientWidth, innerHeight));
     this.explainer = new Explainer(this.stage);
+    this.rails = new Rails(this.stage, o.root);
     this.keys = new Keys(this.stage, o.root, () => this.wake(), () => this.relayout(), (what, x) => this.touched(what, x));
     for (const el of o.root.querySelectorAll<HTMLElement>('[data-rig]')) this.add(el, el.dataset.rig!);
     this.lift.className = 'lift';
@@ -173,13 +197,14 @@ export class Wall {
       kit: null,
       rig: null,
       built: '',
-      rise: new Spring(0, 0, 22),
+      rise: new Spring(0, 0, 80),
       frame: { t: 0, dt: 0, seen: 0, calm: this.calm, night: 0, pointer: { x: 0, y: 0, over: false, down: false }, eye: { x: 0, y: 0, z: 1000 } },
-      met: false,
       resting: false,
       figure: el.closest('figure') ?? el,
       line: el.closest('figure')?.querySelector('.says') ?? null,
       said: '',
+      until: 0,
+      next: '',
       tempo: 1,
       tall: name === 'lift',
     });
@@ -213,7 +238,7 @@ export class Wall {
     this.layout();
     this.listen();
     while (waiting && !this.ended) {
-      this.prepare(-this.o.root.getBoundingClientRect().top);
+      this.prepare(-this.o.root.getBoundingClientRect().top, URGENT);
       await new Promise((next) => setTimeout(next, 4));
     }
     const why = await refused;
@@ -283,16 +308,16 @@ export class Wall {
 
   /**
    * The moving parts can be heard, or not. This has to be called from a click: only then does a
-   * browser let a page make sounds. What makes them is fetched the first time.
+   * browser let a page make sounds.
    */
   setSound(on: boolean): void {
     this.loud = on;
     if (on && !this.audio) {
       const audio = (this.audio = new AudioContext());
-      import('./sound').then(
-        ({ Sound }) => {
+      this.sounds().then(
+        ([{ Sound }, file]) => {
           if (this.ended) return;
-          this.sound = new Sound(audio);
+          this.sound = new Sound(audio, file);
           this.sound.turn(this.loud);
           // the first thing to be heard, so nobody has to wait to find out whether it works
           this.sound.touch('down', 0.5);
@@ -312,6 +337,24 @@ export class Wall {
     if (on) this.sound?.touch('down', 0.5);
     this.hear();
   }
+  /** Somebody is asked about sound just now: time to fetch it, so that it is there when the answer is yes. */
+  expectSound(): void {
+    if (!SAVES) this.sounds().catch(() => {});
+  }
+  /** What plays the sounds, and the recordings they are made of. */
+  private sounds(): Promise<[typeof import('./sound'), ArrayBuffer]> {
+    const file = async () => {
+      const r = await fetch(recordings);
+      if (!r.ok) throw new Error(`${recordings}: ${r.status}`);
+      return r.arrayBuffer();
+    };
+    return (this.heard ??= Promise.all([import('./sound'), file()]).catch((err) => {
+      // whoever comes next asks for them again
+      this.heard = null;
+      throw err;
+    }));
+  }
+  private heard: Promise<[typeof import('./sound'), ArrayBuffer]> | null = null;
   /** The loudspeaker is only held on to while there is something to hear. */
   private hear(): void {
     const { audio } = this;
@@ -452,6 +495,7 @@ export class Wall {
     for (const r of were.values()) r.dispose();
 
     this.keys.layout(box.left, box.top);
+    this.rails.layout(box.left, box.top);
 
     for (const s of this.slots) {
       const r = s.el.getBoundingClientRect();
@@ -459,7 +503,7 @@ export class Wall {
       s.y = r.top - box.top;
       s.w = r.width;
       s.h = r.height;
-      if (s.state === 'ready' && s.built !== this.sizeKey(s)) this.drop(s);
+      if (s.kit && s.built !== this.sizeKey(s)) this.drop(s);
       else if (s.kit) this.putAt(s);
     }
     this.lastScroll = -1;
@@ -525,8 +569,9 @@ export class Wall {
     s.el.classList.add('is-failed');
   }
 
-  private async build(s: Slot, mod: RigModule): Promise<void> {
-    s.state = 'building';
+  /** Lays an instrument out in its slot. (What it is made of is made in `make`.) */
+  private async plan(s: Slot, mod: RigModule): Promise<void> {
+    s.state = 'planning';
     let made: Kit | null = null;
     try {
       const key = this.sizeKey(s);
@@ -544,17 +589,14 @@ export class Wall {
         this.wake();
       };
       kit.splash = (x, y) => {
+        // (not while it runs up behind the scenes)
+        if (s.state !== 'ready') return;
         this.wave = { x: s.cx + x * scale, y: s.cy - y * scale, r: 0 };
         this.wake();
       };
-      kit.say = (text) => {
-        if (text === s.said || !s.line) return;
-        s.said = text;
-        reword(s.line, () => (s.line!.textContent = s.said));
-      };
+      kit.say = (text) => (s.next = text);
       const rig = await mod.build(kit);
       kit.finish();
-      if (kit.parts.length) this.stepper(s);
       // (it was taken away meanwhile, or its place has another size)
       if (this.ended || !this.slots.includes(s) || key !== this.sizeKey(s)) {
         rig.dispose?.();
@@ -566,20 +608,44 @@ export class Wall {
       s.kit = kit;
       s.rig = rig;
       s.built = key;
-      s.state = 'ready';
-      s.resting = false;
-      // it comes out of the wall as it scrolls into view; one that is out already stays out
-      if (this.calm) s.rise.set(1);
-      kit.root.scale.set(scale, scale, scale * Math.max(0.001, s.rise.x));
-      this.putAt(s);
-      this.stage.scene.add(kit.root);
-      s.el.classList.add('is-built');
-      // a rig may show controls of its own: measure them too
-      this.relayout();
+      s.state = 'making';
+      Object.assign(s.frame, { t: 0, dt: 0, calm: this.calm, night: this.night });
     } catch (err) {
       if (made !== s.kit) made?.dispose();
       this.fail(s, err);
     }
+    this.wake();
+  }
+
+  /** Goes on making an instrument until the time is up: its solids, their way to the graphics card, and its first steps. */
+  private make(s: Slot, until: number): void {
+    const kit = s.kit!;
+    const f = s.frame;
+    try {
+      if (!kit.work(until) || !kit.send(until)) return;
+      // nobody comes to an instrument that only just sets off
+      const begin = this.calm ? 0 : (s.mod!.begin ?? 0);
+      f.dt = 1 / 30;
+      while (f.t < begin) {
+        if (performance.now() >= until) return;
+        f.t += f.dt;
+        s.rig!.update?.(f);
+      }
+    } catch (err) {
+      return this.fail(s, err);
+    }
+    s.state = 'ready';
+    s.resting = false;
+    this.shown = true;
+    // it comes out of the wall as it scrolls into view; one that is out already stays out
+    if (this.calm) s.rise.set(1);
+    kit.root.scale.set(kit.scale, kit.scale, kit.scale * Math.max(0.001, s.rise.x));
+    this.putAt(s);
+    this.stage.scene.add(kit.root);
+    s.el.classList.add('is-built');
+    if (kit.parts.length) this.stepper(s);
+    // (some show controls of their own now: measure them too)
+    if (s.figure.querySelector('[data-key], [data-fader]')) this.relayout();
     this.wake();
   }
 
@@ -620,7 +686,7 @@ export class Wall {
     const box = this.o.root.getBoundingClientRect();
     const x = e.clientX - box.left;
     const y = e.clientY - box.top;
-    // (a letter that is pushed in has a note; a finger that only scrolls past does not play it)
+    // (a letter that is pushed in is heard; a finger that only scrolls past does not touch it)
     if (this.raised.some((r) => r.group.visible && r.holds(x, y))) this.touched('letter', x);
     for (const s of this.slots) {
       if (!s.rig || x < s.x || x > s.x + s.w || y < s.y || y > s.y + s.h) continue;
@@ -637,34 +703,52 @@ export class Wall {
   }
 
   /**
-   * Gets things ready before they come into the window: fetches an instrument's file, cuts the
-   * letters of a heading, builds an instrument. One at a time, the closest first, because each
-   * takes a moment. Tells whether it did something.
+   * Gets everything ready long before it comes into the window, the closest first: fetches the files
+   * of the instruments, cuts the letters of the headings, makes the instruments. It stops after `ms`
+   * and goes on with the next picture, so the page never waits for it. False: nothing is left to do.
    */
-  private prepare(scroll: number): boolean {
+  private prepare(scroll: number, ms: number): boolean {
+    const from = performance.now();
     const vh = this.height;
-    const away = (top: number, bottom: number) => Math.max(scroll - bottom, top - scroll - vh) / vh;
+    // (most people go on down: what lies above counts twice as far)
+    const away = (top: number, bottom: number) => Math.max(0, top - scroll - vh, (scroll - bottom) * 2) / vh;
     const box = this.o.root.getBoundingClientRect();
-    let cut: Raised | null = null;
-    let nearest = 0.9;
-    for (const r of this.raised) {
-      if (r.ready) continue;
-      const far = away(r.top, r.bottom);
-      // (one that can be seen does not wait for its turn)
-      if (far <= 0) r.cutOut(box.left, box.top);
-      else if (far < nearest) [cut, nearest] = [r, far];
+    for (;;) {
+      let far = Infinity;
+      let cut: Raised | null = null;
+      for (const r of this.raised) {
+        const d = r.ready ? Infinity : away(r.top, r.bottom);
+        if (d < far) [cut, far] = [r, d];
+      }
+      let next: Slot | null = null;
+      let fetching = 0;
+      let wanted: Slot | null = null;
+      let first = Infinity;
+      /** somebody looks at the place of an instrument that is not there yet */
+      let awaited = false;
+      for (const s of this.slots) {
+        // (the lift can wait until something is there to be seen)
+        if (!s.w || (s.tall && !this.near.length)) continue;
+        const d = s.tall ? 0.1 : away(s.y, s.y + s.h);
+        if (d === 0 && s.state !== 'ready' && s.state !== 'failed') awaited = true;
+        if (s.state === 'loading') fetching++;
+        else if (s.state === 'idle' && d < first) [wanted, first] = [s, d];
+        else if ((s.state === 'loaded' || s.state === 'making') && d < far) [next, far] = [s, d];
+      }
+      // (neither the first picture nor the first instrument is held up by files that nobody needs yet,
+      // and whoever saves data only gets what is near)
+      const due = first === 0 || this.shown || !awaited;
+      if (wanted && due && fetching < 4 && (first < 1 || (!this.first && (first < 2 || !SAVES)))) {
+        void this.load(wanted);
+        continue;
+      }
+      if (!next && !cut) return false;
+      const until = from + (far > 0 ? ms : this.shown ? URGENT : FIRST);
+      if (performance.now() >= until) return true;
+      if (!next) cut!.cutOut(box.left, box.top);
+      else if (next.state === 'loaded') void this.plan(next, next.mod!);
+      else this.make(next, until);
     }
-    let next: Slot | null = null;
-    for (const s of this.slots) {
-      // (the lift can wait until something is there to be seen)
-      if (!s.w || (s.tall && !this.near.length)) continue;
-      const far = s.tall ? 0.1 : away(s.y, s.y + s.h);
-      if (far < 2.5 && s.state === 'idle') void this.load(s);
-      if (far < nearest && s.state === 'loaded') [next, nearest] = [s, far];
-    }
-    if (next) void this.build(next, next.mod!);
-    else cut?.cutOut(box.left, box.top);
-    return !!next || !!cut;
   }
 
   private readonly tick = (now: number): void => {
@@ -672,7 +756,8 @@ export class Wall {
     const raw = now - this.last;
     if (raw < APART[this.o.quality]) return;
     this.last = now;
-    const dt = clamp(raw / 1000, 0.001, 0.05);
+    // (a picture that comes late makes up for the time it took)
+    const dt = clamp(raw / 1000, 0.001, 0.1);
     if (this.o.adapt && !this.rested) {
       const verdict = this.pace.frame(raw);
       if (verdict === 'stop') return this.o.giveUp('too-slow');
@@ -688,8 +773,10 @@ export class Wall {
     const scroll = -box.top;
     const vh = this.height;
     let busy = false;
-    // (such a frame says nothing about how fast this machine draws)
-    if (this.prepare(scroll)) this.rested = busy = true;
+    const from = performance.now();
+    const more = this.prepare(scroll, SPARE);
+    // (after a long step the time of this picture says nothing about how fast this machine draws)
+    if (performance.now() - from > SPARE * 2) this.rested = true;
     // whatever nobody looks at rests; what is heard goes on
     const still = this.paused || (!this.loud && now - this.seenAt > FORGOTTEN);
     if (scroll !== this.lastScroll) {
@@ -697,11 +784,22 @@ export class Wall {
       this.dirty = 2;
     }
 
-    // the eye drifts a little with the pointer
+    // how fast the page goes by. (A jump to another place is no way)
+    const way = this.calm || Math.abs(scroll - this.at) > vh * 2 ? 0 : (scroll - this.at || 0) / dt;
+    this.at = scroll;
+    this.speed = ease(this.speed, clamp(way, -6000, 6000), Math.abs(way) > Math.abs(this.speed) ? 16 : 2.6, dt);
+    if (Math.abs(this.speed) < 5) this.speed = 0;
+    const drive = 1 + Math.min(MOST - 1, Math.abs(this.speed) / PUSH);
+    /** what is so far below the window, or above it, will soon be in it */
+    const ahead = Math.min(vh * 1.5, Math.max(Math.abs(way), Math.abs(this.speed)) * AHEAD);
+    const [above, below] = this.speed < 0 ? [ahead, 0] : [0, ahead];
+
+    // the eye drifts a little with the pointer. When the page moves it falls behind, so whatever
+    // stands out of the wall leans, and swings back
     const p = this.pointer;
     const follow = p.over && !this.calm;
     this.eyeX.to = follow ? (p.x / this.width - 0.5) * this.width * 0.16 : 0;
-    this.eyeY.to = follow ? (p.y / vh - 0.5) * vh * 0.16 : 0;
+    this.eyeY.to = (follow ? (p.y / vh - 0.5) * vh * 0.16 : 0) - clamp(this.speed * 0.06, -0.24 * vh, 0.24 * vh);
     if (!this.eyeX.still || !this.eyeY.still) {
       this.eyeX.step(dt);
       this.eyeY.step(dt);
@@ -713,7 +811,7 @@ export class Wall {
 
     if (this.wave) {
       busy = true;
-      this.wave.r += dt * 820;
+      this.wave.r += dt * 1300;
       if (this.wave.r > Math.max(this.width, vh) * 1.4) this.wave = null;
     }
     const { wave } = this;
@@ -722,12 +820,13 @@ export class Wall {
     for (const r of this.raised) {
       const seen = r.ready && r.bottom > scroll - 60 && r.top < scroll + vh + 60;
       r.group.visible = seen;
-      if (!seen) continue;
-      if (r.top < scroll + vh * 0.92) r.rise(this.first ? 0.15 : 0);
-      if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down, wave)) busy = true;
+      if (!r.ready) continue;
+      if (r.top < scroll + vh * 0.96 + below) r.rise(this.first ? 0.1 : 0);
+      if (r.update(dt, px, py, !this.calm && (p.over || (p.down && this.touch)), !this.calm && p.down, wave) && seen) busy = true;
     }
 
     if (this.keys.update(dt, px, py, p.over, wave, scroll - 60, scroll + vh + 60)) busy = true;
+    if (this.rails.update(dt, scroll, vh, this.calm)) busy = true;
 
     // only the instruments in the window move
     this.near.length = 0;
@@ -739,14 +838,14 @@ export class Wall {
       const seen = s.y + s.h > scroll - 160 && s.y < scroll + vh + 160;
       const kit = s.kit!;
       kit.root.visible = seen;
+      if (s.y < scroll + vh * 1.1 + below && s.y + s.h > scroll - above) s.rise.to = 1;
+      if (!s.rise.still || (seen && wave)) {
+        if (seen) busy = true;
+        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt)) * (1 - 0.25 * dip(wave, s.cx, s.cy, s.w / 3));
+      }
       if (!seen) continue;
       this.near.push(s as Near & Slot);
       const f = s.frame;
-      if (s.y < scroll + vh * 0.94) s.rise.to = 1;
-      if (!s.rise.still || wave) {
-        busy = true;
-        kit.root.scale.z = kit.scale * Math.max(0.001, s.rise.step(dt)) * (1 - 0.25 * dip(wave, s.cx, s.cy, s.w / 3));
-      }
       const inside = p.over || p.down;
       const was = f.pointer.over;
       f.pointer.x = (px - s.cx) / kit.scale;
@@ -762,17 +861,18 @@ export class Wall {
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
-      s.tempo = ease(s.tempo, asked === s && part && part !== this.hushed ? kit.tempo : 1, 3, dt);
-      // (its story waits for the visitor, so nobody comes in the middle of the first round)
-      if (!s.met && Math.min(s.y + s.h, scroll + vh) - Math.max(s.y, scroll) > Math.min(s.h, vh) * 0.3) {
-        s.met = true;
-        s.resting = false;
-      }
-      f.dt = still || !s.met ? 0 : dt * s.tempo;
-      f.t += f.dt;
+      s.tempo = ease(s.tempo, asked === s && part && part !== this.hushed ? kit.tempo : 1, 5, dt);
+      this.speak(s, now);
       if ((s.resting || still) && !this.dirty) continue;
+      // its own clock: how fast it is, and how fast the page goes by. (No step is long: see Frame.)
+      const time = still ? 0 : Math.min(0.3, dt * (s.mod!.pace ?? PACE) * s.tempo * drive);
+      const steps = Math.max(1, Math.ceil(time / 0.05 - 1e-3));
+      f.dt = time / steps;
       try {
-        s.resting = s.rig!.update?.(f) === false || this.calm;
+        for (let i = 0; i < steps && (!i || !s.resting); i++) {
+          f.t += f.dt;
+          s.resting = s.rig!.update?.(f) === false || this.calm;
+        }
       } catch (err) {
         this.fail(s, err);
         continue;
@@ -803,11 +903,19 @@ export class Wall {
         this.first = false;
         document.documentElement.classList.add('is-solid');
       }
-    } else if (!busy) {
-      // nothing is moving: rest until something does
+    } else if (!busy && !more) {
+      // nothing is moving, and everything is ready: rest until something does
       this.stop();
     }
   };
+
+  /** The line under an instrument: each stays for as long as it takes to read, then comes the newest one. */
+  private speak(s: Slot, now: number): void {
+    if (s.next === s.said || !s.line || (now < s.until && !this.calm)) return;
+    s.said = s.next;
+    s.until = now + 900 + 28 * s.said.length;
+    reword(s.line, () => (s.line!.textContent = s.said));
+  }
 
   private draw(scroll: number, vh: number, far: number): void {
     const H = Math.min(this.page, this.height + this.over * 2);

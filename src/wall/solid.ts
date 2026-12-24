@@ -138,7 +138,8 @@ export class Geometry {
   fresh = true;
   free: (() => void) | null = null;
 
-  constructor(public index: Uint16Array | Uint32Array) {}
+  /** (one that is still to be made has no triangles: see Kit.later) */
+  constructor(public index: Uint16Array | Uint32Array = new Uint16Array(0)) {}
 
   set(name: string, a: Attribute): this {
     this.attributes[name] = a;

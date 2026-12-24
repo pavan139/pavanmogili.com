@@ -341,6 +341,11 @@ export class Gl {
     gl.bufferData(gl.ARRAY_BUFFER, s.array, gl.DYNAMIC_DRAW);
   }
 
+  /** Sends a solid over before it is needed, so that the picture it is first seen in is not late. */
+  hand(g: Geometry): void {
+    if (g.fresh) this.describe(g);
+  }
+
   /** Tells the graphics card where the numbers of a solid are. */
   private describe(g: Geometry): void {
     const { gl } = this;

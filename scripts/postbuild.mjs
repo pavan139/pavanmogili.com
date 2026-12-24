@@ -82,6 +82,7 @@ const search = lazy('src/page/search/ui.ts', new Set([...engine, ...allRigs]));
 const named = new Set([...engine, ...allRigs, ...search]);
 const others = report.chunks.filter((c) => !named.has(c.file)).map((c) => c.file);
 const lm = files.filter((f) => /site-lm[^/]*\.bin$/.test(f));
+const recordings = files.filter((f) => /recordings[^/]*\.bin$/.test(f));
 const stills = files.filter((f) => /^stills\//.test(f));
 
 const rows = [];
@@ -106,6 +107,7 @@ check('wallJs', '3D engine (src/wall/page.ts closure)', wall);
 for (const r of rigs) check('rigJs', `instrument ${r.name}`, r.files);
 check('rigsJs', `all ${rigs.length} instruments`, allRigs);
 check('lmData', 'language model weights', lm);
+check('soundData', 'recordings (fetched with the sign that offers sound)', recordings);
 check('searchJs', 'search JS', search);
 for (const f of others) check('otherChunk', `lazy chunk ${f}`, [f]);
 for (const f of stills) check('still', `still picture ${f}`, [f]);

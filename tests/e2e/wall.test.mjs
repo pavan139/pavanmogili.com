@@ -35,6 +35,8 @@ async function clean(p) {
   await p.close();
   assert.deepEqual(problems, [], `problems on the page:\n  ${problems.join('\n  ')}`);
 }
+/** Presses a button. (That takes several frames, which need not be drawn.) */
+const press = (page, name) => undrawn(page, () => page.getByRole('button', { name }).click());
 /** A picture of one part of the window. */
 const picture = (page, sel, path) =>
   undrawn(page, async () => {
@@ -281,7 +283,7 @@ describe('the controls', () => {
     await heat.focus();
     for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowRight');
     assert.equal(await page.locator('[data-model-heat-value]').textContent(), '0.2');
-    await page.getByRole('button', { name: 'Next term' }).click();
+    await press(page, 'Next term');
     await frames(page);
     await clean(p);
   });
@@ -405,7 +407,7 @@ describe('the controls', () => {
     const { page } = p;
     const light = async () => imageStats(await picture(page, 'body')).mean;
     const night = await light();
-    await page.getByRole('button', { name: 'Day colors' }).click();
+    await press(page, 'Day colors');
     await frames(page, 3);
     const day = await light();
     assert.ok(day > 170 && night < 90, `day ${day.toFixed(0)}, night ${night.toFixed(0)}`);
@@ -421,17 +423,17 @@ describe('less motion', () => {
     const p = await open({ viewport: { width: 900, height: 700 } });
     const { page } = p;
     await bring(page, 'model', 2);
-    await page.getByRole('button', { name: 'Pause all motion' }).click();
+    await press(page, 'Pause all motion');
     await rest(page);
     assert.equal(await page.locator('[data-model-pause]').isVisible(), false, 'there is nothing left to pause');
     // the keys still work: the next definition, finished
     const words = () => picture(page, '[data-rig="model"]');
     const first = await words();
-    await page.getByRole('button', { name: 'Next term' }).click();
+    await press(page, 'Next term');
     await frames(page);
     await rest(page);
     assert.ok(diffFraction(first, await words()) > 0.01, 'the next term is on the rail');
-    await page.getByRole('button', { name: 'Play all motion' }).click();
+    await press(page, 'Play all motion');
     const from = await page.evaluate(() => window.wall.frames);
     await page.waitForFunction((n) => window.wall.frames > n + 8, from, { timeout: SLOW, polling: 100 });
     await clean(p);
@@ -478,12 +480,15 @@ describe('sound', () => {
     await hurry(page);
     await bring(page, 'model', 2);
     assert.equal(await page.evaluate(() => window.heard.contexts), 0, 'nothing is made before the click');
-    // the line is down just then: the button says so, and the next press asks again
-    const file = /\/sound-[^/]*\.js$/;
-    await page.route(file, (route) => route.abort());
-    await page.getByRole('button', { name: 'Turn sound on' }).click();
-    await page.waitForFunction(() => window.heard.audio?.state === 'closed', null, { timeout: SLOW, polling: 100 });
-    await page.unroute(file);
+    // the line is down just then: the button says so, and the next press asks again. Two things have
+    // to come: what plays the sounds, and what they are made of
+    const files = [/\/sound-[^/]*\.js$/, /\/recordings-[^/]*\.bin$/];
+    for (const [i, file] of files.entries()) {
+      await page.route(file, (route) => route.abort());
+      await page.getByRole('button', { name: 'Turn sound on' }).click();
+      await page.waitForFunction((n) => window.heard.contexts === n && window.heard.audio.state === 'closed', i + 1, { timeout: SLOW, polling: 100 });
+      await page.unroute(file);
+    }
     await page.getByRole('button', { name: 'Turn sound on' }).click();
     // the press itself is heard first, and then the instrument in the window (about once a second)
     await page.waitForFunction(() => window.heard.struck > 2 && window.heard.audio.state === 'running', null, { timeout: SLOW, polling: 100 });
@@ -491,8 +496,8 @@ describe('sound', () => {
     await page.waitForFunction(() => window.heard.audio.state === 'suspended', null, { timeout: SLOW, polling: 100 });
     const struck = await page.evaluate(() => window.heard.struck);
     await frames(page, 6);
-    assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [2, struck]);
-    const problems = (await p.collect()).filter((s) => !/sound-|the sounds could not be fetched|ERR_FAILED/.test(s));
+    assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [files.length + 1, struck]);
+    const problems = (await p.collect()).filter((s) => !/sound-|recordings-|the sounds could not be fetched|ERR_FAILED/.test(s));
     await p.close();
     assert.deepEqual(problems, []);
   });
@@ -518,11 +523,11 @@ describe('sound', () => {
     await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'offer')?.state === 'ready', null, { timeout: SLOW, polling: 60 });
     await page.evaluate(() => window.wall.skip('offer', 3));
   };
-  /** Is the sign in the way of the first key? */
+  /** Is the sign in the way of what lies behind it? */
   const covers = (page) =>
     page.evaluate(() => {
-      const r = document.querySelector('.hero .key').getBoundingClientRect();
-      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-offer]');
+      const r = document.querySelector('[data-offer]').getBoundingClientRect();
+      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2).closest('[data-offer]');
     });
 
   it('is offered by a sign, which leaves right after any answer and does not come back', async () => {
@@ -546,7 +551,7 @@ describe('sound', () => {
         // past its two buttons, to what lies behind it
         await page.locator('[data-offer-no]').focus();
         await page.keyboard.press('Tab');
-        assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Selected work');
+        assert.ok(await page.evaluate(() => !!document.activeElement.closest('main a, main button') && !document.activeElement.closest('[data-offer]')), 'the keyboard is caught in the sign');
       } else {
         const at = await page.evaluate((a) => {
           const r = document.querySelector(`[data-offer-${a}]`)?.getBoundingClientRect();
@@ -585,10 +590,16 @@ describe('sound', () => {
   it('keeps the sign away from somebody who is already at a key of the page', async () => {
     const p = await openPage(h, { viewport: { width: 700, height: 700 } });
     const { page } = p;
-    await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
-    await page.locator('.hero .key').first().focus();
+    let send;
+    const late = new Promise((done) => (send = done));
+    await page.route(/\/page-[^/]*\.js$/, (route) => late.then(() => route.continue()));
+    await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'domcontentloaded' });
+    // (without going there: it stays away from whoever reads on as well)
+    await page.locator('.actions .key').first().evaluate((el) => el.focus({ preventScroll: true }));
+    send();
     await drawn(page);
     await page.waitForTimeout(1600);
+    assert.equal(await page.evaluate(() => scrollY), 0);
     assert.ok(await page.locator('[data-offer]').isHidden());
     assert.equal(await page.evaluate(() => sessionStorage.getItem('asked')), null, 'it may ask another time');
     await clean(p);
@@ -603,14 +614,15 @@ describe('while the wall is on its way', () => {
       let send;
       const late = new Promise((done) => (send = done));
       await page.route(/\/page-[^/]*\.js$/, (route) => late.then(() => (comes ? route.continue() : route.abort())));
-      await page.goto(`${h.base}?wall=low`, { waitUntil: 'domcontentloaded' });
+      const below = width < 640;
+      await page.goto(`${h.base}?wall=low${below ? '#contact' : ''}`, { waitUntil: 'domcontentloaded' });
       const small = page.locator('[data-rig="model"] .sketch');
       const large = page.locator('[data-rig="model"] .still:not(.sketch)');
-      if (width < 640) {
-        // (on a phone it begins below the first window, so it waits for somebody to go there)
-        await page.waitForTimeout(2000);
+      if (below) {
+        // (whoever comes in further down gets it when they go up)
+        await page.waitForTimeout(1500);
         assert.equal(await small.count(), 0);
-        await page.evaluate(() => scrollTo({ top: 500, behavior: 'instant' }));
+        await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
       }
       await small.waitFor({ timeout: 10_000 });
       assert.ok((await small.getAttribute('src')).endsWith(`/${file}`), await small.getAttribute('src'));

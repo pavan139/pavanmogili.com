@@ -12,32 +12,33 @@
  * turns the long screw along the upper edge, and its nut takes the bridge along on two rails. A
  * second motor on the bridge turns the screw that moves the reading ring up and down.
  *
- * Until someone uses the field, the wall puts the example questions to the same search itself.
+ * Until someone uses the field, the wall puts the example questions to the same search itself. The
+ * bridge reads the passages on its way to the right, and behind it each tile has its score. Then the
+ * quoted ones turn red, and on the way back the ring goes around each of them. At the last one the
+ * other tiles return to what they were, and the next question comes in. The bridge never stops.
  */
 import { ask } from '../../content';
 import { watch, type Reading } from '../../page/search/live';
 import type { Answer } from '../../page/search/search';
 import { rrect, type V2 } from '../build';
 import { carriage, LYING, motor, pillow, rail } from '../machine';
-import { screwTurn } from '../mechanics';
+import { screwTurn, TAU } from '../mechanics';
 import { SIZE, Spring, clamp, ease, mix, ramp, seenAt, type Eye, type Frame, type Kit, type Region, type Rig, type RigModule } from '../rig';
 import { Flips } from '../shared';
 import { HUE, M } from '../surf';
 
+/** How many times faster than the seconds in this file it runs. */
+const PACE = 2.2;
 /** which of the questions under the search field comes first: this one has matches all over the wall */
 const FIRST = 2;
-/** seconds into an example: the scores come in, the passages are quoted, all go back, and the next one */
-const SCORE = 2.4;
-const QUOTE = 5;
-const BACK = 9.6;
-const NEXT = 13;
-/** and how long the examples hold off after someone has used the field or tapped a tile */
-const PAUSE = 6;
+/** seconds for which the examples hold off after someone has emptied the field, and after a tap on a tile */
+const PAUSE = { emptied: 5, tapped: 11 };
 /** seconds a tile takes to get to another height */
 const MOVE = 0.7;
-
-/** how far the bridge and the ring move with one turn of their screws */
-const LEAD = 26;
+/** seconds the ring takes for one turn around a tile */
+const LAP = 1.15;
+/** a tile that waits for the bridge to pass it */
+const LATE = 1e9;
 
 const NOTHING: Reading = { scores: null, quoted: [], answered: false };
 
@@ -62,7 +63,7 @@ async function build(k: Kit): Promise<Rig> {
   const u = small ? 0.58 : 1;
   /** px per second: how fast word of a new question gets round, and how fast the ring goes at the most */
   const spread = small ? 450 : 830;
-  const pace = small ? 160 : 280;
+  const pace = small ? 122 : 300;
 
   // ------------------------------------------------------------------ the frame
   const field = small ? { w: 324, h: 318, y: 26, gap: 1.5 } : { w: 1084, h: 242, y: 21, gap: 2.4 };
@@ -98,8 +99,9 @@ async function build(k: Kit): Promise<Rig> {
   const from = new Float64Array(n);
   const to = new Float64Array(n);
   const gone = new Float32Array(n).fill(1);
-  /** its color, as it is to be and now: from 1, red, for a quoted one, to -1, dark, for one without a match */
+  /** its color, as it is to be, what it has heard of that, and now: from 1, red, for a quoted one, to -1, dark, for one without a match */
   const hue = new Float32Array(n);
+  const shade = new Float32Array(n);
   const tone = new Float32Array(n);
   /** which of the two sets it belongs to, and its number there */
   const gray = new Uint8Array(n);
@@ -136,7 +138,9 @@ async function build(k: Kit): Promise<Rig> {
   // ------------------------------------------------------------------ the bridge and the reading head
   const long = k.w / 2 - (small ? 6 : 31);
   const thread = small ? 2.8 : 4.4;
-  const lead = LEAD * u;
+  /** how far the bridge moves with one turn of the long screw, and the ring with one turn of its own */
+  const lead = small ? 15 : 34;
+  const lift = 26 * u;
   /** half the width of the bridge, from its middle to its guide rod and to its screw */
   const side = 27 * u;
   for (const d of small ? [] : [-1, 1]) pillow(s, d * (long - 4), railY[0], deck, thread * 0.8, screwZ - deck, { deep: 8, surf: M.black });
@@ -160,7 +164,7 @@ async function build(k: Kit): Promise<Rig> {
     b.box(19 * u, 19 * u, 19 * u, M.black, { at: [side, railY[0], beamZ + 2 * u], bevel: 1.4 * u });
     b.lathe([[7 * u, 0], [7 * u, 2.4 * u], [3 * u, 2.4 * u], [0, 2 * u]], M.turned, { at: [side, railY[0], beamZ + 11.5 * u], bevel: 0.4, segs: 18 });
   });
-  const lift = k.part((b) => void b.thread(3.4 * u, lead, span, M.steel, { rot: [-Math.PI / 2, 0, 0], segs: 9 }), { at: [side, railY[1], beamZ] }, bridge);
+  const upright = k.part((b) => void b.thread(3.4 * u, lift, span, M.steel, { rot: [-Math.PI / 2, 0, 0], segs: 9 }), { at: [side, railY[1], beamZ] }, bridge);
   const head = k.part(
     (b) => {
       b.lathe([[21, 0], [21, 9], [15.6, 9], [15.6, 0]].map(([r, h]): V2 => [r! * u, h! * u]), M.turned, { at: [0, 0, beamZ - 4.5 * u], bevel: 0.8, segs: 40 });
@@ -170,18 +174,22 @@ async function build(k: Kit): Promise<Rig> {
     undefined,
     bridge,
   );
-  /** where the head is to go, and what moves it */
-  const target = { x: x[Math.floor(n * 0.3)]!, y: field.y };
-  const headX = new Spring(target.x, target.x, 36);
-  const headY = new Spring(target.y, target.y, 36);
+  /** how far to the left and to the right the bridge can go: it stops short of the ends of the screw */
+  const far = small ? 151 : 529;
+  /** and how far up and down the ring can go between the two ends of the bridge (at the edges it does not get to the middle of a tile, but still has it in its hole) */
+  const lane = (v: number): number => clamp(v, railY[1] + 29 * u, railY[0] - 29 * u);
+  /** where the ring is to go, and what moves it */
+  const target = { x: -far * 0.93, y: field.y };
+  const headX = new Spring(target.x, target.x, 60);
+  const headY = new Spring(target.y, target.y, 60);
 
   // ------------------------------------------------------------------ the bars
   const barH = small ? 19 : 25;
   const bars = small
     ? [
         { x: 0, y: -k.h / 2 + 41, w: 340, px: 12 },
-        { x: -109, y: -k.h / 2 + 17, w: 122, px: 11 },
-        { x: 63, y: -k.h / 2 + 17, w: 214, px: 11 },
+        { x: -103, y: -k.h / 2 + 17, w: 134, px: 11 },
+        { x: 69, y: -k.h / 2 + 17, w: 202, px: 11 },
       ]
     : [
         { x: -353, y: -k.h / 2 + 21, w: 446, px: 14 },
@@ -200,17 +208,26 @@ async function build(k: Kit): Promise<Rig> {
   /** what the page's search is reading, and what the wall shows: that, or an example */
   let page: Reading = NOTHING;
   let now: Reading = NOTHING;
-  /** the best match, or -1, and the tile that the head has come to */
+  /** the best match, or -1 */
   let best = -1;
+  /** the tiles that the ring goes to, one after another, whether it then begins again, and how often it has been around the one it is at */
+  let tour: number[] = [];
+  let again = true;
+  let laps = 0;
+  /** the last tile that it has come to, or -1 */
   let reached = -1;
-  /** seconds since the last reading, and since the example began */
+  /** seconds since the last reading, and for which the examples still stand back */
   let since = 0;
-  let clock = 0;
-  /** seconds for which the examples stand still */
   let hold = 0;
+  /** what the bridge does for an example: it goes to the left end, reads on its way to the right, and visits the quoted ones on its way back */
+  let leg: 'home' | 'read' | 'visit' = 'home';
   let example = FIRST;
-  let stage = 0;
-  let answer: Answer | null = null;
+  const answers: Answer[] = [];
+  const answer = (): Answer => (answers[example] ??= search(ask.examples[example]!));
+  /** how high the ring is when the bridge begins to read, and when all is read: there it will visit the first one */
+  const climb = { from: field.y, to: field.y };
+  /** which way the bridge goes when there is nothing to go to */
+  let way = 1;
   let stale = true;
   /** the state for less motion is shown */
   let settled = false;
@@ -220,7 +237,39 @@ async function build(k: Kit): Promise<Rig> {
   let picked = -1;
   let eye: Eye = { x: 0, y: 0, z: 1000 };
 
-  /** Every tile learns how tall it is to be, those near the best match first. */
+  /** What each tile is to be for these scores, or, without any, when nothing is asked. */
+  function plan(scores: Float32Array | null, quoted: readonly number[], answered: boolean): void {
+    const most = Math.max(6, best < 0 || !scores ? 0 : scores[best]!);
+    for (let i = 0; i < n; i++) {
+      // (without a match it stays a low part of the skyline)
+      const match = scores ? clamp(scores[i]! / most) : 0;
+      aim[i] = scores ? 14 * u + 50 * u * match : rest[i]!;
+      hue[i] = scores ? clamp(match * 2) - 1 : 0;
+    }
+    quoted.forEach((i, place) => {
+      hue[i] = 1;
+      if (answered) aim[i] = (76 - place * 4) * u;
+    });
+  }
+
+  /** Every tile learns that from here on, those near this place first. */
+  function tell(fromX: number, fromY: number): void {
+    for (let i = 0; i < n; i++) {
+      // (a tile that is waiting already will hear of this in its turn)
+      if (wait[i]! <= 0 || wait[i]! >= LATE / 2) wait[i] = Math.hypot(x[i]! - fromX, y[i]! - fromY) / spread + 0.001;
+    }
+  }
+
+  /** Sends the ring to these tiles, once or `forever`. */
+  function visit(tiles: number[], forever: boolean): void {
+    // (at the one where it is it stays for one more turn)
+    if (tiles[0] !== reached) laps = 0;
+    else if (laps > 1) laps = 1 + (laps % 1);
+    tour = tiles;
+    again = forever;
+  }
+
+  /** Shows what the page has asked, all over the wall, beginning at the best match. */
   function read(r: Reading): void {
     now = r;
     since = 0;
@@ -229,21 +278,11 @@ async function build(k: Kit): Promise<Rig> {
     best = -1;
     if (scores) for (let i = 0; i < n; i++) if (scores[i]! > (best < 0 ? 0 : scores[best]!)) best = i;
     if (r.answered) best = r.quoted[0] ?? -1;
-    const fromX = best < 0 ? headX.x : x[best]!;
-    const fromY = best < 0 ? headY.x : y[best]!;
-    const most = Math.max(6, best < 0 || !scores ? 0 : scores[best]!);
-    for (let i = 0; i < n; i++) {
-      // (without a match it stays a low part of the skyline)
-      const match = scores ? clamp(scores[i]! / most) : 0;
-      aim[i] = scores ? 14 * u + 50 * u * match : rest[i]!;
-      hue[i] = scores ? clamp(match * 2) - 1 : 0;
-      // (a tile that is waiting already will hear of this in its turn)
-      if (wait[i]! <= 0) wait[i] = Math.hypot(x[i]! - fromX, y[i]! - fromY) / spread + 0.001;
-    }
-    r.quoted.forEach((i, place) => {
-      hue[i] = 1;
-      if (r.answered && scores) aim[i] = (76 - place * 4) * u;
-    });
+    plan(scores, r.quoted, r.answered && !!scores);
+    tell(best < 0 ? headX.x : x[best]!, best < 0 ? headY.x : y[best]!);
+    visit(scores && !r.answered ? (best < 0 ? [] : [best]) : [...r.quoted], true);
+    if (tour[0] !== reached) reached = -1;
+    leg = 'home';
   }
 
   const stop = watch((r) => {
@@ -254,28 +293,62 @@ async function build(k: Kit): Promise<Rig> {
 
   const places = (a: Answer): number[] => a.hits.map((h) => h.at);
 
+  /** The tiles that the bridge has passed learn their scores, those near the ring first. */
+  function pass(): void {
+    const seen = below(headX.x, middle);
+    for (let i = 0; i < n; i++) if (wait[i]! >= LATE / 2 && x[i]! < seen) wait[i] = Math.abs(y[i]! - headY.x) / spread / 2 + 0.001;
+  }
+
   /** Asks the examples, one after another. */
   function demonstrate(dt: number): void {
-    if (hold > 0) {
+    const home = headX.x < end(-1) + 8;
+    if (hold > 0 && (picked >= 0 || !home)) {
       hold -= dt;
       return;
     }
-    clock += dt;
-    const next = clock < SCORE ? 0 : clock < QUOTE ? 1 : clock < BACK ? 2 : 3;
-    if (next !== stage) {
-      stage = next;
-      if (stage === 1) answer = search(ask.examples[example]!);
-      if (stage === 3 || !answer) read(NOTHING);
-      else read({ scores: answer.scores, quoted: stage === 2 ? places(answer) : [], answered: stage === 2 });
+    if (picked >= 0) {
+      // (after a tap all go back, and the bridge goes to where the next example begins)
+      picked = reached = -1;
+      visit([], false);
+      plan(null, [], false);
+      tell(headX.x, headY.x);
+      leg = 'home';
     }
-    if (clock < NEXT) return;
-    clock = SCORE;
-    stage = 0;
-    example = (example + 1) % ask.examples.length;
+    if (leg === 'read') {
+      pass();
+      if (headX.x < end(1) - 8) return;
+      // all are read: the quoted ones turn red, and the ring goes to them on its way back
+      now = { scores: answer().scores, quoted: places(answer()), answered: true };
+      plan(now.scores, now.quoted, true);
+      for (let i = 0; i < n; i++) if (wait[i]! >= LATE / 2) wait[i] = 0.001;
+      now.quoted.forEach((i, place) => (wait[i] = 0.001 + place * 0.12));
+      visit([...now.quoted].sort((a, b) => x[b]! - x[a]!), false);
+      leg = 'visit';
+    } else if (leg === 'visit') {
+      const last = tour[0] ?? -1;
+      if (tour.length > 1 || last !== reached) return;
+      plan(null, now.quoted, true);
+      tell(last < 0 ? headX.x : x[last]!, last < 0 ? headY.x : y[last]!);
+      leg = 'home';
+    } else if (home && !tour.length) {
+      if (now.scores && now !== page) example = (example + 1) % ask.examples.length;
+      const { scores, hits } = answer();
+      now = { scores, quoted: [], answered: false };
+      best = hits[0]?.at ?? -1;
+      reached = -1;
+      goal.set(aim);
+      shade.set(hue);
+      plan(scores, [], false);
+      wait.fill(LATE);
+      const first = hits.reduce((a, h) => (x[h.at]! > x[a]! ? h.at : a), best);
+      climb.from = headY.x;
+      climb.to = first < 0 ? field.y : lane(above(y[first]!, 0, LOW));
+      leg = 'read';
+    }
   }
 
   // ------------------------------------------------------------------ what the parts are
-  const ring = k.tell({ x: 0, y: 0, z: beamZ + 5 * u, w: 44 * u, h: 44 * u, name: 'Reading ring', plain: 'Travels to the passage that matches the question best.', exact: 'Best BM25 score of all passages; two screws move the ring' });
+  const ring = k.tell({ x: 0, y: 0, z: beamZ + 5 * u, w: 44 * u, h: 44 * u, name: 'Reading ring', plain: 'Travels to the passages that match the question best.', exact: 'BM25 ranking, at most two from one README; two screws move the ring' });
   k.tell({ x: 0, y: railY[0], z: screwZ, w: k.w - 20 * u, h: 14 * u, name: 'Long screw', plain: 'Turns, and its brass nut takes the bridge along to the left or right.', exact: 'A screw with a long lead, driven by the motor at its end' });
   const found: Region = { x: 0, y: 0, z: 0, w: tile.w, h: tile.h, name: '', plain: '' };
   k.at = (px, py, from) => {
@@ -307,6 +380,8 @@ async function build(k: Kit): Promise<Rig> {
     return found;
   }
 
+  /** how high most of the tiles stand */
+  const LOW = 30 * u;
   /** the middle of the page, where the eye is most of the time */
   const middle = (k.right - k.left) / 2;
   /** Where the head has to be for the top of a tile at `v` to be seen in the middle of its ring. */
@@ -316,17 +391,27 @@ async function build(k: Kit): Promise<Rig> {
     return (v + (v - from) * a + from * b) / (1 + b);
   };
 
+  /** The other way round: what is seen at the height of the tiles in the middle of a ring at `v`. */
+  const below = (v: number, from: number): number => {
+    const a = LOW / (eye.z - LOW);
+    const b = beamZ / (eye.z - beamZ);
+    return (v * (1 + b) + from * (a - b)) / (1 + a);
+  };
+  /** Where the bridge turns: there the ring is seen over the first column (-1) or over the last one (1). */
+  const end = (side: number): number => clamp(above(x[side < 0 ? 0 : n - 1]!, middle, LOW), -far, far);
+
   /** The highest a tile can stand: the reading ring passes just over it. */
   const roof = beamZ - 7 * u;
 
-  /** Moves everything on by one frame, or (`all`) all the way. Returns whether anything moved. */
-  function show({ dt }: Frame, all: boolean): boolean {
-    let moving = false;
+  /** Moves everything on by one frame, or (`all`) all the way. */
+  function show({ dt }: Frame, all: boolean): void {
     for (let i = 0; i < n; i++) {
-      if (wait[i]! > 0 && !all) {
-        wait[i]! -= dt;
-        moving = true;
-      } else goal[i] = aim[i]!;
+      if (all) wait[i] = 0;
+      if (wait[i]! > 0) wait[i]! -= dt;
+      else {
+        goal[i] = aim[i]!;
+        shade[i] = hue[i]!;
+      }
       const touched = i === over || i === picked;
       const want = touched ? Math.min(goal[i]! + 10 * u, roof) : goal[i]!;
       const set = sets[gray[i]!]!;
@@ -339,67 +424,90 @@ async function build(k: Kit): Promise<Rig> {
       if (gone[i]! < 1) {
         gone[i] = all ? 1 : Math.min(1, gone[i]! + dt / MOVE);
         set.lift(spot[i]!, mix(from[i]!, to[i]!, ramp(0, 1, gone[i]!)));
-        moving = true;
       }
-      // (a tile that waits for its height waits for its color too)
-      const color = touched ? Math.max(0, hue[i]!) : hue[i]!;
-      if (tone[i] !== color && (all || wait[i]! <= 0)) {
+      const color = touched ? Math.max(0, shade[i]!) : shade[i]!;
+      if (tone[i] !== color) {
         const v = all || Math.abs(color - tone[i]!) < 0.02 ? color : ease(tone[i]!, color, 7, dt);
         tone[i] = v;
         set.tint(spot[i]!, v > 0 ? HUE.red : HUE.graphite, v > 0 ? v : v * -0.74);
-        moving = true;
       }
     }
 
-    const at = picked >= 0 ? picked : best;
+    travel(dt, all);
+    k.say(spoken());
+
+    const named = over >= 0 && hovered > 0.12 ? over : reached;
+    flips[0]!.show(0, headline(named));
+    flips[1]!.show(0, named < 0 ? '' : passages[named]!.repo);
+    flips[2]!.show(0, named < 0 ? '' : passages[named]!.section, 0.06);
+    for (const bar of flips) bar.step(dt, all);
+  }
+
+  /** Moves the bridge and the ring on by one frame. */
+  function travel(dt: number, all: boolean): void {
+    let most = pace * dt;
+    const at = tour[0] ?? -1;
     if (at >= 0) {
-      const goX = above(x[at]!, middle, aim[at]!);
-      const goY = above(y[at]!, 0, aim[at]!);
-      // the head sets out when the best match has been the same for a moment
-      if (all || since > 0.25) {
-        target.x = goX;
-        target.y = goY;
+      // (the height at which its tile will stand)
+      const goX = clamp(above(x[at]!, middle, aim[at]!), -far, far);
+      const goY = lane(above(y[at]!, 0, aim[at]!));
+      if (all || Math.hypot(headX.x - goX, headY.x - goY) < 9 * u) reached = at;
+      // it goes around the tile that it has come to
+      if (reached === at) laps += dt / LAP;
+      const off = all ? 0 : 10.5 * u * ramp(0, 0.3, laps);
+      // (it sets out when the best match has been the same for a moment)
+      if (all || since > 0.25 || leg === 'visit') {
+        target.x = clamp(goX - off * Math.sin(laps * TAU), -far, far);
+        target.y = lane(goY + off * Math.cos(laps * TAU));
       }
-      if (all || Math.hypot(headX.x - goX, headY.x - goY) < 8) reached = at;
+      if (laps >= (again ? 2 : 1) && tour.length > (again ? 1 : 0)) {
+        tour.shift();
+        if (again) tour.push(at);
+        laps = 0;
+      }
+    } else if (leg === 'read') {
+      target.x = end(1);
+      target.y = mix(climb.from, climb.to, ramp(end(-1), end(1), headX.x));
+    } else if (now.scores && now === page) {
+      // nothing matches: it looks all over the wall for something
+      if ((end(way) - headX.x) * way < 10) way = -way;
+      target.x = end(way);
+      target.y = field.y;
+      most *= 0.5;
+    } else {
+      target.x = end(-1);
+      if (hold > 0) most *= 0.35;
     }
     if (all) {
       headX.set(target.x);
       headY.set(target.y);
     }
-    // (on a long way it keeps an even speed)
-    const most = pace * dt;
+    // (on a long way it keeps an even speed, and no screw turns so fast that its thread is a blur)
     headX.to += clamp(target.x - headX.to, -most, most);
-    headY.to += clamp(target.y - headY.to, -most, most);
+    headY.to += clamp(target.y - headY.to, -Math.min(most, lift * 8.5 * dt), Math.min(most, lift * 8.5 * dt));
     bridge.position.x = headX.step(dt);
     head.position.y = headY.step(dt);
     // the nuts move because the screws turn
     drive.rotation.x = screwTurn(headX.x, lead);
-    lift.rotation.y = screwTurn(headY.x, lead);
+    upright.rotation.y = screwTurn(headY.x, lift);
     ring.x = headX.x;
     ring.y = headY.x;
-    k.say(spoken());
-
-    const named = over >= 0 && hovered > 0.12 ? over : at === reached ? at : -1;
-    flips[0]!.show(0, headline(named));
-    flips[1]!.show(0, named < 0 ? '' : passages[named]!.repo);
-    flips[2]!.show(0, named < 0 ? '' : passages[named]!.section, 0.06);
-    for (const bar of flips) moving = bar.step(dt, all) || moving;
-    return moving || !headX.still || !headY.still || since < 0.3;
   }
 
   function spoken(): string {
     if (picked >= 0) return 'The ring marks the tapped tile. The bars name its README and section.';
     if (!now.scores) return 'Each tile is one passage. The longer ones stand higher.';
     if (now.answered && best < 0) return 'No passage matches well enough, so nothing is quoted.';
-    if (now.answered) return now.quoted.length === 1 ? 'The answer quotes the red one, the best match. The ring marks it.' : 'The answer quotes the red ones. The ring marks the best match.';
+    if (now.answered && now.quoted.length === 1) return 'The answer quotes the red one, the best match. The ring marks it.';
+    if (now.answered) return settled ? 'The answer quotes the red ones. The ring marks the best match.' : 'The answer quotes the red ones, and the ring visits each.';
     return best < 0 ? 'No passage shares a word with this yet.' : 'The better a passage matches, the higher its tile rises.';
   }
 
   function headline(named: number): string {
     if (named >= 0 && (named === over || named === picked)) return 'This tile is from';
-    if (!now.scores) return skyline;
+    if (!now.scores) return named < 0 ? skyline : 'This quote is from';
     if (now !== page) return examples[example]!;
-    if (now.answered) return best < 0 ? 'No passage matches' : 'The best match is from';
+    if (now.answered) return best < 0 ? 'No passage matches' : named < 0 || named === best ? 'The best match is from' : 'Another quote is from';
     return best < 0 ? 'No match so far' : 'The best match so far is from';
   }
 
@@ -415,8 +523,7 @@ async function build(k: Kit): Promise<Rig> {
         settled = true;
         stale = false;
         example = FIRST;
-        answer = search(ask.examples[example]!);
-        read(used ? page : { scores: answer.scores, quoted: places(answer), answered: true });
+        read(used ? page : { scores: answer().scores, quoted: places(answer()), answered: true });
         show(f, true);
         return false;
       }
@@ -424,26 +531,35 @@ async function build(k: Kit): Promise<Rig> {
       since += f.dt;
       if (stale) {
         stale = false;
-        hold = now === NOTHING ? 0 : PAUSE;
-        clock = stage = 0;
+        hold = now === NOTHING || used ? 0 : PAUSE.emptied;
         read(page);
       }
       if (!used) demonstrate(f.dt);
       const was = over;
       over = f.pointer.over ? look(f.pointer.x, f.pointer.y) : -1;
       hovered = over === was ? hovered + f.dt : 0;
-      return show(f, false) || !used;
+      show(f, false);
+      return true;
     },
     press(px, py) {
-      // the head goes to the tile that was tapped
+      // the ring goes to the tile that was tapped
       const at = look(px, py);
       if (at < 0) return;
+      if (now.scores && now !== page) {
+        // (what the bridge has not come to yet learns the scores at once, and the quoted ones turn red)
+        now = { scores: answer().scores, quoted: places(answer()), answered: true };
+        plan(now.scores, now.quoted, true);
+        tell(x[at]!, y[at]!);
+      }
       picked = at;
-      hold = PAUSE;
+      hold = PAUSE.tapped;
+      since = 1;
+      if (reached !== at) reached = -1;
+      visit([at], true);
       k.wake();
     },
     dispose: stop,
   };
 }
 
-export default { ...SIZE.wide, reach: [594, 45], build } satisfies RigModule;
+export default { ...SIZE.wide, reach: [594, 45], pace: PACE, begin: 1.1, build } satisfies RigModule;

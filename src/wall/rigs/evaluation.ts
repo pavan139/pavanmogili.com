@@ -7,11 +7,13 @@
  * and four in a row let it through. One fault shuts the gate, the release goes back, and the next
  * version is tested from the first case on. A tap on a waiting case plants a fault in it.
  *
- * What drives what. The motor turns the main shaft, once for each case. The pin on that shaft moves
- * the Geneva wheel on by a sixth of a turn; two gears (3 : 2) make a quarter turn of the chain wheel
- * of it, which is the way from one case to the next. A cam on the same shaft raises the lever that
- * lifts the balance off while the chain moves. The needle slides on a contact as soon as the
- * balance tilts, and that lets the air out of the cylinder that holds the gate up.
+ * What drives what. The motor never stops. Its pinion turns the main shaft, once for each case, and
+ * on the other side a flywheel, whose weight keeps both turning evenly. The pin on the main shaft
+ * moves the Geneva wheel on by a sixth of a turn; two gears (3 : 2) make a quarter turn of the chain
+ * wheel of it, which is the way from one case to the next. A cam on the same shaft raises the lever
+ * that lifts the balance off while the chain moves. The needle slides on a contact as soon as the
+ * balance tilts, and that lets the air out of the cylinder that holds the gate up. What is left of a
+ * run is cleared away while the first case of the next one comes up.
  */
 import { circle, rrect, sector, type V2 } from '../build';
 import { carriage, Chain, cylinder, LYING, link, motor, pillow, pivot, rail, standoff, strokesRound } from '../machine';
@@ -26,9 +28,13 @@ const RUN = 4;
 const faulty = (n: number): boolean => n % (RUN + 3) === 2;
 /** seconds for a turn of the main shaft */
 const TURN = 5.4;
-/** seconds that a run takes to end. For the last BACK of them the release goes back, and the next version is put on it. */
-const OVER = { fault: 5.6, out: 6.2 } as const;
-const BACK = 2.3;
+/**
+ * How a run ends, in turns of the main shaft after its last verdict: the release goes back, and the
+ * next version is put on it; the gate opens; all is ready for the verdict on the next case.
+ */
+const BACK = 0.46;
+const OPENS = 0.8;
+const READY = 0.95;
 
 // ------------------------------------------------------------------ the chain and what rides on it
 const PITCH = 16;
@@ -54,9 +60,12 @@ const geneva = new Geneva(6, 104, 5);
 /** the direction from the main shaft to the Geneva wheel */
 const DOWN = (-130 * Math.PI) / 180;
 const MAIN = { x: STAR.x - geneva.apart * Math.cos(DOWN), y: STAR.y - geneva.apart * Math.sin(DOWN) };
-/** the gear on the main shaft (module 2), and the pinion of the motor over it */
-const BIG = { r: 60, teeth: 60 };
-const PINION = { r: 15, teeth: 15, toward: (112 * Math.PI) / 180 };
+/** the gear on the main shaft (module 3), the pinion of the motor over it, and the flywheel on the other side of that */
+const BIG = { r: 60, teeth: 40 };
+const PINION = { r: 15, teeth: 10, toward: (112 * Math.PI) / 180 };
+const FLY = { r: 45, teeth: 30, toward: (155 * Math.PI) / 180 };
+const MOTOR = { x: MAIN.x + (BIG.r + PINION.r) * Math.cos(PINION.toward), y: MAIN.y + (BIG.r + PINION.r) * Math.sin(PINION.toward) };
+const FLYING = { x: MOTOR.x + (PINION.r + FLY.r) * Math.cos(FLY.toward), y: MOTOR.y + (PINION.r + FLY.r) * Math.sin(FLY.toward) };
 /** The cam holds the balance up while the chain moves: `part` 0 is the middle of a move. */
 const HOLD = { down: 0.21, on: 0.42, off: 0.63, up: 0.82 };
 const cam = new Cam((q) => 11.8 * (1 - ramp(HOLD.down, HOLD.on, q) + ramp(HOLD.off, HOLD.up, q)), 22, 7);
@@ -74,6 +83,8 @@ const CONTACT = ONE * 1.6;
 
 // ------------------------------------------------------------------ the release and its gate
 const SLED = { from: 130, step: 7, out: 246 };
+/** the way of the release in one turn of its screw, which has two threads side by side */
+const LEAD = 36;
 const GATE = { x: 196, shut: 62, lift: 66 };
 const ROW = 188;
 
@@ -112,12 +123,14 @@ function build(k: Kit): Rig {
       s.cyl(13, 7, M.black, { at: [x, y, 0], segs: 20 });
       s.cyl(5, z, M.rod, { at: [x, y, 0], segs: 12 });
     }
-    // the motor stands on its back, its shaft toward the viewer
-    s.in({ at: [MAIN.x + (BIG.r + PINION.r) * Math.cos(PINION.toward), MAIN.y + (BIG.r + PINION.r) * Math.sin(PINION.toward), 6] }, (q) => {
-      q.slab(46, 46, 6, M.gray, { r: 4, bevel: 1.2 });
-      for (const i of [-1, 1]) for (const j of [-1, 1]) q.screw(i * 17.5, j * 17.5, 6, 3, M.black);
+    // the motor stands on its back, its shaft toward the viewer, and beside it the axle of the flywheel
+    s.in({ at: [MOTOR.x, MOTOR.y, 6] }, (q) => {
+      q.slab(46, 46, 4.6, M.gray, { r: 4, bevel: 1.2 });
+      for (const i of [-1, 1]) for (const j of [-1, 1]) q.screw(i * 17.5, j * 17.5, 4.6, 2.8, M.black);
       q.cyl(3, 16, M.rod, { segs: 12 });
     });
+    s.cyl(13, 4.6, M.black, { at: [FLYING.x, FLYING.y, 6], segs: 24 });
+    s.cyl(4.6, 18, M.rod, { at: [FLYING.x, FLYING.y, 6], segs: 12 });
     standoff(s, LEVER.x, LEVER.y, 6, 37, 6, M.black);
 
     // three covers in a row at the top: what the balance says, how many passed, the gate
@@ -163,7 +176,8 @@ function build(k: Kit): Rig {
   });
 
   // ------------------------------------------------------------------ the drive
-  const pinion = k.part((b) => void b.gear({ teeth: PINION.teeth, r: PINION.r, t: 5, hub: 6, bore: 3 }, M.brass, { hubSurf: M.turned }), { at: [MAIN.x + (BIG.r + PINION.r) * Math.cos(PINION.toward), MAIN.y + (BIG.r + PINION.r) * Math.sin(PINION.toward), 14.5] }, all);
+  const pinion = k.part((b) => void b.gear({ teeth: PINION.teeth, r: PINION.r, t: 5.4, hub: 6, bore: 3 }, M.brass, { hubSurf: M.turned }), { at: [MOTOR.x, MOTOR.y, 14.4] }, all);
+  const fly = k.part((b) => void b.gear({ teeth: FLY.teeth, r: FLY.r, t: 6.4, spokes: 6, spokeWidth: 2.4, hub: 10, bore: 4.6, rim: 6.5 }, M.turned, { hubSurf: M.brass }), { at: [FLYING.x, FLYING.y, 13.9] }, all);
   const main = k.part((b) => {
     b.gear({ teeth: BIG.teeth, r: BIG.r, t: 4, spokes: 3, hub: 11, bore: 4.6 }, M.gray, { at: [0, 0, 15], hubSurf: M.turned });
     // the arm with the pin, and the disk that holds the Geneva wheel between two moves
@@ -182,10 +196,10 @@ function build(k: Kit): Rig {
   const fast = k.part((b) => void b.gear({ teeth: FAST.teeth, r: FAST.r, t: 4.5, hub: 11, bore: 4.6 }, M.gray, { bevel: 0 }), { at: [-HALF, LANE, 8] }, all);
   const chain = new Chain(k, [{ x: -HALF, y: LANE, teeth: TEETH }, { x: HALF, y: LANE, teeth: TEETH }], PITCH, 37, { parent: all, wheel: M.gray });
   // (the far plate of a link is never seen, and each pin is there twice: it belongs to two links)
-  const { position } = chain.links.geometry.attributes;
-  chain.links.geometry.keep((...corners) => {
+  k.later(() => {
+    const { position } = chain.links.geometry.attributes;
     const at = (c: number, axis: number) => position!.array[c * 3 + axis]!;
-    return corners.some((c) => at(c, 2) > 0.5) && !corners.every((c) => at(c, 2) > PITCH * 0.44 && at(c, 0) > 0);
+    chain.links.geometry.keep((...corners) => corners.some((c) => at(c, 2) > 0.5) && !corners.every((c) => at(c, 2) > PITCH * 0.44 && at(c, 0) > 0));
   });
   const lever = k.part((b) => {
     link(b, LEVER.long, 12, 4, M.steel, { at: [0, 0, 38], bore: 4 });
@@ -228,13 +242,17 @@ function build(k: Kit): Rig {
     b.slab(TILE.w, TILE.body, 5, M.black, { at: [0, -28 + TILE.body / 2, 54.5], r: 3, bevel: 1.1 });
     b.cyl(4, 9, M.turned, { at: [0, 0, 37], segs: 12 });
   }, all);
-  const bars = [M.gray, M.white].map((surf) => k.copies(CASES, (b) => void b.slab(TILE.bar, TILE.high, 5.4, surf, { at: [0, -TILE.high / 2, 48.6], r: 2, bevel: 1.1 }), all));
+  // (first the bars of the known answers, then those of the model)
+  const bars = k.copies(CASES * 2, (b) => void b.slab(TILE.bar, TILE.high, 5.4, M.white, { at: [0, -TILE.high / 2, 48.6], r: 2, bevel: 1.1 }), all);
+  for (let j = 0; j < CASES; j++) bars.tint(j, HUE.gray);
   const dark = k.prints(CASES, 'dark', all);
   const light = k.prints(CASES * 3, 'light', all);
   const digits = Array.from({ length: 10 }, (_, i) => k.print(String(i), k.small ? 19 : 15));
 
   // ------------------------------------------------------------------ the release and its gate
-  const screw = k.part((b) => void b.thread(4, 14, 168, M.steel, { rot: LYING, segs: 8 }), { at: [120, 0, 14.5] }, all);
+  const screw = k.part((b) => b.in({ rot: LYING }, (q) => {
+    for (const a of [0, Math.PI]) q.thread(4, LEAD, 168, M.steel, { rot: [0, 0, a], segs: 10 });
+  }), { at: [120, 0, 14.5] }, all);
   const sled = k.part((b) => {
     const wide = k.small ? 68 : 60;
     for (const y of [-17, 17]) carriage(b, 52, 16, 18, { at: [0, y, 6], w: 8, screws: false });
@@ -257,14 +275,16 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ the state of it
   /** turns of the main shaft; the case under the balance is the one with this whole number */
   let turns = CASES + 3.75;
-  const speed = new Spring(1, 1, 12);
   /** cases passed in this run, and the version that is tested */
   let passed = 1;
   let made = 1;
-  /** the last case that was judged, how that ended a run (if it did), and how many seconds ago that was */
+  /** the last case that was judged, how that ended a run (if it did), how many turns ago that was, and whether the release is on its way back */
   let judged = Math.floor(turns);
   let end: 'fault' | 'out' | null = null;
   let since = 0;
+  let back = false;
+  /** what is said about it */
+  let line = '';
   let hurry = false;
   let pace = 1;
   let glow = 0;
@@ -301,32 +321,24 @@ function build(k: Kit): Rig {
 
   /** The machine goes on by `dt` seconds. */
   function run(dt: number): void {
-    since += dt;
+    turns += dt / TURN;
+    since += dt / TURN;
     if (end) {
-      const over = OVER[end];
       // the release goes back, the gate opens, and the next version is tested
-      if (since > over - BACK && at.sled.to !== SLED.from) {
+      if (since > BACK && !back) {
+        back = true;
+        line = end === 'fault' ? `The release goes back, and version ${++made} is tested.` : `Version ${++made} is next, and it starts at the first case.`;
         at.sled.to = SLED.from;
-        made++;
         passed = 0;
       }
-      if (since > over - 0.9) at.gate.to = 1;
-      if (since > over) [end, hurry] = [null, false];
+      if (since > OPENS) at.gate.to = 1;
+      if (since > READY) [end, hurry] = [null, false];
     }
-    speed.to = end ? 0 : 1;
-    turns += (speed.step(dt) * dt) / TURN;
     const n = Math.floor(turns);
     if (n > judged && turns - n > HOLD.on) {
       judged = n;
       since = 0;
-      const c = load[n % CASES]!;
-      if (c.got !== known(c)) {
-        end = 'fault';
-        at.gate.to = 0;
-      } else if (++passed === RUN) {
-        end = 'out';
-        at.sled.to = SLED.out;
-      } else at.sled.to = SLED.from + SLED.step * passed;
+      judge(load[n % CASES]!);
     }
     // (six places on, a case is behind the cover)
     if (n + 6 > loaded) {
@@ -337,20 +349,28 @@ function build(k: Kit): Rig {
     }
   }
 
-  function tellNow(): void {
-    const n = judged + (turns - judged > 0.85 && !end ? 1 : 0);
-    const c = load[(end || passed || n > judged ? n : n + 1) % CASES]!;
-    if (end === 'fault') k.say(since < OVER[end] - BACK ? `The model answered ${c.got}, not ${known(c)}. The gate shuts.` : `The release goes back, and version ${made} is tested.`);
-    else if (end === 'out') k.say(since < OVER[end] - BACK ? `All ${RUN} cases passed, so version ${made} goes through the gate.` : `Version ${made} is next, and it starts at the first case.`);
-    else if (n > judged || !passed) k.say(`Case ${passed + 1} of ${RUN}: ${c.a} + ${c.b}. The known answer is ${known(c)}.`);
-    else k.say(`The model answered ${c.got} as well. The case passes.`);
+  /** The balance stands on the bars of this case: it passes, or the run is over. */
+  function judge(c: Case): void {
+    const same = c.got === known(c);
+    if (same) passed++;
+    end = !same ? 'fault' : passed === RUN ? 'out' : null;
+    back = false;
+    if (end === 'fault') at.gate.to = 0;
+    else at.sled.to = end ? SLED.out : SLED.from + SLED.step * passed;
+    line =
+      end === 'fault' ? `The model answered ${c.got}, not ${known(c)}. The gate shuts.`
+      : end ? `All ${RUN} cases passed, so version ${made} goes through the gate.`
+      : pass(c);
   }
+  const pass = (c: Case): string => `Case ${passed} of ${RUN} passes: the model answered ${c.got}, as expected.`;
+  line = pass(load[judged % CASES]!);
 
   function draw(f: Frame, now: boolean): void {
     const dt = f.dt;
     const a = -turns * TAU;
     main.rotation.z = a + DOWN;
     pinion.rotation.z = meshed(a + DOWN, BIG.teeth, PINION.teeth, PINION.toward);
+    fly.rotation.z = meshed(pinion.rotation.z, PINION.teeth, FLY.teeth, FLY.toward);
     const t = geneva.turn(a) + DOWN;
     star.rotation.z = t;
     fast.rotation.z = meshed(t, SLOW.teeth, FAST.teeth, Math.atan2(LANE - STAR.y, -HALF - STAR.x));
@@ -377,19 +397,20 @@ function build(k: Kit): Rig {
       const up = lifted[j]!;
       up.to = j === over ? 5 : 0;
       const z = now ? up.set(up.to).x : up.step(dt);
-      const [w, v] = stands[j]!.map((bar, i) => {
-        bar.to = i ? q.got : known(q);
-        return now ? bar.set(bar.to).x : bar.step(dt);
-      }) as [number, number];
+      const [left, right] = stands[j]!;
+      left.to = known(q);
+      right.to = q.got;
+      const w = now ? left.set(left.to).x : left.step(dt);
+      const v = now ? right.set(right.to).x : right.step(dt);
       place(j);
       const { x, y } = spot;
       bodies.at(j, x, y, z);
       light.print(CASES * 2 + j, digits[known(q)]!, k.small ? 19 : 15, x - TILE.at, y + barTop(w) - (k.small ? 10 : 9), z + 54.3);
       light.print(j, asks[j]!, k.small ? 19 : 14, x, y - 15, z + 59.8);
-      bars[0]!.at(j, x - TILE.at, y + barTop(w), z);
-      bars[1]!.at(j, x + TILE.at, y + barTop(v), z);
+      bars.at(j, x - TILE.at, y + barTop(w), z);
+      bars.at(CASES + j, x + TILE.at, y + barTop(v), z);
       const off = q.got !== known(q);
-      bars[1]!.tint(j, HUE.red, off ? 1 : 0);
+      bars.tint(CASES + j, HUE.red, off ? 1 : 0);
       // (print on a red bar is light)
       (off ? light : dark).print(off ? CASES + j : j, digits[q.got]!, k.small ? 19 : 15, x + TILE.at, y + barTop(v) - (k.small ? 10 : 9), z + 54.3);
       if (off) dark.at(j, 0, 0, -900, 0);
@@ -399,7 +420,7 @@ function build(k: Kit): Rig {
     if (now) for (const q of [at.sled, at.gate]) q.set(q.to);
     const x = at.sled.step(dt);
     sled.position.x = x;
-    screw.rotation.x = screwTurn(x - SLED.from, 14);
+    screw.rotation.x = screwTurn(x - SLED.from, LEAD);
     version.at(0, x, -9, 31.5).show(0, k.small ? `v ${made}` : `version ${made}`).step(dt, now);
     gate.position.set(GATE.x, GATE.shut + GATE.lift * at.gate.step(dt), 0);
 
@@ -410,12 +431,13 @@ function build(k: Kit): Rig {
     const read = Math.abs(turn) > CONTACT ? (k.small ? 'differ' : 'different') : Math.abs(lean) < CONTACT && part > HOLD.on - 0.02 && part < HOLD.up - 0.05 ? (k.small ? 'same' : 'the same') : '';
     if (read || part > HOLD.up || part < HOLD.down) signs.show(0, read);
     signs.show(1, `${passed} of ${RUN}`).show(2, shut ? 'shut' : 'open').step(dt, now);
-    tellNow();
+    k.say(line);
   }
 
   // ------------------------------------------------------------------ what each part is
   const tell = (x: number, y: number, z: number, w: number, h: number, name: string, plain: Region['plain'], exact: Region['exact']) => k.tell({ x: x * u, y: y * u, z: z * u, w: w * u, h: h * u, name, plain, exact });
   tell(STAR.x, STAR.y + 14, 25, 184, 150, 'Step wheel', 'It moves the line on by one case and holds it still while the answers are compared.', 'Geneva wheel, 6 slots: moves for 1/3 of a turn, rests for 2/3');
+  tell(FLYING.x, FLYING.y, 20, 96, 96, 'Flywheel', 'Its weight keeps the shaft turning evenly while the line starts and stops.', 'Geared 1 : 3 to the motor; four turns for every three cases');
   tell(MAIN.x + 4, MAIN.y + 22, 30, 116, 116, 'Main shaft', 'One turn is one test case. Everything else takes its time from it.', 'One shaft carries the drive pin and the cam of the balance');
   tell(-144, TOP + 4, 58, 210, 66, 'Waiting cases', 'Each one has a question and its known answer. A tap on one plants a wrong answer.', 'A labeled case: input, expected output, output of the model');
   tell(0, 16, 44, 116, 128, 'Balance', 'It rests on both bars. Level means the answers are the same; a tilt is a fault.', () => `Scored by exact match: expected ${known(load[judged % CASES]!)}, got ${load[judged % CASES]!.got}`);
@@ -431,10 +453,10 @@ function build(k: Kit): Rig {
         if (settled) return false;
         settled = true;
         // the next fault has just been found
-        while (end !== 'fault' || since < 0.5) run(0.04);
+        while (end !== 'fault' || since < 0.09) run(0.04);
       } else {
         settled = false;
-        pace = ease(pace, hurry ? 1.5 : 1, 1.8, f.dt);
+        pace = ease(pace, hurry ? 1.3 : 1, 1.8, f.dt);
         run(f.dt * pace);
       }
       draw(f, f.calm || first);
@@ -452,4 +474,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.m, build } satisfies RigModule;
+export default { ...SIZE.m, pace: 2, begin: 0.9, build } satisfies RigModule;

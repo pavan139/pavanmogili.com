@@ -4,7 +4,8 @@
  *
  * A disk has eight fields, one for each type of fault, and 128 pins. Under the bar on the left a
  * wedge pushes the pins out, red. They travel over the top to the roller on the right, which
- * presses each one in, and the counter counts it. With all 128 caught the gate goes up.
+ * presses each one in, and the counter counts it. With all 128 caught the gate goes up. The disk
+ * never stops: the wedge lets two fields pass, and then it plants the next round.
  *
  * What drives what. The motor's pinion turns the disk by the teeth on its rim (4 : 1). The disk
  * carries the pins past the wedge and the roller, and the roller turns with it. When the count is
@@ -17,7 +18,7 @@
 import { circle, rrect, sector } from '../build';
 import { carriage, cylinder, rail } from '../machine';
 import { meshed, rackOutline, rolling, TAU } from '../mechanics';
-import { clamp, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { blend, clamp, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { plate, Round } from '../shared';
 import { HUE, M } from '../surf';
 
@@ -42,31 +43,41 @@ const AXLE = FLUSH - DEEP + ROLLER;
 const PLANTER = FACE + 9;
 /** the way a pin takes to come out under the bar, as an angle */
 const RISE = 0.09;
-/** The disk turns clockwise by this much in a round: every pin passes both stations, and a field stands where a field stood. */
-const WAY = (13 / FIELDS) * TAU;
 
 // ------------------------------------------------------------------ the column on the right
 const COLUMN = 113;
 const COUNTER = { y: 94, r: 28, wide: 17.5, z: 1.4 };
 const LANE = -58;
 const BLOCK = { w: 52, h: 32, from: COLUMN - 32, way: 61 };
-const RACK = { r: 9, teeth: 12, y: LANE - BLOCK.h / 2 - 3 };
+const RACK = { r: 10, teeth: 10, y: LANE - BLOCK.h / 2 - 3 };
 const GATE = { lift: 36, top: LANE + BLOCK.h / 2 + 4 };
 
-// ------------------------------------------------------------------ one round, in seconds
-const RUN = 27;
-const OPEN = RUN + 0.2;
-const OUT = OPEN + 0.9;
-const BACK = OUT + 4.6;
-const SHUT = BACK + 1.4;
-const END = SHUT + 1.5;
+// ------------------------------------------------------------------ one round, counted in fields that go by
+/** all eight are planted, and two go by as they are */
+const LAP = FIELDS + 2;
+/** from the first station to the second it is half a turn */
+const OVER = FIELDS / 2;
+/** seconds for a field */
+const FIELD = 2;
+/**
+ * The first column is caught at 0 and the last one just before 8. Then the gate opens, the release
+ * goes out, and the counter turns back to 0. The next count has begun when all that is undone.
+ */
+const FULL = 7.95;
+const GATE_UP = [8, 8.55, 1.42, 2] as const;
+const OUT = [8.3, 9.25, 0.5, 1.45] as const;
+const CLEAR = [9.3, 9.95] as const;
+/** a way there in the last part of a count, and back in the first part of the next one */
+const there = (c: number, [a, b, back, home]: readonly [number, number, number, number]): number => (c < OVER ? 1 - ramp(back, home, c) : ramp(a, b, c));
 
-/** The angle of each pin on the disk, counted from the left the way the disk brings them round. */
-const angle = (i: number): number => {
+/** Where a column of pins stands in its field, 0 to 1, and where each pin stands on the disk, in fields from the left the way the disk brings them round. */
+const inField = (c: number): number => 0.5 + ((c + 0.5) / ACROSS - 0.5) * 0.9;
+const place = (i: number): number => {
   const c = Math.floor(i / RINGS.length);
-  return ((Math.floor(c / ACROSS) + 0.5 + (((c % ACROSS) + 0.5) / ACROSS - 0.5) * 0.9) / FIELDS) * TAU;
+  return Math.floor(c / ACROSS) + inField(c % ACROSS);
 };
 const radius = (i: number): number => RINGS[i % RINGS.length]!;
+const wrap = (x: number, n: number): number => ((x % n) + n) % n;
 
 function build(k: Kit): Rig {
   const s = k.still;
@@ -146,85 +157,86 @@ function build(k: Kit): Rig {
   }, { at: [COLUMN, 0, 0] });
   const block = k.part((b) => {
     carriage(b, 42, 24, 11, { w: 11, at: [0, LANE, 6], screws: false });
-    b.prism(rackOutline(-35, 35, 1.5, 6), 6, M.steel, { at: [0, RACK.y, 10], rot: [0, 0, Math.PI], bevel: 0.4 });
+    b.prism(rackOutline(-35, 35, (2 * RACK.r) / RACK.teeth, 6), 6, M.steel, { at: [0, RACK.y, 10], rot: [0, 0, Math.PI], bevel: 0.4 });
     b.slab(BLOCK.w, BLOCK.h, 12, M.white, { at: [0, LANE, 17], r: 3, bevel: 1.2 });
     b.label('release', 13, { at: [0, LANE - 4.6, 29], align: 'center' });
   });
   const small = k.part((b) => void b.gear({ teeth: RACK.teeth, r: RACK.r, t: 7, hub: 4.4, bore: 2.6 }, M.brass, { hubSurf: M.turned }), { at: [COLUMN, RACK.y - RACK.r, 9.5] });
 
   // ------------------------------------------------------------------ the run
-  const round = new Round(END);
-  // the first field is red already when the first picture is drawn
-  round.at = 5;
+  const round = new Round(LAP * FIELD);
+  // (a count is nearly full when the first picture is drawn)
+  round.at = 0.6 * FIELD;
   /** how far each drum has turned, in digits: ones, tens and hundreds */
   const counted = [0, 1, 2].map(() => new Spring(0, 0, 60));
   const lifted = new Spring(0);
   let settled = false;
+  let first = true;
   /** fields whose pins have all been pressed in: each of them is heard as the next note of a scale */
   let fields = 0;
 
-  /** Sets every pin for this turn of the disk, and says how many of them are caught. */
-  function setPins(before: number, gone: number): number {
-    let caught = 0;
+  /** Sets every pin when so many fields have gone by at the first station. */
+  function setPins(gone: number): void {
     for (let i = 0; i < PINS; i++) {
       const r = radius(i);
-      /** how far it had to go to the first station when the round began, and how far it has come from there */
-      const first = (((angle(i) - before) % TAU) + TAU) % TAU;
-      const past = gone - first;
-      const d = r * Math.sin(clamp(past - Math.PI, -0.4, 0));
-      const out = HIGH * ramp(-RISE, RISE, past);
+      // when it was at the first station (or will be, in a moment), and how far it has turned since
+      const at = place(i) + FIELDS * Math.floor((gone - place(i)) / FIELDS + RISE / TAU);
+      const past = ((gone - at) / FIELDS) * TAU;
+      const planted = wrap(at, LAP) < FIELDS;
+      const out = planted ? mix(-DEEP, HIGH, ramp(-RISE, RISE, past)) : -DEEP;
       // the roller lies on it from the moment its rim is as low as the pin is high
+      const d = r * Math.sin(clamp(past - Math.PI, -0.4, 0));
       const under = AXLE - FLUSH - (Math.abs(d) < ROLLER ? Math.sqrt(ROLLER * ROLLER - d * d) : -99);
-      if (past >= Math.PI) caught++;
-      // at the end they come back up, one field after another
-      const wave = BACK + 0.2 + first * 0.12;
-      const high = Math.min(out, under) + DEEP * ramp(wave, wave + 0.6, round.at) * Number(past > Math.PI);
       const a = Math.PI - past;
-      pins.at(i, DISK.x + r * Math.cos(a), DISK.y + r * Math.sin(a), FLUSH + high);
-      const done = 1 - ramp(wave, wave + 0.6, round.at);
-      if (past > -RISE && past < Math.PI - 0.02) pins.tint(i, HUE.red, clamp(out / 2));
-      else pins.tint(i, HUE.gray, past > Math.PI - 0.1 ? 0.8 * done : 0);
+      pins.at(i, DISK.x + r * Math.cos(a), DISK.y + r * Math.sin(a), FLUSH + Math.min(out, under));
+      const red = past < Math.PI - 0.02 ? clamp(out / 2) : 0;
+      pins.tint(i, blend(HUE.gray, HUE.red, red), mix(0.7, 1, red));
     }
-    return caught;
+  }
+  /** How many pins are caught when so many fields of a round have gone by at the check. */
+  function count(gone: number): number {
+    const full = Math.min(FIELDS, Math.floor(gone));
+    let columns = full * ACROSS;
+    for (let c = 0; c < ACROSS && full < FIELDS; c++) if (inField(c) < gone - full) columns++;
+    return columns * RINGS.length;
   }
 
   function draw(f: Frame, now: boolean): void {
-    const { at } = round;
-    const gone = WAY * glide(at, RUN, 2);
-    const before = round.n * WAY;
-    disk.rotation.z = -(before + gone);
+    const gone = (round.n + round.at / (LAP * FIELD)) * LAP;
+    disk.rotation.z = (-gone / FIELDS) * TAU;
     pinion.rotation.z = meshed(disk.rotation.z, DISK.teeth, PINION.teeth, PINION.toward);
     // (it rolls on the pins in the middle of the ring)
-    roller.rotation.x = -((before + gone) * 70) / ROLLER;
-    const caught = setPins(before, gone);
+    roller.rotation.x = (disk.rotation.z * 70) / ROLLER;
+    setPins(gone);
+    /** fields of this round that have gone by at the check */
+    const at = wrap(gone - OVER, LAP);
+    const caught = count(at);
     const full = Math.floor(caught / (PINS / FIELDS));
     if (full > fields && !now) k.note?.(full + 1, 0, 0, 0.5);
     fields = full;
 
-    const back = ramp(BACK, BACK + 1.2, at);
+    const back = ramp(CLEAR[0], CLEAR[1], at);
     counted.forEach((d, i) => {
-      const to = Math.floor(caught / 10 ** i);
-      d.to = to;
-      if (now) d.set(to);
-      // each drum turns back to 0 by itself: the way is shorter
-      turn(i, back > 0 ? (to % 10) * (1 - back) : d.step(f.dt));
+      d.to = Math.floor(caught / 10 ** i);
+      if (now) d.set(d.to);
+      // each drum turns to 0 by itself, the shorter way round
+      const digit = d.to % 10;
+      turn(i, back > 0 ? mix(digit, digit > 5 ? 10 : 0, back) : d.step(f.dt));
       if (back > 0) d.set(0);
     });
 
-    gate.position.y = GATE.lift * (ramp(OPEN, OPEN + 1, at) - ramp(SHUT, SHUT + 1, at));
-    const x = BLOCK.from + BLOCK.way * (ramp(OUT, OUT + 1.2, at) - ramp(BACK, BACK + 1.3, at));
+    gate.position.y = GATE.lift * there(at, GATE_UP);
+    const x = BLOCK.from + BLOCK.way * there(at, OUT);
     const over = f.pointer.over && !now && Math.abs(f.pointer.x - x) < BLOCK.w / 2 && Math.abs(f.pointer.y - LANE) < BLOCK.h / 2;
     lifted.to = over ? 1.2 : 0;
     block.position.set(x + lifted.step(f.dt), 0, 0);
     small.rotation.z = rolling(COLUMN - block.position.x, RACK.r, RACK.teeth, Math.PI / 2);
     releaseIs.x = x;
 
-    if (at > BACK) k.say('Everything goes back, and the test starts again.');
-    else if (at > OPEN) k.say('The gate opens, and the next version may go to the check.');
-    else if (caught === PINS) k.say('All 128 are caught, so the check can be used on a new version.');
-    else if (at > RUN * 0.72) k.say('The last planted faults are on their way to the check.');
-    else if (at > RUN * 0.42) k.say('The check has to find every one. A single miss would count.');
-    else k.say('Faults are planted on purpose, one type after another.');
+    if (at > FULL || at < OUT[2]) k.say('All 128 are caught, so the gate opens for the next version.');
+    else if (at < 3.2) k.say('Faults are planted on purpose, one type after another.');
+    else if (at < 6) k.say('The check has to find every one. A single miss would count.');
+    else k.say('The last faults of this round are on their way to the check.');
   }
 
   // ------------------------------------------------------------------ what each part is
@@ -241,22 +253,22 @@ function build(k: Kit): Rig {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        // three quarters through: planted ones on top, caught ones below
-        round.at = RUN * 0.6;
+        // halfway through the count: planted ones on top, caught ones below
+        round.at = (OVER + FIELDS / 2) * FIELD;
         draw(f, true);
         return false;
       }
       settled = false;
       round.step(f.dt);
-      draw(f, false);
+      draw(f, first);
+      first = false;
       return true;
     },
     press() {
-      // faster through the run, or on to the next one
-      if (round.at > OUT + 1.2 && round.at < BACK) round.at = BACK;
-      else round.press(0);
+      // faster through the round
+      round.press(0);
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.4, build } satisfies RigModule;

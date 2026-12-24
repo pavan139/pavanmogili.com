@@ -11,16 +11,17 @@
  *
  * What drives what: a magnet at the right end of each bar pulls it in. The bar has two slanting
  * slots that run on fixed pins, so on its way it comes down and frees the keys, and it goes up over
- * their edges again when it is let go. The crank of the printer moves a yoke and with it a plunger,
- * which presses the type onto the tape. The gear on the left draws the tape on by the width of each
- * token. The crank and the gear are each turned by a motor in the block behind them.
+ * their edges again when it is let go. The flywheel of the printer never stops, and everything keeps
+ * time with it. The pin on it moves a yoke and with it a plunger, which presses the type onto the
+ * tape once in every turn, if a key is down. The gear on the left draws the tape on by the width of
+ * each token. The flywheel and the gear are each turned by a motor in the block behind them.
  *
  * The grammar, the board, the start in the middle and the budget of six cells are those of the
  * project, and the locks are computed from them for every token. A click on a key that stands up
  * writes it, so whatever is typed here is a program the robot can carry out. One on a locked key
  * says why it is locked.
  */
-import { circle, rrect, slot, type V2 } from '../build';
+import { circle, rrect, slot, spokeHoles, type V2 } from '../build';
 import { blend, clamp, ease, mix, pointAt, ramp, SIZE, Spring, type Eye, type Kit, type Rig, type RigModule } from '../rig';
 import { plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
@@ -228,8 +229,8 @@ const TAPE = { y: -84, h: 26, z: 34, left: -130, exit: 97 };
 const TYPE = 16;
 const SPACE = 4.4;
 const WHEEL = 19;
-/** the crank of the printer: its middle, and how far off it the pin is */
-const CRANK = { x: 151, y: -79, z: 48, r: 7 };
+/** the flywheel of the printer: its middle, its size, and how far off its middle the pin is */
+const CRANK = { x: 151, y: -77, z: 48, wheel: 18.5, r: 8 };
 /** how many words can be on the tape at a time */
 const RUN = 20;
 
@@ -245,16 +246,17 @@ const FLOOR = 0x55575b;
 /** the print on a locked key */
 const FAINT = 0xc4c7ca;
 
-/** Seconds from one change of the locks to the next key, and the time a visitor has. */
-const PAUSE = 1.85;
-const PATIENCE = 5;
-/** the first look, and the rest at the end of a program */
-const OPEN = 1;
-const REST = 2.6;
-/** a line under the instrument stands for this many seconds at the least */
-const STAND = 2.2;
-/** One round of the crank: halfway through it the token is pressed on. */
-const ROUND = 1;
+/** How many times faster all of this goes than the numbers say. */
+const PACE = 2.2;
+/** Seconds: one turn of the flywheel. When it is complete, the type is pressed onto the tape. */
+const TURN = 3.2;
+/** This far into a turn the machine presses the next key by itself. A visitor who types has five seconds. */
+const CHOOSE = 0.6;
+const PATIENCE = 5 * PACE;
+/** so long a key has to be down before it is printed */
+const PRESSED = 0.35;
+/** after a click the flywheel goes this much faster until the token is printed */
+const RUSH = 2.4;
 /** Keys that stand side by side move one after the other. */
 const WAVE = 0.05;
 
@@ -320,7 +322,7 @@ function build(k: Kit): Rig {
   for (const [x, half, z] of [[-152, 24, 40], [139, 37, CRANK.z]] as const)
     for (const i of [-1, 1]) for (const j of [-1, 1]) s.screw(x + i * (half - 5.4), TAPE.y + j * 23.6, z, 2.3, STEEL);
   // the guide of the plunger
-  s.box(15, 13, 14, M.black, { at: [111, CRANK.y, CRANK.z + 7], bevel: 1 });
+  s.box(18, 13, 14, M.black, { at: [111.5, CRANK.y, CRANK.z + 7], bevel: 1 });
 
   // ------------------------------------------------------------------ what moves
   const caps = k.copies(KEYS.length, (b) => void b.slab(KEY, KEY, 28, ENAMEL, { at: [0, 0, -28], r: 4, bevel: 2 }));
@@ -379,18 +381,19 @@ function build(k: Kit): Rig {
     b.box(11.6, 5.2, 9, M.black, { at: [0, 9.9, 9.2], bevel: 1 });
   });
 
-  const wheel = k.part((b) => void b.gear({ teeth: 24, r: WHEEL, t: 6, hub: 6, bore: 2.4, spokes: 5, spokeWidth: 2, rim: 4 }, M.turned), { at: [-152, TAPE.y, 41.5] });
-  // the printer: a crank, and a yoke that turns its rounds into one stroke of the plunger for every token
+  const wheel = k.part((b) => void b.gear({ teeth: 18, r: WHEEL, t: 6, hub: 6, bore: 2.4, spokes: 5, spokeWidth: 2, rim: 4 }, M.turned), { at: [-152, TAPE.y, 41.5] });
+  // the printer: a flywheel, and a yoke that turns its rounds into one stroke of the plunger each
   const crank = k.part(
     (b) => {
-      b.prism(circle(13, 0, 0, 24), 5, STEEL, { holes: [circle(2.7, -6, 5, 16), circle(2.7, -6, -5, 16)], bevel: 0.7 });
-      b.cyl(2.5, 7.4, M.chrome, { at: [CRANK.r, 0, 4], bevel: 0.6, segs: 18 });
+      b.prism(circle(CRANK.wheel, 0, 0, 32), 5, M.turned, { holes: spokeHoles(5, 5, CRANK.wheel - 4, 1.5, 1.2), bevel: 0.7 });
+      b.cyl(4.6, 5.4, M.turned, { at: [CRANK.r, 0, 0], bevel: 0.5, segs: 16 });
+      b.cyl(2.5, 7.4, M.chrome, { at: [CRANK.r, 0, 4], bevel: 0.6, segs: 14 });
     },
     { at: [CRANK.x, CRANK.y, CRANK.z] },
   );
   const yoke = k.part((b) => {
-    b.slab(12, 27, 4.4, M.steelY, { r: 3.4, bevel: 0.9, holes: [slot(0, -8, 0, 8, 5.8)] });
-    b.rod([-5, 0, 2.2], [-40, 0, 2.2], 2.1, M.rod);
+    b.slab(11, 29, 4.4, M.steelY, { r: 3.4, bevel: 0.9, holes: [slot(0, -9, 0, 9, 5.8)] });
+    b.rod([-5, 0, 2.2], [-40.5, 0, 2.2], 2.1, M.rod);
   });
 
   const type = KEYS.map(({ token }) => k.print(token, TYPE, 620));
@@ -399,9 +402,11 @@ function build(k: Kit): Rig {
   const width = new Float32Array(RUN);
   let printed = 0;
   let fresh = 0;
-  /** how much tape has left the printer, and how far the crank has turned */
-  let fed = 0;
-  let turned = 0;
+  /** how much tape has left the printer, and how much is to */
+  const tape = new Spring(0, 0, 5.8);
+  /** the turns of the flywheel: at every whole one the plunger is all the way in. And how much faster than usual it goes */
+  let turn = 0;
+  let rush = 1;
 
   // ------------------------------------------------------------------ the state of the machine
   let writer = new Writer();
@@ -432,11 +437,12 @@ function build(k: Kit): Rig {
   /** the second from which a key can be pressed, and the one at which the machine goes on by itself */
   let ready = 0;
   let due = 0;
-  /** the rest at the end of a program */
-  const rest = { from: 0, to: 0 };
-  /** what is to be said next, and for how long the last line has stood */
-  let line = '';
-  let told = STAND;
+  /** the key that is down and not printed yet, or -1, the second at which it went down, and whether a visitor pressed it */
+  let waiting = -1;
+  let chosen = 0;
+  let pressed = false;
+  /** how many tokens ago something was said */
+  let ago = 2;
   /** Plan a move. Like all of these, it says when it will be over. */
   function move(at: number, time: number, run: Move['run']): number {
     plan.push({ at, time, run });
@@ -444,35 +450,30 @@ function build(k: Kit): Rig {
   }
   const once = (at: number, run: () => void): void => void move(at, 0, run);
   /** where the robot and the tape will be when everything planned so far is done */
-  const end = { ...car, fed: 0 };
+  const end = { ...car };
   /** the way back to the start, last move first */
   const back: ((at: number) => number)[] = [];
 
-  function feed(at: number, length: number): number {
-    const from = end.fed;
-    const to = (end.fed += length);
-    return move(at, 0.55, (t) => (fed = mix(from, to, ramp(0, 1, t))));
-  }
   /** The robot turns and drives, or drives and turns, the one into the other. */
   function drive(at: number, to: typeof car, reverse: boolean): number {
     const from = { ...end };
     Object.assign(end, to);
     const angle = Math.abs(to.turn - from.turn);
-    const turn = (at: number): number => move(at, 0.3 + 0.16 * angle, (t) => (car.turn = mix(from.turn, to.turn, ramp(0, 1, t))));
+    const swing = (at: number): number => move(at, 0.4 + 0.25 * angle, (t) => (car.turn = mix(from.turn, to.turn, ramp(0, 1, t))));
     const go = (at: number): number =>
-      move(at, 0.3 + 0.28 * Math.abs(to.spent - from.spent), (t) => {
+      move(at, 0.5 + 0.45 * Math.abs(to.spent - from.spent), (t) => {
         const way = ramp(0, 1, t);
         car.x = mix(from.x, to.x, way);
         car.y = mix(from.y, to.y, way);
         car.spent = mix(from.spent, to.spent, way);
       });
     if (!angle) return go(at);
-    return reverse ? turn(go(at) - 0.15) : go(turn(at) - 0.15);
+    return reverse ? swing(go(at) - 0.25) : go(swing(at) - 0.25);
   }
   function carry(at: number, i: number, up: boolean): number {
     const item = items[i]!;
     once(at, () => void Object.assign(item, { x: car.x, y: car.y, carried: up, came: ++moments }));
-    return move(at, 0.5, (t) => (item.up = up ? ramp(0, 1, t) : ramp(1, 0, t)));
+    return move(at, 0.8, (t) => (item.up = up ? ramp(0, 1, t) : ramp(1, 0, t)));
   }
   function perform(at: number, act: Act): number {
     if (act.verb === 'MOVE') {
@@ -504,10 +505,13 @@ function build(k: Kit): Rig {
       if (!open) return;
       const may = TOKENS[open].filter((token) => writer.allows(token));
       const last = may.pop();
-      line = open === ';' ? 'Now only “;” can follow. It ends the command.' : `Next comes ${ASKED[open]}. The board allows ${may.length ? `${may.join(', ')} or` : 'only'} ${last}.`;
+      // (the machine is faster than most can read: it speaks at every second token, and always when the steps are next)
+      if (!byHand && open !== 'steps' && (++ago < 2 || script[0] === 'STOP')) return;
+      ago = 0;
+      k.say(open === ';' ? 'Now only “;” can follow. It ends the command.' : `Next comes ${ASKED[open]}. The board allows ${may.length ? `${may.join(', ')} or` : 'only'} ${last}.`);
     });
     ready = at + 0.6;
-    due = at + (byHand ? PATIENCE : PAUSE);
+    due = at + (byHand ? PATIENCE : 0);
   }
   function begin(at: number): void {
     writer = new Writer();
@@ -523,30 +527,35 @@ function build(k: Kit): Rig {
     ink.print(WORDS + n, type[i]!, TYPE, 0, TAPE.y + 1.4, 0);
     fresh = 0;
   }
-  /** One token: its key goes down, it is printed, the robot does what it completes, and the locks change. */
-  function choose(i: number): void {
-    const at = clock;
-    const { token } = KEYS[i]!;
-    const part = writer.part;
-    red = i;
-    move(at, ROUND, (t) => (turned = 2 * Math.PI * ramp(0, 1, t)));
+  /** A key goes down. Its token is printed when the flywheel comes round. */
+  function choose(i: number, byVisitor = false): void {
+    red = waiting = i;
+    chosen = clock;
+    pressed = byVisitor;
     // (the other keys follow once it is on its way)
-    once(at + 0.3, () => (open = null));
-    const pressed = at + ROUND / 2;
+    once(clock + 0.3, () => (open = null));
+  }
+  /** The flywheel has come round: the token is printed, the robot does what it completes, and the locks change. */
+  function strike(): void {
+    if (waiting < 0 || clock < chosen + PRESSED) return;
+    play(clock);
+    const i = waiting;
+    const part = writer.part;
     const space = part === 'command' || part === ';' ? 0 : SPACE;
-    const on = end.fed + space;
-    once(pressed, () => print(i, on));
-    const out = feed(pressed + 0.04, space + type[i]!.w * TYPE + (part === ';' ? 2 : 0));
-    const act = writer.write(token);
-    // (the locks set off a little before the robot has come to rest: they take a moment to get there)
-    if (writer.part) return unlock(act ? perform(pressed, act) - 0.1 : pressed - 0.1);
-    once(out, () => (line = 'The program is finished, and the robot can carry it out.'));
-    rest.from = out;
-    rest.to = out + REST;
-    let home = rest.to;
-    while (back.length) home = back.pop()!(home) - 0.1;
-    feed(rest.to, 34);
-    begin(Math.max(rest.to, home - PAUSE));
+    waiting = -1;
+    pressed = false;
+    print(i, tape.to + space);
+    tape.to += space + type[i]!.w * TYPE + (part === ';' ? 2 : 0);
+    const act = writer.write(KEYS[i]!.token);
+    if (act) perform(clock, act);
+    if (writer.part) return unlock(clock);
+    ago = -1;
+    k.say('The program is finished, and the robot can carry it out.');
+    // it goes back to the start, and the next program begins on its way
+    let home = clock + 0.3;
+    while (back.length) home = back.pop()!(home) - 0.2;
+    once(clock + TURN / 2, () => (tape.to += 34));
+    begin(Math.max(clock, home - 4));
   }
   /** The next key when nobody presses one: from the program, or the shortest way to its end. */
   function next(): number {
@@ -566,7 +575,11 @@ function build(k: Kit): Rig {
   }
   function step(dt: number): void {
     clock += dt;
-    if (clock >= due) choose(next());
+    rush = ease(rush, pressed ? RUSH : 1, 6, dt);
+    const last = Math.floor(turn);
+    turn += (dt / TURN) * rush;
+    if (turn >= last + 1) strike();
+    if (waiting < 0 && clock >= Math.max(ready, due) && turn % 1 >= CHOOSE) choose(next());
     play(clock);
   }
 
@@ -605,7 +618,7 @@ function build(k: Kit): Rig {
     }
     for (let i = 0; i < cells.length; i++) if (changed >= place[i]! * WAVE) raised[i]!.to = +near[i]!;
   }
-  const springs = [...rise, ...drawn, ...shut, ...raised, ...items.map((item) => item.level)];
+  const springs = [...rise, ...drawn, ...shut, ...raised, tape, ...items.map((item) => item.level)];
 
   /** z of the face of a key */
   const faceZ = (i: number): number => KEYS[i]!.top + mix(DOWN, UP, rise[i]!.x);
@@ -695,12 +708,13 @@ function build(k: Kit): Rig {
       floors.tint(cells.length + i, blend(HUE.white, FLOOR, used));
     }
 
-    wheel.rotation.z = -fed / WHEEL;
-    crank.rotation.z = -turned;
-    yoke.position.set(CRANK.x + CRANK.r * Math.cos(turned), CRANK.y, CRANK.z + 6);
+    wheel.rotation.z = -tape.x / WHEEL;
+    const round = turn * 2 * Math.PI;
+    crank.rotation.z = Math.PI - round;
+    yoke.position.set(CRANK.x - CRANK.r * Math.cos(round), CRANK.y, CRANK.z + 6);
     fresh += dt;
     for (let i = 0; i < RUN; i++) {
-      const x = TAPE.exit - fed + middle[i]!;
+      const x = TAPE.exit - tape.x + middle[i]!;
       const on = x + width[i]! / 2 > TAPE.left;
       ink.slide(WORDS + i, x, ink.y[(WORDS + i) * 4 + 3]!);
       ink.lift(WORDS + i, on ? TAPE.z + 0.3 : -900);
@@ -713,6 +727,8 @@ function build(k: Kit): Rig {
 
   /** Everything planned happens at once, and everything comes to rest. */
   function settle(): void {
+    clock = Math.max(clock, chosen + PRESSED);
+    strike();
     play(Infinity);
     clock = Math.max(clock, ready);
     for (let i = 0; i < 3; i++) {
@@ -727,12 +743,13 @@ function build(k: Kit): Rig {
       choose(next());
       settle();
     }
+    // (the yoke is all the way out)
+    turn = 0.5;
     show(Infinity);
   }
 
   begin(0);
   pose();
-  due = clock + OPEN;
 
   let settled = false;
   return {
@@ -741,18 +758,10 @@ function build(k: Kit): Rig {
       under = f.pointer.over && !f.calm ? keyAt(f.pointer.x, f.pointer.y) : -1;
       if (f.calm) {
         if (!settled) pose();
-        if (line) k.say(line);
-        line = '';
         settled = true;
         return false;
       }
       settled = false;
-      told += f.dt;
-      if (line && told >= STAND) {
-        k.say(line);
-        line = '';
-        told = 0;
-      }
       step(f.dt);
       interlock(f.dt);
       for (const spring of springs) spring.step(f.dt);
@@ -762,24 +771,21 @@ function build(k: Kit): Rig {
     press(x, y) {
       const i = keyAt(x, y);
       settled = false;
-      if (i >= 0 && clock >= ready && free[i]) {
+      if (i >= 0 && waiting < 0 && clock >= ready && free[i]) {
         // from here on the program is the visitor's
         script = [];
         byHand = true;
-        choose(i);
+        choose(i, true);
       } else if (i >= 0) {
         give[i] = 1;
-        if (!free[i] || !open) {
-          // (once a token is printed, the keys are free again before this line has been read)
-          k.say(`“${KEYS[i]!.token}” ${open ? 'is' : 'was'} locked: ${why(KEYS[i]!.token)}`);
-          told = 0;
-        }
+        // (once a token is printed, the keys are free again before this line has been read)
+        if (!free[i] || !open) k.say(`“${KEYS[i]!.token}” ${open ? 'is' : 'was'} locked: ${why(KEYS[i]!.token)}`);
       }
-      // beside the keys: the next program, or the next token, at once
-      else if (clock > rest.from && clock < rest.to) clock = rest.to;
-      else due = Math.min(due, Math.max(clock, ready));
+      // beside the keys: the next token at once
+      else if (waiting < 0 && clock >= ready) choose(next(), true);
+      else pressed = true;
     },
   };
 }
 
-export default { ...SIZE.s, reach: [176, 46], build } satisfies RigModule;
+export default { ...SIZE.s, pace: PACE, reach: [176, 46], build } satisfies RigModule;

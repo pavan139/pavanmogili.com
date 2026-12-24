@@ -8,11 +8,12 @@
  * What drives what:
  *  - the switch sends a signal up the cable. The wire in it pulls a crank, the crank moves the tie
  *    rod that joins the four gates, and their gaps come to stand under the sockets;
- *  - a motor turns one crank, and a frame of rods hands its turn on to all the others, as the
- *    coupling rod of a locomotive does. Each of them carries a cam, set a little later than the one
- *    before it, and the cam lifts a plug: so they go in as a wave;
- *  - with the gates shut the first plugs come to lean on steel, and the motor turns back. A gate
- *    cannot close through a plug, so when the approval ends the plugs come out first.
+ *  - a motor turns one crank without a stop, and a frame of rods hands its turn on to all the
+ *    others, as the coupling rod of a locomotive does. In front of each cam stands such a crank,
+ *    and a clutch joins the two for half a turn: the cam lifts its plug. The next half turn lets
+ *    it down again. The clutches take hold one after another, so the plugs go in as a wave;
+ *  - with the gates shut the plugs come to lean on steel, their clutches slip, and they sink back.
+ *    A gate cannot close through a plug, so when the approval ends the plugs come out first.
  *
  * A click on the phone throws the switch, and a click on a plug pushes it up by hand. The two facts
  * it shows, 32 tools and one approval, are in src/content.ts. The tools have no names here: the
@@ -20,8 +21,8 @@
  */
 import { type Builder, rrect, slot, soften } from '../build';
 import { link } from '../machine';
-import { Cam } from '../mechanics';
-import { SIZE, clamp, ease, mix, pointAt, type Eye, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
+import { Cam, TAU } from '../mechanics';
+import { SIZE, clamp, ease, glide, lasting, mix, pointAt, type Eye, type Frame, type Kit, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, plate, Track } from '../shared';
 import { Grain, HUE, M, type Surf } from '../surf';
 
@@ -32,22 +33,25 @@ const TOOLS = COLS * ROWS;
 const CONNECTED = Array.from({ length: TOOLS + 1 }, (_, n) => `${n} of ${TOOLS}`);
 
 /** seconds: until the first approval, how long it stands, and how long the panel then stays shut */
-const FIRST = 5.6;
-const OPEN = 13;
-const SHUT = 11.4;
-/** the plugs try their luck this long before an approval, and for this long */
-const TRY = 2.9;
-const LEAN = 1.7;
+const FIRST = 0.3;
+const OPEN = 9.4;
+const SHUT = 8.8;
 /** after a click the instrument leaves the switch alone for this long */
-const VISITOR = 16;
-/** seconds the signal takes to reach the panel */
+const VISITOR = 20;
+/** seconds the signal takes to reach the panel, and from the first plug that sets off to the last */
 const SIGNAL = 1.1;
+const WAVE = 2;
+/** at a shut gate a plug leans on it for this long, and all of them try again after this long */
+const LEAN = 0.9;
+const AGAIN = 6;
 
-/** degrees: a cam lifts its plug over RISE, and the last plug sets off LATER than the first; and the speed of the motor, per second */
+/** degrees: the speed of the motor, per second. A cam rests over REST with its plug down, lifts it over RISE, and rests again */
+const SPEED = 170;
+const REST = 60;
 const RISE = 120;
-const LATER = 84;
-const ALL = RISE + LATER;
-const SPEED = 62;
+/** seconds a clutch takes for half a turn. It takes hold softly, and lets go softly */
+const SOFT = 0.35;
+const HALF = lasting(180, SPEED, SOFT);
 /** the wave runs along a row, and a row sets off when this much of the one before it has */
 const wave = (i: number): number => ((i % COLS) + Math.floor(i / COLS) * 1.6) / (COLS - 1 + (ROWS - 1) * 1.6);
 const rad = (degrees: number): number => (degrees * Math.PI) / 180;
@@ -58,6 +62,8 @@ const LENS: Surf = { c: 0x1d2430, r: 0.08, m: 0.2, k: 1 };
 const HOLLOW: Surf = { c: 0x0b0c0e, r: 0.9, m: 0 };
 /** darker than the usual steel, so that the plugs and the phone stand out against it */
 const CRADLE: Surf = { c: 0x969a9f, r: 0.3, m: 1, g: Grain.brushX };
+/** gunmetal, turned: the cranks stand out against the bright cams behind them and against the panel */
+const CRANK: Surf = { c: 0x70747a, r: 0.26, m: 1, g: Grain.turned };
 const LEVER: Surf = { c: 0xaeb2b6, r: 0.3, m: 1, g: Grain.brushY };
 
 function build(k: Kit): Rig {
@@ -87,8 +93,8 @@ function build(k: Kit): Rig {
    * plug, its body, and the roller it stands on. Then the cam that lifts it, and the crank of that.
    */
   const row = small
-    ? { block: 8, gate: 3.6, gap: 2, pin: 8, r: 2.2, w: 24, h: 14, roller: 2.6, base: 3.8, lift: 8.6, disk: 5.4, arm: 3.4, bar: 3.4, slit: 7 }
-    : { block: 18, gate: 6, gap: 4.6, pin: 22, r: 4.4, w: 32, h: 25, roller: 4.6, base: 6.4, lift: 16.6, disk: 9, arm: 5.6, bar: 5.6, slit: 12 };
+    ? { block: 8, gate: 3.6, gap: 2, pin: 8, r: 2.2, w: 24, h: 14, roller: 2.6, base: 3.8, lift: 8.6, disk: 5.4, arm: 4.2, bar: 3.4, slit: 7 }
+    : { block: 18, gate: 6, gap: 4.6, pin: 22, r: 4.4, w: 32, h: 25, roller: 4.6, base: 6.4, lift: 16.6, disk: 9, arm: 6.2, bar: 5.6, slit: 12 };
   const rowTop = (r: number) => ceiling - (small ? 27 : 56) - r * (small ? 58.5 : 124);
   const gateY = -row.block - 0.8 - row.gate / 2;
   const restY = gateY - row.gate / 2 - row.gap - row.pin;
@@ -200,12 +206,11 @@ function build(k: Kit): Rig {
   );
 
   // ------------------------------------------------------------------ the plugs, and what lifts them
-  /** a cam: low until it begins to lift, high for as long as any plug has to stay up, and down again where none ever looks */
+  /** a cam: its plug is down when it hangs, and up when it stands on its head, half a turn later */
   const cam = new Cam(
     (part) => {
-      const u = ((((0.25 - part) * 360 + LATER + 4) % 360) + 360) % 360 - LATER - 4;
-      const at = u < 0 ? 0 : u < RISE ? u / RISE : u < ALL + 4 ? 1 : (360 - LATER - 4 - u) / (360 - LATER - ALL - 8);
-      return row.lift * (0.5 - 0.5 * Math.cos(Math.PI * at));
+      const off = Math.abs(((((0.25 - part) % 1) + 1) % 1) * 360 - 180);
+      return row.lift * (0.5 + 0.5 * Math.cos(Math.PI * clamp((off - REST / 2) / RISE)));
     },
     row.base,
     row.roller,
@@ -234,8 +239,8 @@ function build(k: Kit): Rig {
   // the cranks: one on every cam, and at the end of each row one that joins it to the others
   const lastX = sockX(COLS - 1) + (small ? 27 : 45);
   const disks = k.copies(TOOLS + ROWS, (b) => {
-    b.cyl(row.disk, barZ - diskZ - 0.4, M.black, { segs: small ? 14 : 22, bevel: 0.7 });
-    b.cyl(row.disk * 0.3, barZ - diskZ - 0.1, M.turned, { segs: 10, bevel: 0.2 });
+    b.cyl(row.disk, barZ - diskZ - 0.4, CRANK, { segs: small ? 14 : 22, bevel: 0.7 });
+    b.cyl(row.disk * 0.3, barZ - diskZ - 0.1, M.black, { segs: 10, bevel: 0.2 });
   });
   for (let i = 0; i < TOOLS + ROWS; i++) {
     const r = i < TOOLS ? Math.floor(i / COLS) : i - TOOLS;
@@ -302,8 +307,8 @@ function build(k: Kit): Rig {
   k.tell({ x: crank.x, y: (rowTop(0) + rowTop(ROWS - 1)) / 2 + gateY, z: bed + 12, w: small ? 14 : 24, h: rowsH + (small ? 20 : 36), name: 'Tie rod', plain: 'The crank at its top moves it sideways, and all four gates move with it.', exact: 'One approval opens the way for all 32 tools' });
   for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + gateY, z: frontZ, w: bedW, h: row.gate + (small ? 6 : 8), name: 'Gate', plain: 'A steel bar with gaps. Closed, it stands between the plugs and their sockets.', exact: 'No tool answers before the connection is approved' });
   for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + restY + row.lift / 2 - row.h / 2, z: frontZ, w: bedW, h: row.h + row.lift, name: 'Plugs', plain: 'Each plug is one tool that the assistant can use once it is connected.', exact: '32 tools on a Model Context Protocol (MCP) server' });
-  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + camY, z: barZ, w: bedW, h: row.disk * 2 + 4, name: 'Cams and rods', plain: 'The rod turns every cam at once. Each cam lifts its plug a little after the last one.', exact: `Cranks in parallel: a cam lifts over ${RISE}°, the last one ${LATER}° later` });
-  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'It turns one crank, and the rods turn the others. When the gates are shut it feels the stop and turns back.', exact: 'One motor and 36 cranks' });
+  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + camY, z: barZ, w: bedW, h: row.disk * 2 + 4, name: 'Cams and rods', plain: 'The rods never stand still. A clutch joins each cam to them for half a turn, and the cam lifts its plug.', exact: 'Cranks in parallel, each with a half-turn clutch that slips at a shut gate' });
+  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'It turns one crank all the time, and the rods turn the others.', exact: 'One motor and 36 cranks' });
   k.tell({ x: right - (small ? 51 : 79), y: headY, z: bed + 26, w: small ? 62 : 84, h: small ? 18 : 24, name: 'Counter', plain: 'How many of the tools are connected now.', exact: 'One approval covers all 32' });
 
   // ------------------------------------------------------------------ its state
@@ -318,20 +323,28 @@ function build(k: Kit): Rig {
   const red = new Float32Array(links.max);
   let moved = 0;
   const lever = new Spring(0, 0, 26);
-  /** how far the motor has turned, in degrees: it follows `goal`, which goes on at an even speed */
-  const turned = new Spring(0, 0, 26);
-  let goal = 0;
-  /** where the first plug comes to lean on a shut gate */
-  const stop = (Math.acos(1 - (2 * row.gap) / row.lift) / Math.PI) * RISE;
-  /** for how much longer the plugs try the gates, and the one that somebody pushes */
-  let tries = 0;
+  /** the crank of the motor, which never stops, and where it is when everything is connected */
+  const DONE = 4.16;
+  let crankAt = DONE;
+  /** whether the plugs are sent in, and for how many seconds they have been sent in or out */
+  let sent = false;
+  let gone = 0;
+  /** each cam: whether its plug is to be up, whether it was after the last half turn, and the seconds of the one it makes now, or -1 */
+  const wanted = new Uint8Array(TOOLS);
+  const made = new Uint8Array(TOOLS);
+  const since = new Float32Array(TOOLS).fill(-1);
+  /** how far a cam turns until its plug comes to lean on a shut gate, how far it has, and the seconds since they began to try */
+  const stop = rad(180 - REST / 2 - (Math.acos((2 * row.gap) / row.lift - 1) / Math.PI) * RISE);
+  const leans = Array.from({ length: TOOLS }, () => new Spring(0, 0, 70));
+  let tries = -1;
+  /** whether a plug is in the way of the gates, or on its way there, and the plugs that somebody pushes */
+  let blocked = false;
   const pushed = new Float32Array(TOOLS);
   const push = Array.from({ length: TOOLS }, () => new Spring(0, 0, 90));
 
   function toggle(hold: number): void {
     on = !on;
     wait = hold;
-    tries = 0;
   }
   const onPhone = (x: number, y: number) => (small ? y > ceiling : x < left - 40);
   let eye: Eye = { x: 0, y: 0, z: 1215 };
@@ -369,7 +382,7 @@ function build(k: Kit): Rig {
     const approved = live[links.max - 1] === 1;
 
     // the crank follows it and takes the gates along, but never while a plug is in their way
-    lever.to = approved || (!all && lever.to && turned.x > stop * 0.6) ? 1 : 0;
+    lever.to = approved || (!all && lever.to && blocked) ? 1 : 0;
     const open = to(lever);
     const x = (open - 0.5) * 2 * slide;
     const turn = Math.asin(clamp(x / crank.down, -1, 1));
@@ -377,23 +390,39 @@ function build(k: Kit): Rig {
     bell.rotation.z = turn;
     wire.position.set(crank.x + crank.wire * Math.cos(turn), crank.y + crank.wire * Math.sin(turn), wireZ);
 
-    // the motor: all the way once the gates are open, and as far as they let it before that
-    tries -= dt;
-    const aim = approved && open > 0.95 ? ALL : tries > 0 && open < 0.05 ? stop : 0;
-    goal = all ? aim : goal + clamp(aim - goal, -SPEED * dt, SPEED * dt);
-    turned.to = goal;
-    const angle = to(turned);
-    const a = rad(angle) + 0.6;
-    rods.position.set(row.arm * Math.cos(a), row.arm * Math.sin(a), barZ);
+    // the motor hands its turn on to all the cranks
+    crankAt = all ? DONE : (crankAt + rad(SPEED) * dt) % TAU;
+    rods.position.set(row.arm * Math.cos(crankAt), row.arm * Math.sin(crankAt), barZ);
 
+    // the plugs are sent in as soon as the gates will be out of their way, and out when the approval ends
+    if (sent !== (approved && (sent || open + lever.v * 0.3 > 0.95))) {
+      sent = !sent;
+      gone = 0;
+    }
+    gone += dt;
+    // with the gates shut they try all the same, again and again
+    tries = on || open > 0.3 ? -0.2 : tries > AGAIN ? 0 : tries + dt;
+
+    blocked = false;
     let connected = 0;
     const over = pointer.over && !touched && open < 0.05 ? plugAt(pointer.x, pointer.y) : -1;
     for (let i = 0; i < TOOLS; i++) {
       const px = sockX(i % COLS);
       const y = rowTop(Math.floor(i / COLS));
-      const by = rad(angle - LATER * wave(i));
+      // the wave comes past, the clutch takes hold, and after half a turn it lets go
+      const later = wave(i) * WAVE;
+      if (all || gone >= later) wanted[i] = sent ? 1 : 0;
+      if (all) made[i] = wanted[i]!;
+      if (all || (since[i]! < 0 && made[i] === wanted[i])) since[i] = -1;
+      else if ((since[i] = Math.max(0, since[i]!) + dt) >= HALF) {
+        made[i]! ^= 1;
+        since[i] = -1;
+      }
+      leans[i]!.to = tries >= later && tries < later + LEAN ? stop : 0;
+      const by = (made[i]! + (since[i]! < 0 ? 0 : glide(since[i]!, HALF, SOFT))) * Math.PI + to(leans[i]!);
       cams.pose(i, px, y + camY, camZ, 0, 0, by);
       const lift = cam.out(by) - row.base - row.roller;
+      if (lift > row.gap * 0.6 || (since[i]! >= 0 && !made[i])) blocked = true;
       // (a finger lifts a plug off its cam, as far as a shut gate lets it)
       pushed[i]! -= dt;
       push[i]!.to = open < 0.05 ? (pushed[i]! > 0 ? row.gap : i === over ? row.gap * 0.4 : 0) : 0;
@@ -404,12 +433,9 @@ function build(k: Kit): Rig {
     }
     count.show(0, CONNECTED[connected]!).step(dt, all);
 
-    // (every line stands long enough to be read)
-    if (approved && open > 0.95) k.say(angle < ALL - 4 ? 'Now the tools connect, one after another.' : 'All 32 tools are connected, because a partner said yes.');
-    else if (on) k.say('A partner allows it on the phone, and the gates open.');
-    else if (angle > stop + 6 || open > 0.05) k.say('The switch is off again. The plugs come out, and the gates shut.');
-    else if (wait <= TRY) k.say('Without approval, the plugs stop at the gates.');
-    else k.say('An assistant asks for access. The gates are shut.');
+    if (on) k.say(connected === TOOLS ? 'All 32 tools are connected, because a partner said yes.' : 'A partner allows it on the phone. The gates open, and the tools connect.');
+    else if (lever.to || open > 0.3) k.say('The switch is off again. The plugs come out, and the gates shut.');
+    else k.say(all ? 'An assistant asks for access. The gates are shut.' : 'Without approval, the plugs stop at the gates.');
   }
 
   let first = true;
@@ -417,16 +443,13 @@ function build(k: Kit): Rig {
     update(f) {
       eye = f.eye;
       if (f.calm) {
-        tries = 0;
         // the approval stands and every plug is in, until the visitor throws the switch
         if (first) on = true;
         first = false;
         draw(f, true);
         return false;
       }
-      const before = wait;
       wait -= f.dt;
-      if (!on && before > TRY && wait <= TRY) tries = LEAN;
       if (wait <= 0) toggle(on ? SHUT : OPEN);
       draw(f, first);
       first = false;
@@ -435,8 +458,8 @@ function build(k: Kit): Rig {
     press(x, y) {
       const i = onPhone(x, y) || lever.x > 0.05 ? -1 : plugAt(x, y);
       if (i < 0) return toggle(VISITOR);
-      wait = Math.max(wait, 5.4);
-      pushed[i] = 0.9;
+      wait = Math.max(wait, 6);
+      pushed[i] = 1.6;
     },
   };
 }
@@ -456,4 +479,4 @@ function handset(b: Builder, w: number, h: number, t: number, r: number): void {
   });
 }
 
-export default { ...SIZE.l, build } satisfies RigModule;
+export default { ...SIZE.l, pace: 2, begin: 0.55, build } satisfies RigModule;

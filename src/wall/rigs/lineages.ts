@@ -9,11 +9,13 @@
  * wires slide toward each other, both moved by one pinion, and now the wires carry those balls. The
  * comb, which a pinion pulls along a rack, rolls them over the others to their end, while pushers in
  * the slots of the grooves close up the ones that lie below. The pins come up under the balls, the
- * wires open, and the pins set them down. Every ball is where whatever pushes it has put it.
+ * wires open, and the pins set them down. Every ball is where whatever pushes it has put it. The
+ * second round begins while the last balls of the first are set down, and as soon as all are
+ * sorted, the same way back mixes them again.
  *
  * The caliper under the tray measures what that changes. With every entry counted on its own the
  * standard error is 1.0 on its scale. With the families taken into account it is 1.4 to 2.0
- * times as large, and that is how far the caliper opens.
+ * times as large, and that is how far the caliper opens. It moves while the comb turns round.
  *
  * The numbers are the ones in sources/readmes/count-lineages.md.
  */
@@ -36,17 +38,17 @@ const ERROR = [1.4, 2.0] as const;
 
 /** Seconds: pins going up or down, the wires sliding, and how long after the first ball the last one sets off. */
 const RISE = 0.8;
-const SLIDE = 0.6;
+const SLIDE = 0.5;
 const WAVE = 0.6;
 /** px per second of the comb, what share of that the pushers make, and how long both take to get going */
 const COMB = 280;
 const PUSH = 0.56;
 const SOFT = 0.7;
-/** Mixing is the same story backward, and BACK times as fast. For how long the balls rest, mixed and then sorted. */
-const BACK = 1.33;
-const MIXED = 1.4;
-const SORTED = 2.8;
-const OPENING = 2.8;
+/** Mixing is the same story backward, and BACK times as fast. */
+const BACK = 1.4;
+/** Seconds the caliper takes, and how long before all are mixed again it begins to shut. */
+const OPENING = 3.2;
+const SHUTS = 1.9;
 
 const FLOOR: Surf = { c: 0x17181a, r: 0.75, m: 0 };
 /** Ground steel for the carriages, and a darker one for the comb, which has to stand out from bright balls. */
@@ -69,12 +71,14 @@ const pushed = (from: number, to: number, edge: number, soft: number): number =>
 };
 
 /** Half a ball, the half that faces the viewer: there are many, so each is made of few triangles. */
-function dome(balls: Copies, r: number): Copies {
-  const { position, normal } = balls.geometry.attributes;
-  const at = position!.array;
-  for (let i = 0; i < at.length; i++) (normal!.array as Int8Array)[Math.floor(i / 3) * 4 + (i % 3)] = Math.round((at[i]! / r) * 127);
-  const same = (a: number, b: number) => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!) < 1e-3;
-  balls.geometry.keep((a, b, c) => !same(a, b) && !same(b, c) && !same(a, c));
+function dome(k: Kit, balls: Copies, r: number): Copies {
+  k.later(() => {
+    const { position, normal } = balls.geometry.attributes;
+    const at = position!.array;
+    for (let i = 0; i < at.length; i++) (normal!.array as Int8Array)[Math.floor(i / 3) * 4 + (i % 3)] = Math.round((at[i]! / r) * 127);
+    const same = (a: number, b: number) => Math.hypot(at[a * 3]! - at[b * 3]!, at[a * 3 + 1]! - at[b * 3 + 1]!, at[a * 3 + 2]! - at[b * 3 + 2]!) < 1e-3;
+    balls.geometry.keep((a, b, c) => !same(a, b) && !same(b, c) && !same(a, c));
+  });
   return balls;
 }
 
@@ -93,10 +97,17 @@ interface Ball {
   group: number;
   /** its number in the group */
   i: number;
+  y: number;
   /** its places: mixed, after the first round, and sorted */
   from: number;
   then: number;
   to: number;
+  /** where it would lie next to what pushes it in either round, if all between them were in a row */
+  first: number;
+  second: number;
+  /** seconds after the first one of its round at which it is lifted, and at which it is set down */
+  rise: number;
+  sink: number;
   /** where it is now */
   x: number;
   /** how far the pointer has raised it */
@@ -124,7 +135,7 @@ function deal(rows: number, seats: number, pitch: number, y: (row: number) => nu
     groups.forEach((group, place) => {
       const own = [lane.reds, lane.whites, lane.darks][group]!;
       const to = at([0, red, n - dark][group]! + own.length);
-      const ball = { group, i: count[group]!++, from: at(place), then: group ? at(red + lane.rest.length) : to, to, x: 0, up: new Spring(0, 0, 90) };
+      const ball = { group, i: count[group]!++, y: lane.y, from: at(place), then: group ? at(red + lane.rest.length) : to, to, first: 0, second: 0, rise: 0, sink: 0, x: 0, up: new Spring(0, 0, 90) };
       own.push(ball);
       if (group) lane.rest.push(ball);
     });
@@ -366,7 +377,7 @@ function build(k: Kit): Rig {
         b.box(barW, fieldH + groove * 2, barT, M.steelY, { at: [e * x, midY, barZ + barT / 2], bevel: 0.7 });
         // the teeth look at the pinion between the two bars
         const inward = e * d;
-        b.prism(rackOutline(-cog * 3, cog * 3, cogModule, rackBack), barT * 0.9, M.steel, { at: [e * x - (inward * (barW / 2 + rackBack)), midY, barZ], rot: [0, 0, (inward * Math.PI) / 2], bevel: 0.2, crease: 10 });
+        b.prism(rackOutline(-cog * 3, cog * 3, cogModule, rackBack), barT * 0.9, M.steel, { at: [e * x - (inward * (barW / 2 + rackBack)), midY, barZ], rot: [0, 0, (inward * Math.PI) / 2], bevel: 0, crease: 10 });
       }
     });
   const sinking = frame(1, outer);
@@ -392,9 +403,14 @@ function build(k: Kit): Rig {
       for (const d of small ? [0] : [-1, 1]) b.screw(d * (wide / 2 - 4), y, spineZ + 1, small ? 1.6 : 2.2, M.steel);
     }
     b.screw(0, midY, spineZ + thick, small ? 2 : 3);
-    // the arm that carries the pinion, and the motor that turns it
+    // the arm that carries the pinion, the round cap over it, and the motor on that
     b.box(small ? 6 : 9, gearY - railY + (small ? 4 : 6), 2.4, M.black, { at: [0, (gearY + railY) / 2 + 2, spineZ - 1], bevel: 0.6 });
-    b.lathe([[gear * 0.72, 0], [gear * 0.72, thick], [gear * 0.4, thick], [0, thick * 0.9]], M.turned, { at: [0, gearY, spineZ], bevel: 0.6, segs: 20 });
+    const cap = gear + module + 0.4;
+    const capZ = body + mesh + 0.6;
+    const capH = spineZ + 1.4 - capZ;
+    b.lathe([[cap, 0], [cap, capH], [0, capH]], M.black, { at: [0, gearY, capZ], bevel: small ? 0.7 : 1.2, segs: small ? 20 : 28 });
+    b.lathe([[cap * 0.66, 0], [cap * 0.66, thick], [cap * 0.36, thick], [0, thick * 0.9]], M.turned, { at: [0, gearY, capZ + capH], bevel: 0.6, segs: small ? 16 : 24 });
+    if (!small) for (let i = 0; i < 6; i++) b.screw(cap * 0.83 * Math.cos((i / 3 + 1 / 6) * Math.PI), gearY + cap * 0.83 * Math.sin((i / 3 + 1 / 6) * Math.PI), capZ + capH, 1, M.steel);
     // one tooth over each groove, as long to either side as the balls there need it
     lanes.forEach((l, i) => {
       const q = short[i]!;
@@ -402,7 +418,14 @@ function build(k: Kit): Rig {
       b.box(reach * 2 + q.red + q.dark, groove * 0.46, spineZ + 0.6 - low, M.steel, { at: [(q.dark - q.red) / 2, l.y, (spineZ + 0.6 + low) / 2], bevel: small ? 0.4 : 0.8 });
     });
   });
-  const pinion = k.part((b) => void b.gear({ teeth, r: gear, t: mesh - 2, hub: gear * 0.45, bore: gear * 0.2 }, M.steel, { bevel: 0.3 }), { at: [0, gearY, body + 1] }, comb);
+  const pinion = k.part(
+    (b) => {
+      b.teeth = teeth;
+      b.prism(gearOutline(teeth, gear), mesh - 2, M.steel, { bevel: 0 });
+    },
+    { at: [0, gearY, body + 1] },
+    comb,
+  );
 
   // ------------------------------------------------------------------ the pushers, the pins and the balls
   const pushers = ([-1, 1] as const).map((d) =>
@@ -414,9 +437,10 @@ function build(k: Kit): Rig {
       }),
     ),
   );
-  const pins = k.copies(GROUPS[0].n, (b) => void b.tube([[0, 0, -r * 2.4], [0, 0, 0]], r * 0.42, M.rod, { radial: 4, caps: false }));
+  // (one for each ball that is lifted: first those of the first round, then those of the second)
+  const pins = k.copies(GROUPS[0].n + GROUPS[2].n, (b) => void b.tube([[0, 0, -r * 2.4], [0, 0, 0]], r * 0.42, M.rod, { radial: 3, caps: false }));
   const segs = 10;
-  const sets = GROUPS.map((g) => dome(k.copies(g.n, (b) => void b.lathe([[r, 0], [r * 0.71, r * 0.704], [0, r]], g.surf, { segs, bevel: 0 })), r));
+  const sets = GROUPS.map((g) => dome(k, k.copies(g.n, (b) => void b.lathe([[r, 0], [r * 0.71, r * 0.704], [0, r]], g.surf, { segs, bevel: 0 })), r));
 
   // ------------------------------------------------------------------ the two rounds, second by second
   const home = seat(seats - 1) + r + ahead + reach;
@@ -427,26 +451,28 @@ function build(k: Kit): Rig {
     [seat(seats - 1) + pitch + nudge, seat(most.rest - 1)],
   ] as const;
   const speed = small ? 205 : COMB;
-  const T = [{ from: home, to: ends[0], up: 0.3 }, { from: aside, to: ends[1], up: 0 }].map((p, i) => {
+  const T = [{ from: home, to: ends[0], up: 0, wave: WAVE }, { from: aside, to: ends[1], up: 0, wave: 0.4 }].map((p, i) => {
     const sweep = lasting(Math.abs(p.to - p.from), speed, SOFT);
     const push = lasting(Math.abs(lows[i]![1] - lows[i]![0]), speed * PUSH, SOFT);
     return { ...p, sweep, push, close: 0, go: 0, low: 0, catch: 0, open: 0, down: 0, away: 0, leave: 0, end: 0 };
   });
+  // (nothing waits for what is out of its way already: the wires close while the last balls come up
+  // to their height, and open again just ahead of the balls that are set down)
   T.forEach((q, i) => {
-    if (i) q.up = T[0]!.down + 1.3;
-    q.close = q.up + WAVE + RISE;
-    q.go = q.close + 0.4;
-    q.low = q.go + 0.7;
+    if (i) q.up = T[0]!.down + 0.5;
+    q.close = q.up + q.wave + RISE * 0.6;
+    q.go = q.close + 0.35;
+    q.low = q.go + 0.25;
     q.catch = Math.max(q.go + q.sweep, q.low + q.push);
-    q.open = q.catch + 0.4;
-    q.down = q.open + 0.5;
+    q.open = q.catch + 0.15;
+    q.down = q.open + 0.2;
     // the comb steps out of the way as soon as the balls beside it are down
-    q.away = q.down + 0.7;
+    q.away = q.down + 0.6;
     q.leave = lasting(Math.abs((i ? home : aside) - q.to), speed * 0.6, SOFT);
     q.end = q.away + q.leave;
   });
   const [one, two] = T as [(typeof T)[0], (typeof T)[0]];
-  const whole = two.end + 0.6;
+  const whole = two.end;
   const combAt = (t: number) => {
     let x = home;
     x += (one.to - home) * glide(t - one.go, one.sweep, SOFT);
@@ -455,112 +481,131 @@ function build(k: Kit): Rig {
     return x + (home - two.to) * glide(t - two.away, two.leave, SOFT);
   };
 
+  // what each ball does in the two rounds
+  const reds = lanes.flatMap((l) => l.reds);
+  const whites = lanes.flatMap((l) => l.whites);
+  const darks = lanes.flatMap((l) => l.darks);
+  lanes.forEach((l, i) => {
+    const gap = short[i]!;
+    // First round: the comb brings the red ones to the left, and a pusher closes up the others
+    l.reds.forEach((b, j) => {
+      b.first = -reach - gap.red - r - (l.reds.length - 1 - j) * pitch;
+      b.rise = ((b.from + fieldW / 2) / fieldW) * WAVE;
+      b.sink = ((seat(most.red) - b.to) / fieldW) * WAVE * 0.7;
+    });
+    l.rest.forEach((b, j) => (b.first = -gap.red + j * pitch));
+    // Second round: it brings the ones with no label to the right, and the bright ones close up. They
+    // come up from the right, because on the left the comb is still stepping aside
+    l.darks.forEach((b, j) => {
+      b.second = reach + gap.dark + r + j * pitch;
+      b.rise = ((seat(seats - 1) - b.then) / (seat(seats - 1) - seat(most.red))) * two.wave;
+      b.sink = ((b.to - seat(most.dark)) / fieldW) * WAVE * 0.7;
+    });
+    l.whites.forEach((b, j) => (b.second = -gap.rest - (l.whites.length - 1 - j) * pitch));
+  });
+
   const measure = caliper(k, bottom - (small ? 9 : 12), bottom - (small ? 9 : 12) + top);
   /** how far the pointer reaches */
   const push = small ? 40 : 60;
-  /** the second of the story it has come to, and how fast it goes on */
+  /** the second of the story it has come to, which way it goes, and how fast */
   let now = 0;
-  const pace = new Spring(0, 0, 40);
-  /** which way it goes, or for how long it has not */
-  let going: 1 | 0 | -1 = 0;
-  let still = 0;
+  let going: 1 | -1 = 1;
+  const pace = new Spring(1, 1, 40);
+  /** the same for the caliper: how far it has come, 0 to 1, whether it is to open, and how fast */
+  let gauge = 0;
+  let opens = false;
+  const gait = new Spring(0, 0, 40);
 
-  /** How high the balls of a round are held, 0 to 1, and the pins under them. */
-  const held = (q: (typeof T)[0], rise: number, sink: number) => ramp(q.up + rise, q.up + rise + RISE, now) - ramp(q.down + sink, q.down + sink + RISE, now);
-  const pinned = (q: (typeof T)[0], rise: number, sink: number) =>
-    now < q.catch ? ramp(q.up + rise, q.up + rise + RISE, now) - ramp(q.close + SLIDE, q.close + SLIDE + 0.6, now) : ramp(q.catch, q.catch + 0.5, now) - ramp(q.down + sink, q.down + sink + RISE, now);
-  const span = fieldW / WAVE;
+  /** 0 to 1 from second a on, and back to 0 from second b on */
+  const between = (a: number, b: number, up: number, down = up) => ramp(a, a + up, now) - ramp(b, b + down, now);
+  /** How high the balls of a round are held, 0 to 1. */
+  const held = (q: (typeof T)[0], b: Ball) => between(q.up + b.rise, q.down + b.sink, RISE);
+
+  /** How far a pusher has come. */
+  const pushing = (i: 0 | 1) => mix(lows[i][0], lows[i][1], glide(now - T[i]!.low, T[i]!.push, SOFT));
+
+  // (what `put` has to know of the picture that is made)
+  const at = { comb: 0, free: 0, near: false, x: 0, y: 0, dt: 0, all: false };
+  /** Puts a ball down at x; `h`: how high it is held, 0 to 1. */
+  function put(b: Ball, x: number, h: number): void {
+    b.x = x;
+    // the pointer raises those near it, as long as neither the wires nor the comb are in the way
+    const d = at.near ? ((x - at.x) ** 2 + (b.y - at.y) ** 2) / push ** 2 : 1;
+    b.up.to = d < 1 ? r * 1.6 * (1 - d) ** 2 : 0;
+    if (at.all) b.up.set(0);
+    const up = b.up.to || b.up.x > 1e-3 ? b.up.step(at.dt) * at.free * (1 - h) * ramp(0, r * 10, Math.abs(x - at.comb) - reach - pitch - r) : 0;
+    sets[b.group]!.at(b.i, x, b.y, rest + h * lifted + up);
+  }
+  /** Puts pin n under a ball that is held at h. `gone`: how far all pins have gone down, while the wires carry the balls. */
+  function prop(n: number, b: Ball, h: number, gone: number): void {
+    const z = h * (1 - gone);
+    pins.at(n, now < one.go ? b.from : b.x, b.y, z > 0.01 ? deck + 0.4 + z * lifted : -900);
+  }
 
   function draw(f: Frame, all: boolean): void {
     const x = combAt(now);
     comb.position.x = x;
     pinion.rotation.z = rolling(x, gear, teeth, Math.PI / 2);
-    const round = now < two.up ? 0 : 1;
-    const q = T[round]!;
     // the wires
-    const closed = ramp(q.close, q.close + SLIDE, now) - ramp(q.open, q.open + SLIDE, now);
+    const closed = between(one.close, one.open, SLIDE) + between(two.close, two.open, SLIDE);
     const slid = closed * (apart - shut);
     sinking.position.y = -slid;
     rising.position.y = slid;
-    for (const e of [0, 1]) cogs.pose(e, e ? cogX : -cogX, midY, barZ, 0, 0, rolling(e ? -slid : slid, cog, teeth, e ? 0 : Math.PI));
+    for (let e = 0; e < 2; e++) cogs.pose(e, e ? cogX : -cogX, midY, barZ, 0, 0, rolling(e ? -slid : slid, cog, teeth, e ? 0 : Math.PI));
     // the pushers: each goes to work in its round, sinks into its slots there, and comes up again at home
-    pushers.forEach((p, i) => {
+    const low = pushing(0);
+    const high = pushing(1);
+    for (let i = 0; i < 2; i++) {
       const c = T[i]!;
-      const [from, to] = lows[i]!;
-      const back = now > c.catch + 0.35;
-      const under = ramp(c.catch, c.catch + 0.35, now) - ramp(c.open, c.open + 0.5, now);
-      p.position.set(back ? from : mix(from, to, glide(now - c.low, c.push, SOFT)), 0, under > 0.999 ? -900 : -under * r * 1.6);
-    });
-    const face = clamp(x, one.to, home);
-    const rear = now < two.go ? -1e4 : now < two.go + two.sweep ? x : two.to;
-    const g = pushers.map((_, i) => mix(lows[i]![0], lows[i]![1], glide(now - T[i]!.low, T[i]!.push, SOFT)));
-    let up = false;
-    const lean = small ? 0 : 1;
-    lanes.forEach((l, i) => {
-      const gap = short[i]!;
-      /** puts a ball down where it is now; `up`: how high it is held, 0 to 1 */
-      const put = (b: Ball, bx: number, h: number) => {
-        b.x = bx;
-        // the pointer raises those near it, as long as neither the wires nor the comb are in the way
-        const d = f.pointer.over && !all ? Math.hypot(bx - f.pointer.x, l.y - f.pointer.y) / push : 1;
-        b.up.to = d < 1 ? r * 1.6 * (1 - d * d) ** 2 : 0;
-        if (all) b.up.set(0);
-        const room = lean * (1 - closed) * (1 - h) * ramp(0, r * 10, Math.abs(bx - x) - reach - pitch - r);
-        sets[b.group]!.at(b.i, bx, l.y, rest + h * lifted + b.up.step(f.dt) * room);
-      };
-      const prop = (b: Ball, h: number, at: number) => {
-        const z = pinned(q, h, at);
-        if (z > 0.01) up = true;
-        pins.at(b.i, b.x, l.y, z > 0.01 ? deck + 0.4 + z * lifted : -900);
-      };
-      const { reds, rest: others, whites, darks } = l;
-      // `edge`: where the ball would be if it lay in a row with all between it and what pushes them.
-      // First round: the comb brings the red ones to the left
-      let edge = (now < one.go + one.sweep ? face : one.to) - reach - gap.red - r;
-      for (let j = reds.length - 1; j >= 0; j--, edge -= pitch) {
-        const b = reds[j]!;
-        const bx = pushed(b.from, b.to, edge, ahead);
-        const [rise, sink] = [(b.from + fieldW / 2) / span, (seat(most.red) - b.to) / (span * 1.4)];
-        put(b, bx, held(one, rise, sink));
-        if (!round) prop(b, rise, sink);
-      }
-      if (!round) {
-        edge = g[0]! - gap.red;
-        for (const b of others) {
-          const bx = pushed(b.from, b.then, edge, nudge);
-          put(b, bx, 0);
-          edge += pitch;
-        }
-        return;
-      }
-      // Second round: it brings the ones with no label to the right, and the others close up
-      edge = rear + reach + gap.dark + r;
-      for (const b of darks) {
-        const bx = pushed(b.then, b.to, edge, ahead);
-        const [rise, sink] = [((b.then - seat(most.red)) / span) * 0.9, (b.to - seat(most.dark)) / (span * 1.4)];
-        put(b, bx, held(two, rise, sink));
-        prop(b, rise, sink);
-        edge += pitch;
-      }
-      edge = g[1]! - gap.rest;
-      for (let j = whites.length - 1; j >= 0; j--, edge -= pitch) {
-        const b = whites[j]!;
-        put(b, pushed(b.then, b.to, edge, nudge), 0);
-      }
-    });
-    pins.shown = up ? GROUPS[round ? 2 : 0].n : 0;
-    measure(ramp(whole - OPENING, whole, now), f.dt, all);
-    k.say(
-      going < 0 && now < whole - 1
-        ? 'Mixed again: every entry counts as if it stood on its own.'
-        : now < one.close
-          ? 'Each ball is one of 1,151 entries on a leaderboard.'
-          : now < two.up
-            ? '332 entries belong to one family. They all roll to the left.'
-            : now < two.down
-              ? '187 entries have no family label. They roll to the right.'
-              : 'Counted by family, the uncertainty is 1.4 to 2.0 times as large.',
-    );
+      const under = between(c.catch, c.catch + 0.5, 0.35, 0.5);
+      pushers[i]!.position.set(now > c.catch + 0.4 ? lows[i]![0] : i ? high : low, 0, under > 0.999 ? -900 : -under * r * 1.6);
+    }
+
+    at.comb = x;
+    at.free = small ? 0 : 1 - closed;
+    at.near = f.pointer.over && !all;
+    at.x = f.pointer.x;
+    at.y = f.pointer.y;
+    at.dt = f.dt;
+    at.all = all;
+    // first round: the comb brings the red ones to the left, and a pusher closes up the others
+    const face = now < one.go + one.sweep ? clamp(x, one.to, home) : one.to;
+    let gone = between(one.close + SLIDE * 0.8, one.catch - 0.15, 0.3);
+    for (const b of reds) {
+      const h = held(one, b);
+      put(b, pushed(b.from, b.to, face + b.first, ahead), h);
+      prop(b.i, b, h, gone);
+    }
+    // second round: it brings the ones with no label to the right, and the bright ones close up
+    const later = now >= two.go;
+    const rear = now < two.go + two.sweep ? x : two.to;
+    gone = between(two.close + SLIDE * 0.8, two.catch - 0.15, 0.3);
+    for (const b of darks) {
+      const h = held(two, b);
+      put(b, later ? pushed(b.then, b.to, rear + b.second, ahead) : pushed(b.from, b.then, low + b.first, nudge), h);
+      prop(GROUPS[0].n + b.i, b, h, gone);
+    }
+    for (const b of whites) put(b, later ? pushed(b.then, b.to, high + b.second, nudge) : pushed(b.from, b.then, low + b.first, nudge), 0);
+    pins.shown = now <= one.up || now >= two.down + RISE + WAVE ? 0 : now < two.up ? GROUPS[0].n : pins.max;
+  }
+
+  /** The caliper opens while the last balls are set down, and shuts when nearly all are mixed again. */
+  function gaugeTo(dt: number, all: boolean): void {
+    if (going > 0) opens = now >= two.open;
+    else if (now < SHUTS) opens = false;
+    gait.to = (opens ? 1 : -1) / OPENING;
+    // (at either end it gets going slowly by itself)
+    if (gauge <= 0 || gauge >= 1) gait.set(gait.to);
+    gauge = all ? 1 : clamp(gauge + gait.step(dt) * dt);
+    measure(ramp(0, 1, gauge), dt, all);
+  }
+
+  function speak(): void {
+    if (going < 0) {
+      if (now < SHUTS) k.say('Mixed again: every entry counts as if it stood on its own.');
+    } else if (now >= two.down) k.say('Counted by family, the uncertainty is 1.4 to 2.0 times as large.');
+    else if (now >= two.up) k.say('187 entries have no family label. They roll to the right.');
+    else if (now >= one.close) k.say('332 of the 1,151 entries belong to one family. They roll to the left.');
   }
 
   // ------------------------------------------------------------------ what the parts are
@@ -582,33 +627,31 @@ function build(k: Kit): Rig {
     return null;
   };
 
-  /** Sorts them or mixes them, whichever comes next; on the way, it turns round. */
-  function press(): void {
-    const rested = !going;
-    going = going > 0 || (rested && now > 0) ? -1 : 1;
-    pace.to = going > 0 ? 1 : -BACK;
-    // (at either end of the story everything gets going slowly by itself)
-    if (rested) pace.set(pace.to);
-  }
-
   return {
     update(f) {
       if (f.calm) {
         now = whole;
-        going = still = 0;
-        draw(f, true);
-        combTell.x = comb.position.x;
-        return false;
+        going = 1;
+      } else {
+        now = clamp(now + pace.step(f.dt) * f.dt, 0, whole);
+        // sorted, it begins to mix them, and mixed, to sort them (it gets going slowly by itself there)
+        if (now >= whole ? going > 0 : now <= 0 && going < 0) {
+          going = going > 0 ? -1 : 1;
+          pace.set(going > 0 ? 1 : -BACK);
+        }
       }
-      if (!going && (still += f.dt) > (now > 0 ? SORTED : MIXED)) press();
-      if (going) now = clamp(now + pace.step(f.dt) * f.dt, 0, whole);
-      if ((going > 0 && now >= whole) || (going < 0 && now <= 0)) going = still = 0;
-      draw(f, false);
+      draw(f, f.calm);
+      gaugeTo(f.dt, f.calm);
+      speak();
       combTell.x = comb.position.x;
-      return true;
+      return !f.calm;
     },
-    press,
+    // it turns round at once
+    press() {
+      going = going > 0 ? -1 : 1;
+      pace.to = going > 0 ? 1 : -BACK;
+    },
   };
 }
 
-export default { ...SIZE.l, build } satisfies RigModule;
+export default { ...SIZE.l, pace: 1.8, begin: 1.75, build } satisfies RigModule;

@@ -132,7 +132,7 @@ type SlotSize = 'model' | 'l' | 'm' | 's' | 'wide';
  * picture for phones; `below` is the width of the window from which it is the first.
  */
 const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: { w: number; h: number; below: number }]> = {
-  model: [1040, 900, { w: 360, h: 670, below: 640 }],
+  model: [1040, 900, { w: 360, h: 691, below: 640 }],
   l: [760, 560, { w: 360, h: 420, below: 640 }],
   m: [620, 480, { w: 360, h: 320, below: 640 }],
   s: [360, 240],
@@ -164,7 +164,9 @@ function instrument(id: keyof typeof instruments, size: SlotSize, inside = ''): 
   </figure>`;
 }
 
-const list = (items: string[], cls: string) => `<ul class="${cls}">${items.map((s) => `<li>${esc(s)}</li>`).join('')}</ul>`;
+/** A line over a paragraph or an entry: src/wall/rails.ts makes a steel rod of it. */
+const RULE = ' data-rule';
+const list = (items: string[], cls: string) => `<ul class="${cls}">${items.map((s) => `<li${RULE}>${esc(s)}</li>`).join('')}</ul>`;
 
 // ---------------------------------------------------------------------------------------
 // The bar
@@ -206,11 +208,18 @@ function hero(): string {
         <div class="fader"><label for="model-heat">${esc(model.temperature)}</label> <input id="model-heat" type="range" min="0" max="1.5" step="0.05" value="0" data-fader data-model-heat> <output for="model-heat" aria-live="off" data-model-heat-value>0</output></div>
         <p class="visually-hidden" role="status" data-model-status></p>
       </div>`;
+  // (on a phone the instrument comes right after the name, so that it is in the first window)
   return `<section class="hero" data-band aria-labelledby="name">
-    <div class="hero-copy">
+    <div class="hero-head">
       <h1 class="name" id="name" ${raise(0.17)}>${person.name.split(' ').map((w) => `<span>${esc(w)}</span>`).join(' ')}</h1>
       <p class="role">${esc(person.role)}</p>
       <p class="job">${esc(person.jobTitle)} at ${esc(person.employer)}</p>
+    </div>
+    <figure class="machine">
+      ${slot('model', 'model', model.alt, controls)}
+      <figcaption>${esc(caption)}</figcaption>
+    </figure>
+    <div class="hero-copy">
       <p class="lede">${esc(person.summary)} ${esc(person.lede)}</p>
       <ul class="actions" aria-label="Featured work">
         <li><a class="key key-ink" data-key="ink" href="#work">Selected work</a></li>
@@ -223,10 +232,6 @@ function hero(): string {
         <li><a class="key key-sign" data-key href="${person.links.github}" rel="me" aria-label="${esc(contact.githubCta)}">${sign('github')}</a></li>
       </ul>
     </div>
-    <figure class="machine">
-      ${slot('model', 'model', model.alt, controls)}
-      <figcaption>${esc(caption)}</figcaption>
-    </figure>
   </section>`;
 }
 
@@ -260,7 +265,7 @@ function plandeskReplay(): string {
         </div>`;
         })
         .join('');
-      return `<details class="case" id="plandesk-${esc(item.id)}"${index === 0 ? ' open' : ''}>
+      return `<details class="case" id="plandesk-${esc(item.id)}"${index === 0 ? ' open' : ''}${RULE}>
         <summary>${esc(item.name)}</summary>
         <p class="case-q">${esc(item.question)}</p>
         <div class="case-answers">${responses}</div>
@@ -279,39 +284,45 @@ function work(): string {
   return `<section class="section" id="work" data-band aria-labelledby="work-title">
   <h2 class="title" id="work-title" ${raise(0.12)}>Selected work</h2>
   <article class="station" aria-labelledby="plandesk-title">
-    <div class="station-copy">
+    <div class="station-head">
       <h3 id="plandesk-title" class="station-title" ${raise(0.1)}>${esc(plandesk.name)}</h3>
       <p class="kind">${esc(plandesk.kind)}</p>
+    </div>
+    ${instrument('plandesk', 'l')}
+    <div class="station-copy">
       <p class="lead">${esc(plandesk.summary)}</p>
       <p>${esc(plandesk.result)}</p>
       <p class="muted">${esc(plandesk.contrast)}</p>
       <p class="links"><a href="${plandesk.href}">PlanDesk on GitHub</a></p>
     </div>
-    ${instrument('plandesk', 'l')}
     ${list(plandesk.points, 'points')}
     ${plandeskReplay()}
   </article>
   <article class="station station-flip" aria-labelledby="lineages-title">
-    <div class="station-copy">
+    <div class="station-head">
       <h3 id="lineages-title" class="station-title station-title-long" ${raise(0.1)}>${esc(lineages.name)}</h3>
       <p class="kind">${esc(lineages.kind)}</p>
+    </div>
+    ${instrument('lineages', 'l')}
+    <div class="station-copy">
       <p class="lead">${esc(lineages.summary)}</p>
       <p class="muted">${esc(lineages.archive)}</p>
       <p class="muted">${esc(lineages.status)}</p>
       <p class="links"><a href="${lineages.paper}">Read the paper (PDF)</a> <a href="${lineages.href}">Code and data on GitHub</a> <a href="${lineages.notebook}">Reproduce Figure 2 in Colab</a> <a href="${lineages.release}">modelkin release</a></p>
     </div>
-    ${instrument('lineages', 'l')}
     ${list(lineages.findings, 'points')}
   </article>
   <article class="station" aria-labelledby="turtledove-title">
-    <div class="station-copy">
+    <div class="station-head">
       <h3 id="turtledove-title" class="station-title" ${raise(0.1)}>${esc(turtledove.name)}</h3>
       <p class="kind">${esc(turtledove.kind)}</p>
+    </div>
+    ${instrument('turtledove', 'l')}
+    <div class="station-copy">
       <p class="lead">${esc(turtledove.summary)}</p>
       <p class="muted">${esc(turtledove.status)}</p>
       <p class="links"><a href="${turtledove.href}">${esc(turtledove.hrefLabel)}</a></p>
     </div>
-    ${instrument('turtledove', 'l')}
     ${list(turtledove.points, 'points')}
   </article>
 </section>`;
@@ -329,7 +340,7 @@ function pathSection(): string {
   ${all.length === lm.config.layers ? `<p class="path-note">${esc(pathNote)}</p>` : ''}
   <div class="tools">
     <h3>${esc(tools.title)}</h3>
-    <dl>${tools.groups.map((g) => `<div><dt>${esc(g.name)}</dt><dd>${esc(g.items.join(', '))}</dd></div>`).join('')}</dl>
+    <dl>${tools.groups.map((g) => `<div${RULE}><dt>${esc(g.name)}</dt><dd>${esc(g.items.join(', '))}</dd></div>`).join('')}</dl>
   </div>
 </section>`;
 }
@@ -354,27 +365,32 @@ function terms(t: Topic): string {
   return `<details class="fold"><summary>${esc(more.terms)}</summary><dl class="terms">${items.map((c) => `<div><dt>${esc(c.term)}</dt><dd>${esc(c.plain)}</dd></div>`).join('')}</dl></details>`;
 }
 
-/** A topic: its idea beside a large instrument, then the labs. Every other one is on a dark wall. */
+/** A topic: its idea beside a large instrument, then the labs. Every other one is on a dark wall.
+    (In one column the instrument comes first, right after the title.) */
 function topic(t: Topic, i: number): string {
   const [first, ...others] = t.shows;
   const used = t.used ? `<p class="used"><a href="${t.used[1]}">${esc(t.used[0])}</a> ${esc(t.used[2])}</p>` : '';
+  const head = `<div class="station-head"><h3 class="part-title" id="${t.id}-title" ${raise(0.1)}>${esc(t.title)}</h3></div>`;
   const copy = `<div class="station-copy">
-      <h3 class="part-title" id="${t.id}-title" ${raise(0.1)}>${esc(t.title)}</h3>
       <p class="lead">${esc(t.lead)}</p>
       ${others.length ? '' : used}
       ${terms(t)}
     </div>`;
   const idea = first
     ? `<div class="station${i % 2 ? ' station-flip' : ''}">
-    ${copy}
+    ${head}
     ${instrument(first.rig, 'm')}
+    ${copy}
   </div>`
-    : copy;
+    : `<div class="topic-words">
+    ${head}
+    ${copy}
+  </div>`;
   const further = others
     .map(
       (o, k) => `<div class="station${(i + k) % 2 ? '' : ' station-flip'}">
-    <div class="station-copy"><p class="lead">${esc(o.text ?? '')}</p>${used}</div>
     ${instrument(o.rig, 'm')}
+    <div class="station-copy"><p class="lead">${esc(o.text ?? '')}</p>${used}</div>
   </div>`,
     )
     .join('\n  ');
@@ -393,12 +409,12 @@ function projectsSection(): string {
   <div class="section" id="labs" data-band>
     <h2 class="title" id="projects-title" ${raise(0.12)}>${esc(more.title)}</h2>
     <div class="station">
+      ${instrument('request', 'm')}
       <div class="station-copy">
         <p class="lead">${esc(more.text)}</p>
         <p class="muted">${esc(more.note)} <span class="if-solid">${esc(more.solid)}</span></p>
-        <ul class="index" aria-label="Topics">${topics.map((t) => `<li><a href="#${t.id}">${esc(t.title)}</a></li>`).join('')}</ul>
+        <ul class="index" aria-label="Topics">${topics.map((t) => `<li${RULE}><a href="#${t.id}">${esc(t.title)}</a></li>`).join('')}</ul>
       </div>
-      ${instrument('request', 'm')}
     </div>
   </div>
   ${topics.map(topic).join('\n  ')}

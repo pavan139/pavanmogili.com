@@ -211,7 +211,7 @@ const CARRY = 1.15;
 const WAIT = 1.62;
 const PARK = FIELD / 2 + 16;
 /** the lead screw behind the shaft (seen from the shaft), and how far it takes its nuts in one turn */
-const SCREW = { y: 6, z: 13, lead: 32 };
+const SCREW = { y: 6, z: 13, lead: 44 };
 /** the pinions of the gantry, the pitch line of their racks, and where these are on both sides */
 const PINION = { r: 9, teeth: 12, rack: 4.5, x: 154.4 };
 /** from the shaft down to the foot of a block that stands on the desk */
@@ -225,12 +225,13 @@ const TOLD = 25;
 /** how fast the pins follow, per second, and seconds until a wave has passed from cell to cell */
 const FOLLOW = 9;
 const RIPPLE = 0.045;
-/** seconds before the first round, from the new wall to the first expansion, and at the end */
-const REST = 2.6;
-const PAUSE = 0.9;
-const HOLD = 2.8;
-/** seconds for a way of this many px, of the gantry and of the end of a cord */
+/** seconds from the new wall to the first expansion */
+const PAUSE = 0.4;
+/** how much of its time the last cord has to have taken when the gantry sets off for the next wall */
+const SOON = 0.35;
+/** seconds for a way of this many px of the end of a cord, and how many times as long the gantry takes, which is heavy */
 const lasts = (way: number): number => 0.5 + way / 250;
+const HEAVY = 1.35;
 /** how much of the time of a gantry move is over when the next one sets off */
 const EARLY = 0.8;
 /** seconds in which something that is sent elsewhere on its way loses the speed it had */
@@ -402,42 +403,55 @@ function build(k: Kit): Rig {
   let site = -1;
   /** whether the wall that is on its way will stand on a route (one that a visitor has set may not) */
   let across = true;
+  /** what the line under it is about: a wall that somebody waits for, the search, or its result */
+  let about: 'wall' | 'search' | 'result' = 'wall';
   let clock = 0;
-  /** when the new wall came down, and when the last cord was laid */
+  /** when the new wall came down, and how much of its time the last cord has taken after that */
   let landedAt = Infinity;
-  let doneAt = REST - HOLD;
+  let laid = 0;
 
   /** The gantry sets off on the next of its moves. A longer way takes more time. */
   function setOff(): void {
     const m = moves[0];
     if (!m) return;
     const way = Math.hypot(m.x - at.x.now, m.y - at.y.now, (m.turn - at.turn.now) * Math.hypot(REACH, DROP));
-    const time = Math.max(lasts(way), m.first?.() ?? 0);
+    const time = Math.max(HEAVY * lasts(way), m.first?.() ?? 0);
     at.x.send(m.x, time);
     at.y.send(m.y, time);
     at.turn.send(m.turn, time);
   }
   /** Bring the arms over a cell, let them down on it, and turn them up again. */
-  function visit(c: number, then: () => void, first?: () => number): void {
+  function visit(c: number, then: () => void, first?: () => number, low?: () => number): void {
     // (over the cells at the back only as far as the shaft can go)
     const over = { x: colX(c), y: Math.min(rowY(c), PARK - foot(CARRY)), turn: CARRY };
-    moves.push({ ...over, first }, { x: over.x, y: rowY(c), turn: 0, then }, over);
+    moves.push({ ...over, first }, { x: over.x, y: rowY(c), turn: 0, first: low, then }, over);
   }
 
-  /** The gantry takes the blocks to this cell. What the last round found is now known from before. */
-  function begin(c: number): void {
+  /** What the last round found is now known from before, first of all in the cells next to this one. */
+  function settle(c: number): number {
     for (const b of boards) {
       expand(b, Infinity, KEPT);
-      sink(b, KEPT, row);
+      sink(b, KEPT, (p) => Math.hypot(col(p) - col(c), row(p) - row(c)));
     }
-    for (const i of [0, 1]) counts.show(i, '0');
+    return 0;
+  }
+  /**
+   * The gantry takes the blocks to this cell. If nobody asked for it, the last cord is still on its
+   * way then, and the relief stays as it is until the arms come down for the blocks: that is the time
+   * to read the result.
+   */
+  function begin(c: number, asked: boolean): void {
+    about = asked ? 'wall' : 'result';
+    if (asked) settle(c);
     landedAt = Infinity;
+    laid = 0;
     across = boards.some((b) => b.plan.route.includes(c));
     next = known;
     moves = [];
     // (if its arms are down, they come up where they are)
     if (at.turn.now < CARRY * 0.9) moves.push({ x: at.x.goal, y: at.y.goal, turn: CARRY });
-    if (placed >= 0) visit(placed, () => (placed = -1));
+    // (and the pins around the blocks make way before these lean over)
+    if (placed >= 0) visit(placed, () => (placed = -1), undefined, () => (asked ? 0 : settle(placed)));
     visit(c, () => land(c), () => {
       // the cords are out of the way when it gets there
       next = c;
@@ -461,7 +475,7 @@ function build(k: Kit): Rig {
       b.to[c] = LOW;
     });
     landedAt = clock;
-    doneAt = Infinity;
+    about = 'search';
   }
 
   /** Lets the pins of a map sink to this height, in a wave: `far` says how many cells it has to go. */
@@ -475,6 +489,8 @@ function build(k: Kit): Rig {
     for (; b.shown < Math.min(count, b.plan.work.length); b.shown++) {
       const w = b.plan.work[b.shown]!;
       b.to[w.cell] = w.known ? high : LOW;
+      // (the wave has nothing to do here any more)
+      b.due[w.cell] = Infinity;
     }
   }
 
@@ -485,11 +501,11 @@ function build(k: Kit): Rig {
   }
 
   /**
-   * Moves the cord of a map toward where it belongs, and says whether it lies along the whole
-   * route. A new wall cuts it. Breadth-first search has no use for what is left and draws it in; D*
+   * Moves the cord of a map toward where it belongs, and says how much of its time it has taken on
+   * its way along the new route. A new wall cuts it. Breadth-first search has no use for what is left and draws it in; D*
    * Lite draws it in as far as the new route has another way, and lays it again from there.
    */
-  function lay(b: Board, i: number, all: boolean, dt: number): boolean {
+  function lay(b: Board, i: number, all: boolean, dt: number): number {
     const { route } = b.plan;
     const done = b.shown === b.plan.work.length;
     const cut = b.route.indexOf(next);
@@ -507,7 +523,7 @@ function build(k: Kit): Rig {
     b.out.send(to, lasts(Math.abs(to - b.out.now) * PITCH));
     if (all) b.out.finish();
     else b.out.step(dt);
-    return b.route === route && b.out.share === 1;
+    return b.route === route ? b.out.share : 0;
   }
 
   function advance(dt: number, all: boolean): void {
@@ -522,7 +538,7 @@ function build(k: Kit): Rig {
     }
     if (all) for (const g of [at.x, at.y, at.turn]) g.finish();
     const landed = landedAt < Infinity;
-    let laid = landed;
+    laid = landed ? 1 : 0;
     boards.forEach((b, i) => {
       for (const p of PINS) {
         if (all ? b.due[p] === Infinity : clock < b.due[p]!) continue;
@@ -533,9 +549,8 @@ function build(k: Kit): Rig {
         expand(b, all ? Infinity : (clock - landedAt - PAUSE) * RATE);
         counts.show(i, String(told(b)));
       }
-      if (!lay(b, i, all, dt)) laid = false;
+      laid = Math.min(laid, lay(b, i, all, dt));
     });
-    if (laid) doneAt = Math.min(doneAt, clock);
   }
 
   // ------------------------------------------------------------------ drawing it
@@ -615,11 +630,9 @@ function build(k: Kit): Rig {
     wallIs.x = MAPS[0] + (placed >= 0 ? colX(placed) : at.x.now);
 
     const [mine, other] = boards.map((b) => b.plan.work.length);
-    if (known < 0 && !moves.length) k.say('The same map twice, and a route on both of them.');
-    // (this line stands a moment longer than the wall is on its way, so that it can be read)
-    else if (landedAt === Infinity || (doneAt === Infinity && clock < landedAt + PAUSE * 0.6)) k.say(across ? 'A new wall is on its way, and it will stand across the route.' : 'A new wall is on its way, to a cell beside the route.');
-    else if (doneAt === Infinity) k.say('D* Lite repairs what the wall changed. The other one starts anew.');
-    else if (!boards[0]!.route.length) k.say('This wall closes the last way. Both planners find no route.');
+    if (about === 'wall') k.say(across ? 'A new wall is on its way, and it will stand across the route.' : 'A new wall is on its way, to a cell beside the route.');
+    else if (about === 'search' && !all) k.say('D* Lite repairs what the wall changed. The other one starts anew.');
+    else if (!boards[0]!.plan.route.length) k.say('This wall closes the last way. Both planners find no route.');
     else k.say(`Both routes are equally long, for ${mine} cell${mine === 1 ? '' : 's'} against ${other}.`);
     counts.step(f.dt, all);
   }
@@ -637,6 +650,7 @@ function build(k: Kit): Rig {
 
   for (const i of [0, 1]) counts.show(i, '0');
   counts.step(0, true);
+  begin(another(), true);
   let settled = false;
   return {
     update(f) {
@@ -644,23 +658,22 @@ function build(k: Kit): Rig {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        if (known < 0) begin(another());
         advance(0, true);
         draw(f, true);
         return false;
       }
       settled = false;
-      if (!moves.length && clock > doneAt + HOLD) begin(another());
+      if (!moves.length && laid > SOON) begin(another(), false);
       advance(f.dt, false);
       draw(f, false);
       return true;
     },
     press(x, y) {
       const c = cellAt(x, y);
-      begin(PINS.includes(c) && c !== known ? c : another());
+      begin(PINS.includes(c) && c !== known ? c : another(), true);
       settled = false;
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.5, build } satisfies RigModule;

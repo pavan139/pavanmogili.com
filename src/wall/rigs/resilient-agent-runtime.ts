@@ -7,9 +7,10 @@
  * again. But the slide has already gone all the way, so there is nothing left to push, and the
  * balance stays. The second receipt gets home, and the outbox lets go of the message.
  *
- * What drives what: the brass wheel on the motor drives the chain, whose upper side carries messages
- * to the right and whose lower side brings receipts back. The slide has a rack of 14 teeth to a turn of the
- * balance, and its way is seven of them.
+ * What drives what: the brass wheel on the motor drives the chain, all the time and evenly. Its upper
+ * side carries messages to the right and its lower side brings receipts back. They only lie on it: a
+ * message that leans on something stands still, and the chain slides on below it. The slide has a rack
+ * of 14 teeth to a turn of the balance, and its way is seven of them.
  *
  * The case and its numbers are the replay in the project's README: seven units, a lost
  * acknowledgment, a second attempt, a duplicate receipt, still seven units.
@@ -17,28 +18,11 @@
 import { rrect } from '../build';
 import { Chain, rail, strokesRound } from '../machine';
 import { pitchRadius, rackOutline, rolling, sprocketOutline, sprocketRadius, TAU } from '../mechanics';
-import { type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { glide, type Kit, lasting, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { Flips, plate, Round } from '../shared';
-import { HUE, M } from '../surf';
+import { Grain, HUE, M } from '../surf';
 
 const CREDIT = 7;
-
-/** Seconds from the start of a round. A delivery comes up to the slide, pushes, and is taken in. */
-const SEND = [0.5, 10.6] as const;
-const TRAVEL = 2.3;
-const PUSH = [2.5, 4] as const;
-const TAKEN = [4.3, 5.2] as const;
-/** the receipts: they come out, and move off; the first one falls, the second one gets home */
-const REPLY = [SEND[0] + 5.3, SEND[1] + 5.9] as const;
-const OUT = 0.7;
-const HALF = 1.6;
-const HOME = 2.6;
-const DROP = REPLY[0] + OUT + HALF;
-const CLEAR = REPLY[1] + OUT + HOME - 0.2;
-const RESET = CLEAR + 4;
-const END = RESET + 2.4;
-/** The state for a still picture: the second copy has come, and the slide has nowhere to go. */
-const TELLING = SEND[1] + 4.2;
 
 const BASE = 5;
 const WHEEL = { x: 86, y: 8, teeth: 13, pitch: 14.55 };
@@ -60,6 +44,36 @@ const TOUCH = SLIDE.x - BLOCK.w / 2;
 const DIAL = { x: 133, y: SLIDE.y + GEAR, r: 24.2 };
 const SLIP = { w: 44, h: 21, y: LOWER - 16 };
 const TRAY = -80;
+
+/** How fast the chain runs, in px a second, and how long it takes until something moves with it (or has slipped to a stop). */
+const RUN = 70;
+const SOFT = 1;
+/** Seconds after a copy sets off: the first one comes up to the slide and pushes it, the second one goes all the way. Then it is taken in. */
+const TOUCHES = lasting(TOUCH - FROM, RUN, SOFT);
+const PUSH = [TOUCHES - 0.35, TOUCHES + 0.85] as const;
+const ENDS = [PUSH[1], lasting(TOUCH + WAY - FROM, RUN, SOFT)] as const;
+const TAKEN = 0.8;
+/** The receipts: they come out of the plate, and the chain takes them along. The first one falls off halfway, the second one gets home. */
+const OUT = 0.7;
+const HALF = lasting(WHEEL.x, RUN, SOFT);
+const HOME = lasting(WHEEL.x - FROM, RUN, SOFT);
+/** Seconds from the start of a round. Each part of the story sets off before the one before it is over: the first receipt, */
+const REPLY1 = ENDS[0] + 0.1;
+/** ... it lets go of the chain above the tray, */
+const DROP = REPLY1 + OUT - 0.1 + HALF - SOFT;
+/** ... no receipt has come, so the second copy goes out, and then its receipt; */
+const AGAIN = DROP + 0.5;
+const REPLY2 = AGAIN + ENDS[1] + 0.1;
+/** ... that one is in the outbox, so the message can go. All of it goes back, and the next message takes its place. */
+const CLEAR = REPLY2 + OUT + HOME - 1;
+const RESET = CLEAR + 0.4;
+const END = RESET + 1.6;
+const SEND = [0, AGAIN] as const;
+const READY = 0.4;
+const REPLY = [REPLY1, REPLY2] as const;
+/** The state for a still picture: the second copy has come, and the slide has nowhere to go. */
+const TELLING = AGAIN + ENDS[1] - 0.12;
+
 /** z at which something is out of sight behind the plate, and where it waits until then */
 const AWAY = -34;
 const hidden = (z: number) => (z > AWAY ? z : -900);
@@ -72,10 +86,10 @@ function build(k: Kit): Rig {
   for (const h of [hatch, exit]) s.prism(h, 0.4, M.ink, { bevel: 0 });
 
   // ------------------------------------------------------------------ the chain
-  const chain = new Chain(k, [{ x: WHEEL.x, y: WHEEL.y, teeth: WHEEL.teeth }, { x: -WHEEL.x, y: WHEEL.y, teeth: WHEEL.teeth }], WHEEL.pitch, Z, { wheel: M.gray });
+  const chain = new Chain(k, [{ x: WHEEL.x, y: WHEEL.y, teeth: WHEEL.teeth }, { x: -WHEEL.x, y: WHEEL.y, teeth: WHEEL.teeth }], WHEEL.pitch, Z, { wheel: { ...M.gray, g: Grain.turned } });
   for (const d of [-1, 1]) {
     s.cyl(4, Z + 3, M.rod, { at: [d * WHEEL.x, WHEEL.y, BASE], segs: 14, bevel: 0.6 });
-    s.cyl(14, 5, M.black, { at: [d * WHEEL.x, WHEEL.y, BASE], segs: 24, bevel: 1 });
+    s.cyl(14, 5, M.black, { at: [d * WHEEL.x, WHEEL.y, BASE], segs: 20, bevel: 1 });
   }
   // what the two sides of it run on
   for (const [y, x0, x1] of [[UPPER - 6.5, -50, 50], [LOWER + 6.5, 0, 50]] as const) s.box(x1 - x0, 5, 14, M.black, { at: [(x0 + x1) / 2, y, BASE + 7], bevel: 0.8 });
@@ -89,7 +103,7 @@ function build(k: Kit): Rig {
     },
     { at: [DRIVE.x, driveY, Z] },
   );
-  s.cyl(19, 5, M.black, { at: [DRIVE.x, driveY, BASE], segs: 32, bevel: 1.2 });
+  s.cyl(19, 5, M.black, { at: [DRIVE.x, driveY, BASE], segs: 26, bevel: 1.2 });
   for (let i = 0; i < 4; i++) s.cyl(1.7, 1, M.steel, { at: [DRIVE.x + 16 * Math.cos((i + 0.5) * TAU / 4), driveY + 16 * Math.sin((i + 0.5) * TAU / 4), BASE + 5], segs: 8, bevel: 0 });
   /** a hinge of the lower side, where it is at the start */
   const hinge = Array.from({ length: chain.count }, (_, i) => chain.loop.at(i * step, { x: 0, y: 0, a: 0 })).find((p) => p.y < WHEEL.y - 20 && Math.abs(p.x) < 40)!.x;
@@ -101,17 +115,17 @@ function build(k: Kit): Rig {
     b.box(BLOCK.w - 12, 4, 11, { ...M.steel, p: 0 }, { at: [0, 1.5 - BLOCK.h / 2, 0], bevel: 0.8 });
   });
   for (const i of [0, 1]) blocks.tint(i, HUE.red);
-  const credits = k.prints(2, 'light');
+  const words = k.prints(4);
+  for (const i of [0, 1]) words.tint(i, M.inks.light);
   const credit = k.print(`credit ${CREDIT}`, 11);
   const message = (i: number, x: number, y: number, z: number) => {
     blocks.at(i, x, y + BLOCK.h / 2, z);
-    credits.print(i, credit, 11, x, y + BLOCK.h / 2 + 1.5, z + 6.8);
+    words.print(i, credit, 11, x, y + BLOCK.h / 2 + 1.5, z + 6.8);
   };
-  const lines = k.prints(2, 'dark');
-  const line = k.print('receipt', 10.5);
+  const done = k.print('receipt', 10.5);
   const receipt = (i: number, x: number, y: number, z: number) => {
     blocks.pose(i + 2, x, y, z, 0, 0, Math.PI);
-    lines.print(i, line, 10.5, x, y, z + 6.8);
+    words.print(i + 2, done, 10.5, x, y, z + 6.8);
   };
 
   // ------------------------------------------------------------------ the inbox: the slide and the balance
@@ -172,66 +186,54 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ every part at second c
   const lift = new Spring(0);
   const round = new Round(END);
-  /** all that the chain moves on in one round */
-  const lap = 2 * (TOUCH + WAY - FROM) + WHEEL.x + (WHEEL.x - FROM);
   function pose(c: number): void {
-    const back = ramp(RESET, RESET + 1.6, c);
+    // the slide and the lost receipt go back, and the next message comes up
+    const back = ramp(RESET, RESET + 1.5, c);
     // the outbox keeps the message until a receipt is home
-    const gone = ramp(CLEAR, CLEAR + 1.1, c) * (1 - back);
+    const gone = ramp(CLEAR, CLEAR + 1, c) * (1 - ramp(RESET + 0.5, END, c));
     message(0, FROM, BLOCK.foot - 42 * gone + lift.x * (1 - gone), Z + 13);
 
     // the copies: the first one moves the slide, the second one finds it where it left it
-    let way = round.n * lap;
-    let pushed = 0;
-    SEND.forEach((t0, i) => {
-      const t = c - t0;
-      const push = WAY * ramp(...PUSH, t);
-      const x = mix(FROM, TOUCH, ramp(0, TRAVEL, t)) + push;
-      way += x - FROM;
-      if (!i) pushed = push;
-      if (i === (c < SEND[1] - 1 ? 0 : 1)) message(1, x, BLOCK.foot, t < 0 ? -900 : hidden(mix(Z, AWAY, ramp(...TAKEN, t))));
-    });
-    pushed *= 1 - back;
+    // (each comes up behind the kept message, just before it sets off)
+    const next = c > END - READY;
+    const i = next || c < AGAIN - READY ? 0 : 1;
+    const t = c - (next ? END : SEND[i]!);
+    const x = i
+      ? mix(FROM, TOUCH + WAY, glide(t, ENDS[1], SOFT))
+      : mix(FROM, TOUCH, glide(t, TOUCHES, SOFT)) + WAY * ramp(...PUSH, t);
+    message(1, x, BLOCK.foot, hidden(mix(AWAY, Z, ramp(-READY, 0, t) - ramp(ENDS[i]! - 0.1, ENDS[i]! + TAKEN, t))));
+    // (it is not moved before it is touched)
+    const pushed = (i ? WAY : Math.max(0, x - TOUCH)) * (1 - back);
     slide.position.set(SLIDE.x + pushed, SLIDE.y, 0);
     balance.rotation.z = rolling(pushed, GEAR, TEETH, -TAU / 4);
 
     // the receipts
-    REPLY.forEach((t0, i) => {
-      const t = c - t0;
-      const gone = (i ? WHEEL.x - FROM : WHEEL.x) * ramp(OUT, OUT + (i ? HOME : HALF), t);
-      way += gone;
-      const fall = i ? 0 : ramp(DROP - 0.1, DROP + 1.1, c);
-      const z = mix(AWAY, Z, ramp(0, OUT, t) * (i ? 1 : ramp(RESET + 1, RESET, c)));
-      receipt(i, WHEEL.x - gone, mix(SLIP.y, TRAY, fall), i && c > CLEAR + 1 ? -900 : hidden(z));
+    REPLY.forEach((t0, j) => {
+      const u = c - t0;
+      const gone = (j ? WHEEL.x - FROM : WHEEL.x) * glide(u - OUT + 0.1, j ? HOME : HALF, SOFT);
+      const fall = j ? 0 : ramp(DROP, DROP + 1.1, c);
+      // (the lost one goes when all of it goes back, and the other one once it is in the outbox)
+      const z = mix(AWAY, Z, ramp(0, OUT, u) * (j ? 1 - ramp(CLEAR + 0.1, CLEAR + 0.9, c) : 1 - back));
+      receipt(j, WHEEL.x - gone, mix(SLIP.y, TRAY, fall), hidden(z));
     });
 
-    // (it runs clockwise)
+    // the chain never stops (it runs clockwise)
+    const way = RUN * (round.n * END + c);
     chain.run(-way);
     drive.rotation.z = -TAU / 4 + ((hinge - way - DRIVE.x) / step) * (TAU / DRIVE.teeth);
 
-    const over = c > RESET;
-    const counted = SEND[0] + PUSH[1];
-    signs.show(0, over || c < SEND[0] + 0.4 ? '0' : c < SEND[1] + 0.4 ? '1' : '2');
-    signs.show(1, over || c < counted - 0.3 ? '0' : String(CREDIT));
-    const knows = SEND[1] + PUSH[1] - 0.4;
+    signs.show(0, c < AGAIN + 0.4 ? '1' : '2');
+    signs.show(1, c > RESET + 0.4 || c < ENDS[0] - 0.7 ? '0' : String(CREDIT));
     // (what the inbox found out about a message stands there until the next one comes in)
-    signs.show(2, over || c < SEND[0] + PUSH[0] ? '' : c < knows ? 'new' : 'seen');
+    signs.show(2, c > RESET + 0.4 || c < TOUCHES - 0.8 ? '' : c < AGAIN + ENDS[1] - 1 ? 'new' : 'seen');
     k.say(
-      over
-        ? 'All of it goes back, ready for the next message.'
-        : c < SEND[0] + PUSH[0] - 0.2
-          ? 'A message leaves the outbox: add a credit of 7.'
-          : c < REPLY[0]
-            ? 'It pushes the slide in the inbox, and the balance goes to 7.'
-            : c < DROP + 1.4
-              ? 'The receipt is lost on its way back.'
-              : c < SEND[1] + PUSH[0]
-                ? 'No receipt came, so the outbox sends the same message again.'
-                : c < REPLY[1]
-                  ? 'The slide has moved already. The balance stays at 7.'
-                  : c < CLEAR + 1
-                    ? 'This receipt gets home, and the outbox lets go of the message.'
-                    : 'Delivered twice, counted once.',
+      c < REPLY1 + 0.5 || c > END - 0.3
+        ? 'A message adds a credit of 7. It pushes the slide, and the balance turns.'
+        : c < AGAIN + 2.4
+          ? 'Its receipt is lost, so the outbox sends the same message again.'
+          : c < REPLY2 + 1.2
+            ? 'The slide has moved already. The balance stays at 7.'
+            : 'This receipt gets home. Delivered twice, counted once.',
     );
   }
 
@@ -269,9 +271,9 @@ function build(k: Kit): Rig {
       return true;
     },
     press() {
-      round.press(SEND[0]);
+      round.press(0);
     },
   };
 }
 
-export default { ...SIZE.s, reach: [170, 57], build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 1.6, reach: [170, 57], build } satisfies RigModule;

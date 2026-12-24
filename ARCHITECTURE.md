@@ -32,6 +32,7 @@ and draws what stands there:
 | `data-band` | a stretch of wall in the color of the CSS variable `--wall` |
 | `data-raise` | the heading as solid letters, as deep as the value says (in ems) |
 | `data-key`, `data-fader` | a link, button or slider as a key or a slider that moves |
+| `data-rule` | the line above a paragraph as a steel rod, with a nut that runs along it as the page scrolls |
 | `data-rig` | an instrument: the file of that name in `src/wall/rigs/` |
 
 Two pieces have no element in the HTML, because only the page in 3D has them: the lift in the
@@ -47,7 +48,7 @@ the wall shifts against it. The eye follows the pointer a little.
 
 | File | What it does |
 |---|---|
-| `page.ts` | Ties the engine to the page: measures it, builds instruments before they scroll into view, moves the ones in the window, and draws only when something changed. |
+| `page.ts` | Ties the engine to the page: measures it, gets instruments ready long before they scroll into view, moves the ones in the window, and draws only when something changed. |
 | `stage.ts` | The passes of a frame. |
 | `gl.ts`, `solid.ts` | The small part of WebGL 2 that the wall needs, and what there is to draw: solids, and groups that carry them. |
 | `shader.ts` | One shader for everything solid, one for the bare wall. |
@@ -61,6 +62,7 @@ the wall shifts against it. The eye follows the pointer a little.
 | `surf.ts` | The metals and the few colors. |
 | `raise.ts`, `glyph.ts` | Headings as solid letters, from the outlines of the site's own font. |
 | `keys.ts` | The page's buttons and sliders as solid parts, and the signs on them (`src/page/marks.ts`). |
+| `rails.ts` | The rods above the paragraphs, and the nuts on them. |
 | `explain.ts` | Says what an instrument is doing, and what a part of it is. |
 | `ear.ts`, `foley.ts`, `takes.ts`, `voice.ts`, `sound.ts` | The sound, described below. |
 | `pace.ts` | How finely to draw, from how long frames take. |
@@ -93,10 +95,11 @@ of a part are cut bright.
 ### Why it stays smooth
 
 - Everything that never moves in an instrument is one mesh. Everything that does is instanced.
-- Instruments out of the window are hidden. Each is fetched when it is two or three windows away
-  and built when it is less than one away, and they take turns, because building one takes about a
-  frame. A finished instrument sleeps until the pointer or the page moves. With nothing moving, no
-  frames are drawn at all.
+- Everything is made ahead of time, the closest first: 5 ms of each frame go into fetching, building
+  and sending to the graphics card what comes next, solid by solid, until the whole page is ready.
+  So nobody comes to an empty place, however fast the page is scrolled, and no frame waits for it.
+- Instruments out of the window are hidden and stand still. One with nothing left to do sleeps until
+  the pointer or the page moves. With nothing moving, no frames are drawn at all.
 - The canvas is the size of the window plus a margin. It travels with the page while it scrolls,
   so text and solids never part. For the same reason nothing that is drawn in 3D may stick to the
   window: it would trail behind its text.
@@ -109,6 +112,18 @@ of a part are cut bright.
   second whatever is asked of it, and is recognized and left alone. If no resolution is low
   enough, the page goes back to its still pictures. It does the same when the graphics context is
   lost.
+
+### Why it never looks like a picture
+
+Somebody who flicks through the page in ten seconds sees each instrument for half a second, and has to
+see it at work.
+
+- What scrolls into the window stands up before it gets there, and earlier the faster the page goes.
+- The story of an instrument does not begin when it is seen: it is in the middle of something then
+  (`begin` in its module).
+- Each has a pace of its own (`pace`), about twice as fast as its file is written, and scrolling
+  drives it: at 800 px a second it runs twice as fast again. It runs down as the page comes to rest.
+- `bench/alive.mjs` runs an instrument and says for how long nothing in it is seen to move.
 
 ## The instruments (`src/wall/rigs/`)
 
@@ -128,7 +143,7 @@ sets one of them in motion, and `mechanics.ts` gives the places of the others, s
 and a nut moves by the lead of its screw. The unit tests hold it to that. The page itself runs a
 machine too: scrolling moves the lift, whose pinion rolls on a rack without slipping.
 
-Every movement starts and ends softly, and nothing is thrown, shaken or dropped.
+No movement starts or stops with a jolt, and nothing is thrown, shaken or dropped.
 `rigs/README.md` has the rules.
 
 ### What a part is
@@ -143,18 +158,23 @@ explanation away.
 
 ### Sound
 
-It is fetched when somebody switches it on, and nothing in it is recorded.
+It is fetched when the sign offers it, or when somebody switches it on.
 
 1. `ear.ts` looks at where the parts are after every picture and works out which of them have just
    been set down, have touched something, stopped, or turned by a tooth. An instrument does not have
    to know about it.
 2. `foley.ts` says what the parts of each instrument are heard as, and on what they are set down.
    Neighbors on the page share neither.
-3. `takes.ts` computes the sound of one such contact: a soft knock, and a note of tuned steel that
-   swells and dies away. All notes are of one scale, so whatever sounds together is in tune.
-4. `sound.ts` chooses. About one contact a second is heard, from the instrument in the middle of the
-   window, or under the pointer. While the page is scrolled only the lift is heard.
-5. `voice.ts` plays them, from the left or the right as they stand in the window, in a soft room.
+3. `takes.ts` makes the sound of one such contact from a recording: a key, a switch, a latch or a
+   lock, played slower for a larger part, with its highs rounded off, in as many touches as the part
+   needs to come to rest. What it lies on answers for a moment. Nothing rings, and no two are alike.
+4. `sound.ts` chooses. One or two contacts a second are heard, from the instrument in the middle of
+   the window, or under the pointer. While the page is scrolled only the lift is heard.
+5. `voice.ts` plays them, from the left or the right as they stand in the window, in a small room.
+
+`scripts/recordings.py` cuts the recordings out of an open package (its license is in
+`public/sounds.txt`) and packs them into `src/generated/recordings.bin`: 32 of them in four takes
+each, a byte to a sample.
 
 ## The language model (`src/lm/`, `scripts/site_lm/`)
 
