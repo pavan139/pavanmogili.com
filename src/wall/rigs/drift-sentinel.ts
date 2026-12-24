@@ -341,23 +341,23 @@ function build(k: Kit): Rig {
     arm.paint(HUE.red, ramp(-0.4, 0.5, arm.rotation.z));
     sign.show(0, open ? 'alert open' : cooling > 0 ? 'cooling down' : 'no alert').step(f.dt, now);
 
-    if (open) k.say('Three looks in a row: an alert opens, and stays until the data is back.');
-    else if (cooling > 0) k.say('The data is back. The alert closes, and the monitor cools down.');
-    else if (streak) k.say('The data has moved. Three looks in a row open an alert.');
-    else k.say('New data is compared with the reference, one batch at a time.');
+    if (open) k.say('Drift alert: three checks in a row were out of range.');
+    else if (cooling > 0) k.say('Back in range. The alert closes and the cooldown starts.');
+    else if (streak) k.say('Out of range. Three in a row open an alert.');
+    else k.say('Each new batch is tested against the reference data.');
   }
   /** how high the point of a pawl lies over the foot of the teeth, when it stands in this direction */
   const pawlRise = (toward: number): number => WHEEL.deep - pawlDrop(wheel.rotation.z + SEAT + TOOTH * 0.06, WHEEL.teeth, WHEEL.deep, toward);
 
   // ------------------------------------------------------------------ what each part is
-  k.tell({ x: mid - 1, y: STRIP.y, z: STRIP.z, w: wide - 22, h: STRIP.half * 2, name: 'The record', plain: 'Each dot is one look at new data. Red ones are too far from the reference.', exact: 'Two-sided test of the mean of a feature against its reference' });
-  k.tell({ x: scale, y: STRIP.y, z: 20, w: 48, h: STRIP.half * 2, name: 'Two bands', plain: 'It takes more to open an alert than to keep it, so it does not go on and off.', exact: 'Hysteresis: the exit band is narrower than the entry band' });
-  const penIs = k.tell({ x: 91, y: STRIP.y, z: 28, w: 40, h: 22, name: 'Mean', plain: 'How far the average of the latest data has moved from the reference.', exact: 'A change of variance with the same mean may be missed' });
-  k.tell({ x: ROLL.x, y: STRIP.y, z: ROLL.z, w: 18, h: STRIP.half * 2, name: 'Roller', plain: 'It pulls the strip along at an even speed, so the record shows the time as well.', exact: 'Its pins run in the holes along both edges of the strip' });
-  k.tell({ x: WHEEL.x, y: WHEEL.y, z: 20, w: 78, h: 78, name: 'Counter', plain: 'It counts looks outside the band, and only those in a row.', exact: 'Consecutive positive looks; one look inside sets it to 0' });
-  k.tell({ x: 72, y: PUSHER.y, z: 20, w: 60, h: 20, name: 'Pusher', plain: 'One stroke for each look outside the band moves the counter on by one.', exact: 'Look j spends 6 / (pi^2 j^2) of the error budget' });
-  k.tell({ x: WHEEL.x + 12, y: POST.y - 14, z: 36, w: 56, h: 52, name: 'Signal', plain: 'The arm goes up when an alert opens, and down when it closes.', exact: 'Saved run: 24 of 24 mean shifts found; no alert in 24 steady runs (95% interval up to 0.138)' });
-  k.tell({ x: status, y: -93, z: 23, w: 168, h: 32, name: 'Status', plain: 'After an alert the monitor waits a little before it counts again.', exact: 'States: open, resolve, cooldown; the budget is never reset' });
+  k.tell({ x: mid - 1, y: STRIP.y, z: STRIP.z, w: wide - 22, h: STRIP.half * 2, name: 'The record', plain: 'One dot per check. Red means too far from the reference.', exact: 'Two-sided test of the mean of a feature against its reference' });
+  k.tell({ x: scale, y: STRIP.y, z: 20, w: 48, h: STRIP.half * 2, name: 'Two bands', plain: 'The limit for opening an alert is wider than the one for closing it, so it does not flap.', exact: 'Hysteresis: the exit band is narrower than the entry band' });
+  const penIs = k.tell({ x: 91, y: STRIP.y, z: 28, w: 40, h: 22, name: 'Mean', plain: 'Distance of the latest mean from the reference mean.', exact: 'A change of variance with the same mean may be missed' });
+  k.tell({ x: ROLL.x, y: STRIP.y, z: ROLL.z, w: 18, h: STRIP.half * 2, name: 'Roller', plain: 'Feeds the strip at a constant speed, so the horizontal axis is time.', exact: 'Its pins run in the holes along both edges of the strip' });
+  k.tell({ x: WHEEL.x, y: WHEEL.y, z: 20, w: 78, h: 78, name: 'Counter', plain: 'Counts consecutive checks outside the band.', exact: 'Consecutive positive looks; one look inside sets it to 0' });
+  k.tell({ x: 72, y: PUSHER.y, z: 20, w: 60, h: 20, name: 'Pusher', plain: 'Advances the counter by one for each check outside the band.', exact: 'Look j spends 6 / (pi^2 j^2) of the error budget' });
+  k.tell({ x: WHEEL.x + 12, y: POST.y - 14, z: 36, w: 56, h: 52, name: 'Signal', plain: 'The arm is up while an alert is open.', exact: 'Saved run: 24 of 24 mean shifts found; no alert in 24 steady runs (95% interval up to 0.138)' });
+  k.tell({ x: status, y: -93, z: 23, w: 168, h: 32, name: 'Status', plain: 'After an alert, the monitor pauses before it counts again.', exact: 'States: open, resolve, cooldown; the budget is never reset' });
 
   return {
     update(f) {

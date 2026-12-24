@@ -259,10 +259,10 @@ function build(k: Kit): Rig {
   let said = -1;
   let hush = 0;
   const LINES = [
-    `${CALLS * BATCH} requests reached the model in ${CALLS} calls.`,
-    'The four tenants take turns, one request at a time.',
-    'The requests wait in the tray until there are eight.',
-    'Eight requests go to the model together, as one call.',
+    `${CALLS * BATCH} requests went out in ${CALLS} backend calls.`,
+    'Round-robin: one request per tenant in turn.',
+    'Requests queue until the batch of eight is full.',
+    'The batch goes to the model as one call.',
   ];
   /** Each step of a call is told as it happens, but only one of them in a turn. In every fourth turn, and in the first of a run, nothing new is said. */
   function speak(): void {
@@ -275,14 +275,14 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: mid, y: 78, z: 30, w: wide, h: 72, name: 'Waiting requests', plain: 'Two tubes for each tenant, such as a customer. A tap picks the request to follow.', exact: 'one queue per tenant, earliest deadline first' });
-  k.tell({ x: mid, y: SHAFT.y, z: 40, w: wide, h: 34, name: 'Feed shaft', plain: 'Its pockets take one request from each tenant in turn, so nobody is served twice in a row.', exact: 'round-robin admission; fair by request count' });
-  k.tell({ x: CAM.x + 4, y: SHAFT.y - 6, z: 42, w: 36, h: 46, name: 'Barrel cam', plain: 'The rib round it pushes the gate open once in each turn.', exact: '1 turn = 8 requests = 1 backend call' });
-  k.tell({ x: SCREW.x, y: SHAFT.y, z: BASE + 52, w: 34, h: 34, name: 'Flywheel', plain: 'It turns with the shaft and helps it to push the gate aside.' });
-  k.tell({ x: mid, y: -20, z: 36, w: wide, h: 34, name: 'Tray of eight', plain: 'Requests gather here. The gate lets all of them through at once.', exact: 'batch size 8, collection window 2 ms' });
-  k.tell({ x: mid, y: -86, z: 46, w: wide + 14, h: 45, name: 'Model', plain: 'The model answers all eight in one go.', exact: 'flush on size, window, deadline or drain' });
-  k.tell({ x: BOARD.x, y: rowY(7.5), z: 16, w: BOARD.w, h: 110, name: 'Calls made', plain: 'Every row is one call to the model and the eight requests in it.', exact: `${CALLS} calls x ${BATCH} = ${CALLS * BATCH} requests (saved run)` });
-  k.tell({ x: BOARD.x, y: 62, z: 24, w: BOARD.w, h: 104, name: 'Counters', plain: 'Requests that were sent, and calls it took.', exact: '128 calls at batch size 1, 16 at batch size 8; not a speedup' });
+  k.tell({ x: mid, y: 78, z: 30, w: wide, h: 72, name: 'Waiting requests', plain: 'Two tubes per tenant. Tap a request to follow it.', exact: 'one queue per tenant, earliest deadline first' });
+  k.tell({ x: mid, y: SHAFT.y, z: 40, w: wide, h: 34, name: 'Feed shaft', plain: 'Takes one request from each tenant in turn, so a busy tenant cannot block the rest.', exact: 'round-robin admission; fair by request count' });
+  k.tell({ x: CAM.x + 4, y: SHAFT.y - 6, z: 42, w: 36, h: 46, name: 'Barrel cam', plain: 'Opens the gate once per turn.', exact: '1 turn = 8 requests = 1 backend call' });
+  k.tell({ x: SCREW.x, y: SHAFT.y, z: BASE + 52, w: 34, h: 34, name: 'Flywheel', plain: 'Turns with the shaft and helps push the gate open.' });
+  k.tell({ x: mid, y: -20, z: 36, w: wide, h: 34, name: 'Tray of eight', plain: 'Collects a batch. The gate releases all eight at once.', exact: 'batch size 8, collection window 2 ms' });
+  k.tell({ x: mid, y: -86, z: 46, w: wide + 14, h: 45, name: 'Model', plain: 'Runs all eight requests as one call.', exact: 'flush on size, window, deadline or drain' });
+  k.tell({ x: BOARD.x, y: rowY(7.5), z: 16, w: BOARD.w, h: 110, name: 'Calls made', plain: 'One row per model call, with its eight requests.', exact: `${CALLS} calls x ${BATCH} = ${CALLS * BATCH} requests (saved run)` });
+  k.tell({ x: BOARD.x, y: 62, z: 24, w: BOARD.w, h: 104, name: 'Counters', plain: 'Requests sent, and backend calls used.', exact: '128 calls at batch size 1, 16 at batch size 8; not a speedup' });
 
   clock.at = FIRST * TURN;
   pose(FIRST);
@@ -319,7 +319,7 @@ function build(k: Kit): Rig {
       hush = 2.6 * PACE;
       said = -1;
       settled = false;
-      k.say('The red request is the one to follow from here on.');
+      k.say('Now following this request, marked in red.');
     },
   };
 }

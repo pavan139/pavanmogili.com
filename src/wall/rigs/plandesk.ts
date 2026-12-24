@@ -54,9 +54,9 @@ const SPEED = { along: 290, up: [84, 60], slide: 34, read: [390, 300] } as const
 
 /** what the outcome means, in plain words */
 const MEANS: Record<string, string> = {
-  'Correct and supported': 'Every letter agrees, so the answer stands on its source.',
-  'Correctly refused': 'The publications do not give this number, so PlanDesk declines.',
-  'Refused an answerable question': 'The page had the answer, but PlanDesk declined. This is a miss.',
+  'Correct and supported': 'Exact match, so the quote is accepted.',
+  'Correctly refused': 'The publications do not have this number, so PlanDesk declines to answer.',
+  'Refused an answerable question': 'The answer was on the page, but PlanDesk declined. That counts as a miss.',
 };
 
 interface Cite {
@@ -480,20 +480,20 @@ function build(k: Kit): Rig {
   outs.forEach((o, i) => drums.at(i, o.x, o.y, outZ));
 
   // ------------------------------------------------------------------ what its parts say
-  const cars: Region = { x: 0, y: pinY, z: barZ, w: small ? 34 : 66, h: small ? 18 : 30, name: 'Page fetcher', plain: 'It drives to the right book, takes hold of the cited page, and pulls it up.', exact: 'Retrieval: BM25 and embeddings, joined by reciprocal rank fusion' };
+  const cars: Region = { x: 0, y: pinY, z: barZ, w: small ? 34 : 66, h: small ? 18 : 30, name: 'Page fetcher', plain: 'Goes to the right publication and pulls out the cited page.', exact: 'Retrieval: BM25 and embeddings, joined by reciprocal rank fusion' };
   const paper: Region = { x: 0, y: high - rise / 2, z: barZ + 3, w: 0, h: rise, name: 'Cited page', plain: 'The page the answer quotes from. Its number is on the red tab.', exact: () => script[line]?.source ?? '' };
-  const frame: Region = { x: left, y: deckY, z: front + 8, w: headW + 8, h: railY - leadY + 12, name: 'Reading frame', plain: 'It passes along the line, and each pair of letters that agrees closes behind it.', exact: 'A quote counts only if it is in the passage word for word' };
-  k.tell({ x: askX, y: askY, z: askZ + 5, w: askW, h: askH - 8, name: 'Question', plain: 'One of the saved test questions. The year in it decides which books are used.', exact: `${cases.length} of the 42 test cases are replayed here` });
-  k.tell({ x: dial.x, y: dial.y, z: dial.z, w: dial.r * 2, h: dial.r * 2, name: 'Year dial', plain: 'It is set to the year in the question. Its chain moves the slide under the books.', exact: 'Year filter: only passages from that edition are searched' });
-  k.tell({ x: mid, y: slideY - 1, z: 19, w: x1 - x0, h: small ? 16 : 24, name: 'Edition slide', plain: 'Its bumps lift the books of the right year and leave the others down.', exact: 'A linear cam with four places: 2024, neither, 2025, both' });
-  k.tell({ x: mid, y: bookLow + bookH / 2, z: bookZ + bookD, w: x1 - x0, h: bookH, name: 'IRS publications', plain: 'Three official books on retirement plans, each in its 2024 and 2025 edition.', exact: '6 PDFs, cut into 1,822 passages with year and page' });
+  const frame: Region = { x: left, y: deckY, z: front + 8, w: headW + 8, h: railY - leadY + 12, name: 'Reading frame', plain: 'Compares the quote with the PDF text, one character at a time.', exact: 'A quote counts only if it is in the passage word for word' };
+  k.tell({ x: askX, y: askY, z: askZ + 5, w: askW, h: askH - 8, name: 'Question', plain: 'One of the saved test questions. Its year selects the editions to search.', exact: `${cases.length} of the 42 test cases are replayed here` });
+  k.tell({ x: dial.x, y: dial.y, z: dial.z, w: dial.r * 2, h: dial.r * 2, name: 'Year dial', plain: 'Set to the year in the question. It moves the slide under the books.', exact: 'Year filter: only passages from that edition are searched' });
+  k.tell({ x: mid, y: slideY - 1, z: 19, w: x1 - x0, h: small ? 16 : 24, name: 'Edition slide', plain: 'Lifts the editions of the right year and leaves the others down.', exact: 'A linear cam with four places: 2024, neither, 2025, both' });
+  k.tell({ x: mid, y: bookLow + bookH / 2, z: bookZ + bookD, w: x1 - x0, h: bookH, name: 'IRS publications', plain: 'Three IRS publications on retirement plans, each in its 2024 and 2025 edition.', exact: '6 PDFs, cut into 1,822 passages with year and page' });
   k.tell(paper);
   k.tell(cars);
-  k.tell({ x: mid, y: rowY[0], z: front, w: x1 - x0, h: key.h, name: 'Quoted text', plain: 'What the model claims the publication says, one letter on each block.', exact: `Shown ${cols} characters at a time` });
-  k.tell({ x: mid, y: rowY[1], z: front, w: x1 - x0, h: key.h, name: 'Page text', plain: 'What the publication says, letter by letter.', exact: 'Text taken from the PDF of the edition' });
+  k.tell({ x: mid, y: rowY[0], z: front, w: x1 - x0, h: key.h, name: 'Quoted text', plain: 'The quote as the model wrote it, one character per block.', exact: `Shown ${cols} characters at a time` });
+  k.tell({ x: mid, y: rowY[1], z: front, w: x1 - x0, h: key.h, name: 'Page text', plain: 'The text of the publication, one character per block.', exact: 'Text taken from the PDF of the edition' });
   k.tell(frame);
-  k.tell({ x: outs[0]!.x, y: outs[0]!.y, z: outZ + drumH / 2, w: outs[0]!.w, h: drumH, name: 'PlanDesk', plain: 'How PlanDesk’s answer was scored. It had to quote a page.', exact: '34 of 35 answerable questions correct, 7 of 7 others declined' });
-  k.tell({ x: outs[1]!.x, y: outs[1]!.y, z: outZ + drumH / 2, w: outs[1]!.w, h: drumH, name: 'Closed book', plain: 'The same model without any publications. It has no source to show.', exact: '33 of 35 correct, and 3 of 7 out-of-scope questions answered' });
+  k.tell({ x: outs[0]!.x, y: outs[0]!.y, z: outZ + drumH / 2, w: outs[0]!.w, h: drumH, name: 'PlanDesk', plain: 'Score of PlanDesk’s answer, which had to cite a page.', exact: '34 of 35 answerable questions correct, 7 of 7 others declined' });
+  k.tell({ x: outs[1]!.x, y: outs[1]!.y, z: outZ + drumH / 2, w: outs[1]!.w, h: drumH, name: 'Closed book', plain: 'Same model without the publications, so there is no source to cite.', exact: '33 of 35 correct, and 3 of 7 out-of-scope questions answered' });
 
   // ------------------------------------------------------------------ playing a case
   const parsed = cases.map((c) => ({
@@ -628,7 +628,7 @@ function build(k: Kit): Rig {
         held = turning = hurried = false;
         load(i);
         jaws.go(reach.up);
-        k.say(c.year ? `It asks about ${c.year}, so only the ${c.year} editions are searched.` : 'It names no year, so both editions are searched.');
+        k.say(c.year ? `The question is about ${c.year}, so retrieval is filtered to the ${c.year} editions.` : 'No year in the question, so both editions are searched.');
         return roll.left * 0.6;
       },
       () => {
@@ -647,7 +647,7 @@ function build(k: Kit): Rig {
       if (before)
         list.push(() => {
           fetching();
-          k.say('A second quote names a page of its own, so that is fetched too.');
+          k.say('The second quote cites another page, so that one is fetched too.');
           return jaws.go(reach.down) - (before.book === q.book ? EARLY : 0);
         });
       if (before && before.book !== q.book)
@@ -659,7 +659,7 @@ function build(k: Kit): Rig {
       if (before?.book !== q.book)
         list.push(
           () => {
-            if (!before) k.say(`The cited page is in Publication ${book.no}. The fetcher goes there.`);
+            if (!before) k.say(`The cited page is in Publication ${book.no}.`);
             // (the bar is on its way down when it gets there)
             return Math.max(0, carX.go(book.x) - 0.45);
           },
@@ -681,7 +681,7 @@ function build(k: Kit): Rig {
           list.push(() => {
             hold(q);
             checking(at);
-            k.say('The quote is compared with the page, letter by letter.');
+            k.say('The quote is matched against the PDF text, character by character.');
             return jaws.go(reach.up) * 0.45;
           });
         list.push(() => {
@@ -702,7 +702,7 @@ function build(k: Kit): Rig {
     });
     list.push(() => {
       results(c.outcomes);
-      k.say(MEANS[c.outcomes[0]!] ?? 'The recorded outcome is on the drum.');
+      k.say(MEANS[c.outcomes[0]!] ?? 'Recorded outcome of this test case.');
       return SHOWN;
     });
     return list;

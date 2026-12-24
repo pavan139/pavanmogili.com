@@ -293,20 +293,20 @@ function build(k: Kit): Rig {
     finds.step(f.dt, all);
     robotSpot.x = robot.position.x;
     k.say(
-      t < job.stop ? `Candidate ${which + 1} is run: the robot does what it says.`
-      : job.blocked ? 'One more cell is off the board, so none of it counts: rejected.'
-      : !job.good ? 'It never picked up the ruby, so it is rejected.'
-      : t < job.leave && !all ? 'The task is done, so this program is chosen.'
-      : 'Chosen and rejected programs become training pairs for a model.',
+      t < job.stop ? `Executing the tool calls of candidate ${which + 1}.`
+      : job.blocked ? 'Rejected: the next move leaves the grid.'
+      : !job.good ? 'Rejected: the ruby was never picked up.'
+      : t < job.leave && !all ? 'Chosen: the task is complete.'
+      : 'Chosen and rejected programs become DPO training pairs.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are, for whoever points at them
-  k.tell({ x: 0, y: 100, z: base + 14, w: k.w - 14, h: 25, name: 'The task', plain: 'What a person asked for, in plain words.', exact: 'An instruction and an initial state' });
-  k.tell({ x: laneX + (CELLS * CELL) / 2, y: laneY, z: cellTop, w: CELLS * CELL, h: 30, name: 'The board', plain: 'The robot stands on these cells and may not leave them.', exact: 'One row of a 7 by 7 grid; a move covers 1 to 3 cells' });
-  k.tell({ x: driveAt[0], y: driveAt[1], z: 14, w: R * 1.7, h: R * 1.7, name: 'The step drive', plain: 'One turn of this gear moves the robot by one cell, never by half of one.', exact: 'A Geneva drive with 6 places: one step, then a lock' });
-  JOBS.forEach((job, i) => k.tell({ x: bar.x, y: rowY(i) - 10, z: bar.z, w: bar.w, h: 54, name: `Candidate ${i + 1}`, plain: 'A program that a model might propose. A tap runs it.', exact: `Run to its end: ${job.verdict}. Pairs like these train DPO` }));
-  const robotSpot = k.tell({ x: home, y: laneY - 6, z: robotZ + 18, w: 30, h: 44, name: 'The robot', plain: 'It carries out every call, so a wrong one shows itself.', exact: 'Tools: move, pick, drop; at most 8 calls' });
+  k.tell({ x: 0, y: 100, z: base + 14, w: k.w - 14, h: 25, name: 'The task', plain: 'The instruction, in natural language.', exact: 'An instruction and an initial state' });
+  k.tell({ x: laneX + (CELLS * CELL) / 2, y: laneY, z: cellTop, w: CELLS * CELL, h: 30, name: 'The board', plain: 'The cells the robot can use. Leaving them is an error.', exact: 'One row of a 7 by 7 grid; a move covers 1 to 3 cells' });
+  k.tell({ x: driveAt[0], y: driveAt[1], z: 14, w: R * 1.7, h: R * 1.7, name: 'The step drive', plain: 'One turn moves the robot by one full cell.', exact: 'A Geneva drive with 6 places: one step, then a lock' });
+  JOBS.forEach((job, i) => k.tell({ x: bar.x, y: rowY(i) - 10, z: bar.z, w: bar.w, h: 54, name: `Candidate ${i + 1}`, plain: 'A program that a model might propose. Tap to run it.', exact: `Run to its end: ${job.verdict}. Pairs like these train DPO` }));
+  const robotSpot = k.tell({ x: home, y: laneY - 6, z: robotZ + 18, w: 30, h: 44, name: 'The robot', plain: 'Executes every call, so a wrong one shows up.', exact: 'Tools: move, pick, drop; at most 8 calls' });
 
   begin(0);
   let first = true;

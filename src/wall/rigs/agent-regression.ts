@@ -233,20 +233,20 @@ function build(k: Kit): Rig {
     small.rotation.z = rolling(COLUMN - block.position.x, RACK.r, RACK.teeth, Math.PI / 2);
     releaseIs.x = x;
 
-    if (at > FULL || at < OUT[2]) k.say('All 128 are caught, so the gate opens for the next version.');
-    else if (at < 3.2) k.say('Faults are planted on purpose, one type after another.');
-    else if (at < 6) k.say('The check has to find every one. A single miss would count.');
-    else k.say('The last faults of this round are on their way to the check.');
+    if (at > FULL || at < OUT[2]) k.say('All 128 injected faults were caught, so the gate opens.');
+    else if (at < 3.2) k.say('Mutation testing: 128 faults go into the agent, one type at a time.');
+    else if (at < 6) k.say('The suite has to flag every fault. One miss keeps the gate shut.');
+    else k.say('The last fault types are running now.');
   }
 
   // ------------------------------------------------------------------ what each part is
-  k.tell({ x: DISK.x, y: 58, z: FACE, w: 150, h: 84, name: 'Planted faults', plain: 'Every red pin is a mistake put into the agent on purpose, to test the test.', exact: 'Mutation testing: 128 injected faults, 8 fault types' });
-  k.tell({ x: DISK.x, y: -58, z: FACE, w: 150, h: 84, name: 'Caught faults', plain: 'Gray pins were found by the check. None is still red down here.', exact: '128/128 detected; a case that fails anyway is not counted' });
-  k.tell({ x: -130, y: 0, z: PLANTER + 5, w: 78, h: 25, name: 'Planting', plain: 'A correct run of the agent is changed in one place, so the right verdict is known.', exact: 'Faults go into a deterministic agent that makes no model calls' });
-  k.tell({ x: 8, y: 0, z: AXLE + 12, w: 77, h: 25, name: 'The check', plain: 'It looks at the answer and at every step on the way to it.', exact: 'Grades answer, tool, call ID and evidence in the trace' });
-  k.tell({ x: COLUMN, y: 86, z: 29, w: 114, h: 52, name: 'Counter', plain: 'How many of the planted faults the check has found in this round.', exact: '128 of 128, and 21 of 21 unchanged baseline cases pass' });
-  k.tell({ x: COLUMN, y: 8, z: 24, w: 40, h: 88, name: 'Gate', plain: 'It stays shut until the check has caught every planted fault.', exact: 'In CI, a version that breaks a case ends with exit status 1' });
-  const releaseIs = k.tell({ x: BLOCK.from, y: LANE, z: 29, w: BLOCK.w, h: BLOCK.h, name: 'The release', plain: 'The next version of the agent. It waits for the check.', exact: 'Missing cases block it as well' });
+  k.tell({ x: DISK.x, y: 58, z: FACE, w: 150, h: 84, name: 'Planted faults', plain: 'Each red pin is a bug injected on purpose, to test the tests.', exact: 'Mutation testing: 128 injected faults, 8 fault types' });
+  k.tell({ x: DISK.x, y: -58, z: FACE, w: 150, h: 84, name: 'Caught faults', plain: 'Gray pins are faults the check caught. No red pin gets past it.', exact: '128/128 detected; a case that fails anyway is not counted' });
+  k.tell({ x: -130, y: 0, z: PLANTER + 5, w: 78, h: 25, name: 'Planting', plain: 'One thing is changed in a correct run, so the expected verdict is known.', exact: 'Faults go into a deterministic agent that makes no model calls' });
+  k.tell({ x: 8, y: 0, z: AXLE + 12, w: 77, h: 25, name: 'The check', plain: 'Grades the final answer and every step before it.', exact: 'Grades answer, tool, call ID and evidence in the trace' });
+  k.tell({ x: COLUMN, y: 86, z: 29, w: 114, h: 52, name: 'Counter', plain: 'Injected faults caught so far in this run.', exact: '128 of 128, and 21 of 21 unchanged baseline cases pass' });
+  k.tell({ x: COLUMN, y: 8, z: 24, w: 40, h: 88, name: 'Gate', plain: 'Stays shut until every injected fault is caught.', exact: 'In CI, a version that breaks a case ends with exit status 1' });
+  const releaseIs = k.tell({ x: BLOCK.from, y: LANE, z: 29, w: BLOCK.w, h: BLOCK.h, name: 'The release', plain: 'The next version of the agent, waiting for the check.', exact: 'Missing cases block it as well' });
 
   return {
     update(f) {

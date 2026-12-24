@@ -230,10 +230,10 @@ function build(k: Kit): Rig {
     signs.step(dt, all);
     k.say(
       t < PLAY.trays[0][0][0] || t > PLAY.pointer[2]![0]
-        ? 'The cover hides everything that is still to come.'
+        ? 'Point-in-time query: it only sees what was known at that time.'
         : t < PLAY.trays[1][0][0]
-          ? 'A purchase was made at 10, but a decision at 12 cannot see it yet.'
-          : 'A decision at 20 can use it: by then it had been seen.',
+          ? 'The purchase was made at 10 but observed at 15, so a decision at 12 cannot use it.'
+          : 'A decision at 20 counts it, because it was observed at 15.',
     );
     titles.print(3, onCover!, 12, x + 10 + plates.w / 2, Y.seen + 36, plates.z + 2.1);
     future.x = (x + 9 + right) / 2;
@@ -248,14 +248,14 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: 0, y: Y.happened, z: railTop, w: 323, h: RAIL.h, name: 'Happened', plain: 'When the purchase was made: at 10.', exact: 'event_time = 10' });
-  k.tell({ x: 0, y: Y.seen, z: railTop, w: 323, h: RAIL.h, name: 'Seen', plain: 'When the system first learned of it: at 15, five later.', exact: 'observed_at = 15' });
-  const purchase = k.tell({ x: seatX, y: Y.seat, z: BLOCK.z + BLOCK.t, w: BLOCK.w, h: BLOCK.h, name: 'Purchase', plain: 'It can be used only once the pointer has passed the time it was seen.', exact: 'Event time and observation time must both be visible' });
+  k.tell({ x: 0, y: Y.happened, z: railTop, w: 323, h: RAIL.h, name: 'Happened', plain: 'The purchase was made at 10.', exact: 'event_time = 10' });
+  k.tell({ x: 0, y: Y.seen, z: railTop, w: 323, h: RAIL.h, name: 'Seen', plain: 'The system first saw it at 15.', exact: 'observed_at = 15' });
+  const purchase = k.tell({ x: seatX, y: Y.seat, z: BLOCK.z + BLOCK.t, w: BLOCK.w, h: BLOCK.h, name: 'Purchase', plain: 'Usable only after the pointer passes the time it was observed.', exact: 'Event time and observation time must both be visible' });
   const told = DECISIONS.map((at, i) =>
-    k.tell({ x: trayX[i]!, y: 0, z: 20, w: trayW, h: trayH, name: `Decision at ${at}`, plain: i ? 'Made after the purchase was seen, so it counts one.' : 'Made before the purchase was seen, so it counts none.', exact: `Query(label_time=${at}) counts ${i ? 1 : 0}` }),
+    k.tell({ x: trayX[i]!, y: 0, z: 20, w: trayW, h: trayH, name: `Decision at ${at}`, plain: i ? 'Made after the purchase was observed, so the count is 1.' : 'Made before the purchase was observed, so the count is 0.', exact: `Query(label_time=${at}) counts ${i ? 1 : 0}` }),
   );
-  const future = k.tell({ x: 0, y: plateY, z: plates.z, w: 0, h: plateH, name: 'Future', plain: 'Covers all that is still to come, so no decision can use it.', exact: 'Point-in-time query: no leak from later observations' });
-  k.tell({ x: 0, y: axis.y, z: axis.z + 4, w: 322, h: 22, name: 'Time drive', plain: 'Two screws that keep turning. One moves the present on, the other brings it back.', exact: 'An indexed ASOF query finds what was visible at that time' });
+  const future = k.tell({ x: 0, y: plateY, z: plates.z, w: 0, h: plateH, name: 'Future', plain: 'Hides everything later than the pointer, so no query can use it.', exact: 'Point-in-time query: no leak from later observations' });
+  k.tell({ x: 0, y: axis.y, z: axis.z + 4, w: 322, h: 22, name: 'Time drive', plain: 'Two screws that run continuously. One moves the pointer forward, the other brings it back.', exact: 'An indexed ASOF query finds what was visible at that time' });
 
   let fresh = true;
   return {

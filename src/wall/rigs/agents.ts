@@ -717,17 +717,17 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what the parts are, for whoever points at them
-  k.tell({ x: posts[0], y: (postTop + postLow) / 2, z: postZ, w: 22 * u, h: tall, name: 'The screws', plain: 'Two of them turn all the time, one against the other. The slide holds on to one to ride up or down.', exact: 'Lead screws, and nuts that spin along until a brake holds them' });
-  const held = k.tell({ x: 0, y: 0, z: d.cut, w: d.blade + d.bow * 2 + 9 * u, h: d.bow * 2, name: 'The key', plain: 'A signed permission: good for one note, and for two uses.', exact: 'A capability token: resource, scope, quota, signature' });
+  k.tell({ x: posts[0], y: (postTop + postLow) / 2, z: postZ, w: 22 * u, h: tall, name: 'The screws', plain: 'Two screws turn in opposite directions. The slide clamps to one of them to go up or down.', exact: 'Lead screws, and nuts that spin along until a brake holds them' });
+  const held = k.tell({ x: 0, y: 0, z: d.cut, w: d.blade + d.bow * 2 + 9 * u, h: d.bow * 2, name: 'The key', plain: 'A signed permission for one note, limited to two uses.', exact: 'A capability token: resource, scope, quota, signature' });
   LOCKS.forEach(({ name }, l) => {
     const y = axis[l]!;
-    k.tell({ x: mouth + d.long / 2, y: y + (R + d.roof) / 2, z: d.cut, w: d.long, h: d.roof - R, name: `Lock of ${name}`, plain: 'It opens only if all five pairs of pins part along one line.', exact: 'Checked on every call: does the token name this resource?' });
-    k.tell({ x: mouth + card.x, y: y + card.y, z: cardZ, w: card.w, h: card.h, name: name.replace('n', 'N'), plain: 'What the lock protects. It rises when its bolt is drawn.', exact: 'The resource a tool call wants to read or change' });
+    k.tell({ x: mouth + d.long / 2, y: y + (R + d.roof) / 2, z: d.cut, w: d.long, h: d.roof - R, name: `Lock of ${name}`, plain: 'Opens only when all five pin pairs line up.', exact: 'Checked on every call: does the token name this resource?' });
+    k.tell({ x: mouth + card.x, y: y + card.y, z: cardZ, w: card.w, h: card.h, name: name.replace('n', 'N'), plain: 'The note behind the lock. It rises once the lock opens.', exact: 'The resource a tool call wants to read or change' });
   });
-  k.tell({ x: midX, y: (tab.top + stripY) / 2, z: 23 * u, w: span, h: tab.top + tab.rise - stripY + tab.strip, name: 'Used requests', plain: 'The tab of a used number stays up, so that number never works again.', exact: 'Replay protection: each request carries a one-time nonce' });
-  k.tell({ x: midX, y: beamY, z: 26 * u, w: span, h: 20 * u, name: 'The release beam', plain: 'It has to sink before the lock can turn. A raised tab holds it up.', exact: 'Key fits AND uses left AND number is new' });
-  k.tell({ x: sign.x, y: sign.y[1], z: signZ + sign.h / 2, w: sign.w, h: sign.h, name: 'Uses left', plain: 'Each opening takes one use away. At zero the key is worthless.', exact: 'A quota kept by the server, not by the agent' });
-  k.tell({ x: mouth - home + 60 * u, y: axis[1], z: base + 14 * u, w: d.blade + d.bow * 2, h: d.bow * 2, name: 'Another key', plain: 'The key for note b. This agent was never given it.', exact: 'Least privilege: only the rights the task needs' });
+  k.tell({ x: midX, y: (tab.top + stripY) / 2, z: 23 * u, w: span, h: tab.top + tab.rise - stripY + tab.strip, name: 'Used requests', plain: 'A used request number keeps its tab up, so it cannot be used again.', exact: 'Replay protection: each request carries a one-time nonce' });
+  k.tell({ x: midX, y: beamY, z: 26 * u, w: span, h: 20 * u, name: 'The release beam', plain: 'It has to drop before the lock can turn. A raised tab blocks it.', exact: 'Key fits AND uses left AND number is new' });
+  k.tell({ x: sign.x, y: sign.y[1], z: signZ + sign.h / 2, w: sign.w, h: sign.h, name: 'Uses left', plain: 'Each opening costs one use. At zero the key stops working.', exact: 'A quota kept by the server, not by the agent' });
+  k.tell({ x: mouth - home + 60 * u, y: axis[1], z: base + 14 * u, w: d.blade + d.bow * 2, h: d.bow * 2, name: 'Another key', plain: 'The key for note b. This agent does not have it.', exact: 'Least privilege: only the rights the task needs' });
 
   /** The line under the instrument: what came of a request, and before that, where it matters, what it asks for. */
   function speak(): void {
@@ -735,11 +735,11 @@ function build(k: Kit): Rig {
     const { no, lock } = told || asks ? ask : last;
     const v = told ? verdict : was;
     k.say(
-      asks ? (used.has(no) ? `Request ${no} is sent a second time.` : `Request ${no} asks for ${LOCKS[lock]!.name}.`)
-      : v === 'misfit' ? 'The pins do not line up: this key is for another note.'
-      : v === 'spent' ? 'The key fits, but both of its uses are gone.'
-      : v === 'replay' ? `Number ${no} was used before, and its raised tab blocks the lock.`
-      : 'The right key, a use left and a new number open the lock.',
+      asks ? (used.has(no) ? `Request ${no} is replayed with the same number.` : `Request ${no} asks for ${LOCKS[lock]!.name}.`)
+      : v === 'misfit' ? 'Denied: this key is for another note.'
+      : v === 'spent' ? 'Denied: the key has no uses left.'
+      : v === 'replay' ? `Denied: request number ${no} was already used.`
+      : 'Allowed: right note, uses left, new request number.',
     );
   }
 

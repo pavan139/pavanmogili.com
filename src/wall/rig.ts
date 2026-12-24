@@ -103,8 +103,9 @@ export interface RigModule {
   /** the slot width below which `small` is used (560 if not given) */
   breakAt?: number;
   /**
-   * Where the part is that reaches farthest to the right, and how far out it stands. In the last
-   * column of the page the instrument is drawn a little smaller for it, to stay clear of the lift.
+   * How far its outermost part is from the middle, to the right or to the left, and how far out that
+   * stands. At the edges of the page the instrument is drawn a little smaller for it, and stands a
+   * little farther in, to stay in the window and clear of the lift.
    */
   reach?: readonly [x: number, z: number];
   /**

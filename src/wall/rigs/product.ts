@@ -563,14 +563,14 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what the parts are, for whoever points at them
   const { hub, socket: port } = g;
   const NAMES = ['calendar', 'list', 'journal'] as const;
-  k.tell({ x: hub.x, y: hub.y, z: hub.d, w: hub.w, h: hub.h, name: 'The assistant', plain: 'A model that wants something done, and asks an app to do it.', exact: 'The MCP client: it lists the tools of an app and calls them' });
-  k.tell({ x: (g.fall + right) / 2, y: g.hook - 30 * u, z: way, w: 90 * u, h: 90 * u, name: 'The line', plain: 'Each ball is one request on its way to the app.', exact: 'tools/call messages, sent as JSON-RPC 2.0' });
-  k.tell({ x: railX, y: midY, z: railZ, w: 50 * u, h: long, name: 'The carriage', plain: 'Two screws turn all the time. It holds on to one of them, and rides to another app.', exact: 'One client, many servers, one protocol' });
-  k.tell({ x: base.x, y: (base.y + base.h / 2 + hinge.y) / 2 - 20 * u, z: hinge.z, w: base.w, h: base.h / 2 + base.y - hinge.y + 40 * u, name: 'The switch', plain: 'While it is open, no request gets past. Only a person closes it.', exact: 'Human in the loop: consent before the first call' });
-  k.tell({ x: base.x, y: bar.y, z: base.t, w: bar.w + 8, h: bar.h + 8, name: 'Waiting', plain: 'The number of requests that stand at the open switch.', exact: 'They are held in order, and none of them is lost' });
+  k.tell({ x: hub.x, y: hub.y, z: hub.d, w: hub.w, h: hub.h, name: 'The assistant', plain: 'The model’s side, which asks an app to do something.', exact: 'The MCP client: it lists the tools of an app and calls them' });
+  k.tell({ x: (g.fall + right) / 2, y: g.hook - 30 * u, z: way, w: 90 * u, h: 90 * u, name: 'The line', plain: 'One ball per request to the app.', exact: 'tools/call messages, sent as JSON-RPC 2.0' });
+  k.tell({ x: railX, y: midY, z: railZ, w: 50 * u, h: long, name: 'The carriage', plain: 'Switches the connection to another app.', exact: 'One client, many servers, one protocol' });
+  k.tell({ x: base.x, y: (base.y + base.h / 2 + hinge.y) / 2 - 20 * u, z: hinge.z, w: base.w, h: base.h / 2 + base.y - hinge.y + 40 * u, name: 'The switch', plain: 'Open means no request gets through. Only a person can close it.', exact: 'Human in the loop: consent before the first call' });
+  k.tell({ x: base.x, y: bar.y, z: base.t, w: bar.w + 8, h: bar.h + 8, name: 'Waiting', plain: 'Requests waiting for approval.', exact: 'Held in order, none dropped' });
   const PLAIN = ['An app that books a day for each request.', 'An app that ticks a line for each request.', 'An app that writes a line for each request.'] as const;
   app.y.forEach((y, i) => k.tell({ x: (port.x + app.x + app.w / 2) / 2, y, z: app.d, w: app.x + app.w / 2 - port.x, h: app.h, name: `The ${NAMES[i]!}`, plain: PLAIN[i]!, exact: 'An MCP server: the inside differs, the socket does not' }));
-  const plugged = k.tell({ x: 0, y: 0, z: way + plug.d / 2, w: plug.w, h: plug.h, name: 'The plug', plain: 'One standard plug. It fits every app that has the socket.', exact: 'Model Context Protocol (MCP): N + M parts, not N x M' });
+  const plugged = k.tell({ x: 0, y: 0, z: way + plug.d / 2, w: plug.w, h: plug.h, name: 'The plug', plain: 'One standard interface for every app that supports it.', exact: 'Model Context Protocol (MCP): N + M parts, not N x M' });
 
   /** The line under the instrument: one while the plug goes to an app, and one while this gets its requests. */
   function speak(): void {
@@ -578,9 +578,9 @@ function build(k: Kit): Rig {
     plugged.y = stem.position.y;
     const plugs = step !== 'run' || (due && !closed);
     k.say(
-      !plugs ? `A person closed the switch, so the ${NAMES[at]!} gets the requests.`
-      : !want || idle < VISITOR ? 'Requests wait at the open switch until a person closes it.'
-      : `The same standard plug fits the ${NAMES[want]!}.`,
+      !plugs ? `Approved by a person. Requests go to the ${NAMES[at]!}.`
+      : !want || idle < VISITOR ? 'Requests are held until a person approves the connection.'
+      : `Same protocol, next server: the ${NAMES[want]!}.`,
     );
   }
 

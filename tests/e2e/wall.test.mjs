@@ -46,6 +46,17 @@ const picture = (page, sel, path) =>
     const y = Math.max(0, box.y);
     return decodePng(await page.screenshot({ path, clip: { x, y, width: Math.min(width - x, box.width), height: Math.min(height - y, box.height) } }));
   });
+/** These run on past the left edge of the window: the rail of the words, the shaft of the career, the last sentence. */
+const PAST = ['model', 'path', 'end'];
+/** The rim of the window beside an instrument at the left: a quarter of the margin, under the bar. */
+const rim = (page, name) =>
+  undrawn(page, async () => {
+    const box = await page.locator(`[data-rig="${name}"]`).boundingBox();
+    if (PAST.includes(name) || box.x > 100) return null;
+    const y = Math.max(110, box.y);
+    const height = Math.min(page.viewportSize().height, box.y + box.height) - y;
+    return decodePng(await page.screenshot({ clip: { x: 0, y, width: Math.floor(box.x / 4), height } }));
+  });
 
 for (const [label, opts, which, atLeast] of [
   ['desktop 1280x800', { viewport: { width: 1280, height: 800 } }, '[data-rig]', 33],
@@ -190,6 +201,7 @@ for (const [label, opts, which, atLeast] of [
       const names = await rigs(page, which);
       assert.ok(names.length >= atLeast, `${names.length} instruments`);
       const failed = [];
+      const rims = [];
       for (const name of names) {
         const state = await bring(page, name, 6);
         if (state !== 'ready') {
@@ -199,7 +211,12 @@ for (const [label, opts, which, atLeast] of [
         const s = imageStats(await picture(page, `[data-rig="${name}"]`, `${SCREENS}/${label.split(' ')[0]}-${name}.png`));
         // a bare wall has a spread of about 2 and a handful of colors
         if (s.std < 10 || s.colors < 40) failed.push(`${name} looks empty (spread ${s.std.toFixed(1)}, ${s.colors} colors)`);
+        // what stands far out of the wall is seen farther out: it has to stay in the window
+        const bare = await rim(page, name);
+        if (bare) rims.push(imageStats(bare).std);
+        if (rims.at(-1) > 6) failed.push(`${name} comes too near to the edge of the window (spread ${rims.pop().toFixed(1)})`);
       }
+      assert.ok(rims.length > 6, `${rims.length} instruments stand at the left edge`);
       assert.deepEqual(failed, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
       const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-parts]')].map((el) => el.ariaLabel));

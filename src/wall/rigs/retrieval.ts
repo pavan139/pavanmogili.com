@@ -330,11 +330,11 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what they are, for whoever points at them
   const five = small ? { x: 0, y: cells[2]!.y, z: cellZ + 9, w: W - 6, h: 62 } : { x: W / 2 - 77, y: -4, z: 26, w: 146, h: 296 };
   const last = small ? { ...cells[NEAREST]!, z: cellZ + 9, w: cellW, h: 20 } : { x: W / 2 - 77, y: cells[NEAREST]!.y, z: 34, w: 146, h: 30 };
-  k.tell({ x: 0, y: barY, z: barZ + barH / 2, w: barW, h: barH - 4, name: 'The question', plain: 'What somebody asks. It is turned into numbers, and so gets a place on the map.', exact: `Latent semantic analysis: TF-IDF and SVD, ${data.dims} dimensions, length 1` });
-  k.tell({ x: field.x, y: rail.low + 8 * u, z: chainZ, w: field.w - 20, h: 36 * u, name: 'Chain', plain: 'It runs all the time. The bridge holds on to its lower or its upper side and rides along.', exact: `Roller chain: ${count} links, wheels with ${TEETH.corner} and ${TEETH.bridge} teeth` });
-  k.tell({ ...five, name: 'Five nearest', plain: 'The passages most similar to the question. The model gets these to read.', exact: 'Top 5 by cosine similarity, 1 is the same direction' });
-  k.tell({ ...last, name: 'Where from', plain: 'Every passage comes from the description of one of the projects on this page.', exact: `${n} passages from ${names.length} READMEs` });
-  const about = k.tell({ x: 0, y: 0, z: bridgeZ, w: 44 * u, h: 44 * u, name: 'Its place', plain: 'The question stands here, among the passages most similar to it.', exact: `${data.dims} dimensions, laid out in 3 with t-SNE` });
+  k.tell({ x: 0, y: barY, z: barZ + barH / 2, w: barW, h: barH - 4, name: 'The question', plain: 'The question as a vector, placed on the same map as the passages.', exact: `Latent semantic analysis: TF-IDF and SVD, ${data.dims} dimensions, length 1` });
+  k.tell({ x: field.x, y: rail.low + 8 * u, z: chainZ, w: field.w - 20, h: 36 * u, name: 'Chain', plain: 'A chain that runs continuously. The bridge clamps to its upper or lower side.', exact: `Roller chain: ${count} links, wheels with ${TEETH.corner} and ${TEETH.bridge} teeth` });
+  k.tell({ ...five, name: 'Five nearest', plain: 'The passages most similar to the question. These go into the prompt.', exact: 'Top 5 by cosine similarity, 1 is the same direction' });
+  k.tell({ ...last, name: 'Where from', plain: 'Passages from the READMEs of the projects on this page.', exact: `${n} passages from ${names.length} READMEs` });
+  const about = k.tell({ x: 0, y: 0, z: bridgeZ, w: 44 * u, h: 44 * u, name: 'Its place', plain: 'The question, next to its most similar passages.', exact: `${data.dims} dimensions, laid out in 3 with t-SNE` });
 
   function ask(i: number): void {
     which = i % questions.length;
@@ -450,7 +450,7 @@ function build(k: Kit): Rig {
     asked.step(dt, all);
     rack.step(dt, all);
 
-    k.say(clock < 0 || clock >= DONE ? 'The next question is carried to its place among the passages.' : 'The five nearest passages go to the model together with the question.');
+    k.say(clock < 0 || clock >= DONE ? 'The next question is embedded into the same space as the passages.' : 'The five nearest passages go into the prompt with the question.');
   }
 
   ask(0);

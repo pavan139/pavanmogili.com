@@ -520,15 +520,15 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what its parts say
-  k.tell({ x: -20, y: 100, z: Z, w: 290, h: 34, name: 'Questions', plain: 'Every ball is one of 36 questions. A star wheel lets them go one at a time.', exact: '36 test cases, simulated responses and costs' });
+  k.tell({ x: -20, y: 100, z: Z, w: 290, h: 34, name: 'Questions', plain: 'One ball per question, 36 in all, released one at a time.', exact: '36 test cases, simulated responses and costs' });
   for (const [box, name, plain, exact] of [
-    [small, 'Small model', 'Cheap, but it gets fewer questions right. A tap sends all of them here.', 'Alone: 13 of 36 for 54 units, 1.5 each'],
-    [large, 'Large model', 'It gets more right and costs more. A tap sends all of them here.', 'Alone: 23 of 36 for 180 units'],
+    [small, 'Small model', 'Cheaper, but solves fewer questions. Tap to send all of them here.', 'Alone: 13 of 36 for 54 units, 1.5 each'],
+    [large, 'Large model', 'Solves more questions at a higher cost. Tap to send all of them here.', 'Alone: 23 of 36 for 180 units'],
   ] as const)
     k.tell({ x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1 + box.head) / 2, z: PLATE + 13, w: box.x1 - box.x0, h: box.y1 + box.head - box.y0, name, plain, exact });
-  k.tell({ x: axle[0], y: 34, z: PLATE + 14, w: 80, h: 62, name: 'Router', plain: 'It guesses if the small model will do, and turns the red flap that way.', exact: 'Logistic predictor, threshold set on 36 calibration records' });
-  k.tell({ x: gauge.x, y: middle, z: gauge.z + 7, w: gauge.w, h: gauge.y1 - gauge.y0, name: 'Budget', plain: 'What may be spent on all questions together. Every answer takes its cost off.', exact: `${BUDGET} units, a cost set by hand and not money` });
-  const budget = k.tell({ x: slotX - 2, y: 0, z: screwZ + 7, w: 16, h: 11, name: 'What is left', plain: 'The nut goes down by the cost of each answer.', exact: () => `${Math.round((nut.position.y - zero - 2) / perUnit)} of ${BUDGET} units` });
+  k.tell({ x: axle[0], y: 34, z: PLATE + 14, w: 80, h: 62, name: 'Router', plain: 'Predicts whether the small model is good enough, and sets the red flap.', exact: 'Logistic predictor, threshold set on 36 calibration records' });
+  k.tell({ x: gauge.x, y: middle, z: gauge.z + 7, w: gauge.w, h: gauge.y1 - gauge.y0, name: 'Budget', plain: 'Total budget for all questions. Each answer is charged to it.', exact: `${BUDGET} units, a cost set by hand and not money` });
+  const budget = k.tell({ x: slotX - 2, y: 0, z: screwZ + 7, w: 16, h: 11, name: 'What is left', plain: 'Moves down by the cost of each answer.', exact: () => `${Math.round((nut.position.y - zero - 2) / perUnit)} of ${BUDGET} units` });
   ROWS.forEach((y, row) =>
     k.tell({
       x: 0,
@@ -537,7 +537,7 @@ function build(k: Kit): Rig {
       w: 344,
       h: 25,
       name: row ? 'To compare' : 'Solved',
-      plain: row ? 'What the same questions give in this other way. A tap runs it.' : 'Questions answered correctly in this run. The others fell through.',
+      plain: row ? 'Result for the same questions with this strategy. Tap to run it.' : 'Questions solved in this run. Failed ones drop out.',
       exact: () => {
         const { name, solved, spent } = RESULTS[printed[row]!]!;
         return `${name[0]!.toUpperCase()}${name.slice(1)}: ${solved} of ${QUESTIONS} for ${spent} units`;
@@ -550,7 +550,7 @@ function build(k: Kit): Rig {
   let round = 0;
   const result = ({ way }: Plan): string => {
     const { solved, spent } = RESULTS[way]!;
-    return way ? `Only the ${way === 1 ? 'large' : 'small'} model: ${solved} of ${QUESTIONS} solved for ${spent} units.` : `With the router, ${solved} of ${QUESTIONS} are solved for ${spent} units.`;
+    return way ? `${way === 1 ? 'Large' : 'Small'} model only: ${solved} of ${QUESTIONS} solved for ${spent} units.` : `Router: ${solved} of ${QUESTIONS} solved for ${spent} units.`;
   };
   /** How the run before ended, as its last balls come to rest, then what goes on now, and with the router one thing more. */
   function speak(): void {
@@ -558,8 +558,8 @@ function build(k: Kit): Rig {
     if (n <= said) return;
     said = n;
     if (n === 1) k.say(result(last));
-    else if (n === 3) k.say(round++ % 2 ? 'Solved ones roll into the tray. The others fall through.' : 'Every answer is paid for out of a budget of 180 units.');
-    else k.say(run.way ? `Now every question goes to the ${run.way === 1 ? 'large' : 'small'} model.` : 'The router sends each question to the small or the large model.');
+    else if (n === 3) k.say(round++ % 2 ? 'Solved questions land in the tray. Failed ones drop out.' : 'Each call is charged to a budget of 180 units.');
+    else k.say(run.way ? `Baseline: every question goes to the ${run.way === 1 ? 'large' : 'small'} model.` : 'The router picks the small or the large model for each question.');
   }
   let eye: Eye = { x: 0, y: 0, z: 1200 };
 
@@ -609,7 +609,7 @@ function build(k: Kit): Rig {
       const way = row >= 0 ? printed[row]! : inside(small) ? 2 : inside(large) ? 1 : Math.abs(p.x - axle[0]) < 40 && Math.abs(p.y - 34) < 34 ? 0 : -1;
       if (way < 0) return;
       wish = way;
-      k.say(way ? `The next run sends every question to the ${way === 1 ? 'large' : 'small'} model.` : 'The next run goes through the router.');
+      k.say(way ? `Next run: ${way === 1 ? 'large' : 'small'} model only.` : 'Next run: with the router.');
     },
   };
 }

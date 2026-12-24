@@ -961,17 +961,17 @@ async function build(k: Kit): Promise<Rig> {
     k.tell({ x: spineX, y: (runY + top) / 2, z: wireZ + wire, w: comb, h: top - runY, ...tells.wires, exact: fill(tells.wires.exact, { dim }) });
     k.tell({
       x: roll.x, y: railY + railH / 2 + 20 * u, z: roll.z + 9 * u, w: 18 * u, h: 30 * u, name: 'The feed motor',
-      plain: 'It moves the text to the left by exactly the width of the newest piece.', exact: 'One piece is one token: a word, or a part of one.',
+      plain: 'Moves the text left by the width of the newest token.', exact: 'A token is a word or a part of one.',
     });
   }
   k.tell({ x: readX, y: readY, z: readZ, w: 56 * u, h: 12 * u, ...tells.reader });
   k.tell({
     x: mainX, y: (mainTop + mainLow) / 2 - over * 14 * u, z: shaftZ, w: 14 * u, h: mainTop - mainLow + 32 * u, name: 'The main shaft',
-    plain: 'One turn for each new piece of text. It drives the four layers and all the drums.', exact: `Worms, ${DRUM.starts} starts on ${DRUM.teeth} teeth: a quarter turn for each drum.`,
+    plain: 'One turn per token. It drives the four layers and all the drums.', exact: `Worms, ${DRUM.starts} starts on ${DRUM.teeth} teeth: a quarter turn for each drum.`,
   });
   k.tell({
     x: barX + barMax / 2, y: colBottom + (colH - colHead) / 2, z: barZ, w: barMax, h: colH - colHead - 10 * u, name: 'The slides',
-    plain: 'The farther a slide is out, the likelier it is that its piece of text comes next.', exact: 'The scale is a square root, so that small chances can be seen.',
+    plain: 'Each slide shows the probability of one candidate for the next token.', exact: 'The scale is a square root, so small probabilities stay visible.',
   });
   k.tell({ x: colX, y: colTop - colHead / 2, z: face, w: colW - 6 * u, h: colHead - 4 * u, ...tells.next, exact: fill(tells.next.exact, { vocab, top: TOP }) });
   for (let l = 0; l < layers; l++) {
@@ -1032,20 +1032,20 @@ async function build(k: Kit): Promise<Rig> {
   let saidAt = -9;
   let topic = 0;
   function talk(t: number): void {
-    if (calm) return k.say('A finished definition, written one piece at a time.');
+    if (calm) return k.say('Generated one token at a time, in the browser.');
     if (t - saidAt < LINE || pos < 0) return;
     saidAt = t;
-    if (mode === 'rest') return k.say('The definition is finished. The next term follows.');
-    if (mode === 'read') return k.say('The model reads the term it has to define.');
+    if (mode === 'rest') return k.say('End token reached, so the next prompt starts.');
+    if (mode === 'read') return k.say('Reading the prompt: the term to define.');
     const newest = word(ids[pos]!);
     topic = (topic + 1) % 3;
-    if (topic === 1) return k.say(`The four layers read ${newest} and look back from there.`);
+    if (topic === 1) return k.say(`${newest} goes through the four transformer layers.`);
     if (topic === 2) {
       let best = 0;
       for (let p = 0; p < pos; p++) if (drawn[p]! > drawn[best]!) best = p;
-      if (key < 0 && looked < 0) return k.say(`${newest} draws most on ${word(ids[best]!)}, which stands up on the belt.`);
+      if (key < 0 && looked < 0) return k.say(`Attention from ${newest} goes mostly to ${word(ids[best]!)}.`);
     }
-    k.say(`After ${newest}, the likeliest next piece is ${word(top12[0]!)}, with ${percent(odds[0]!)}.`);
+    k.say(`Top prediction after ${newest}: ${word(top12[0]!)} at ${percent(odds[0]!)}.`);
   }
 
   // ------------------------------------------------------------------ its controls

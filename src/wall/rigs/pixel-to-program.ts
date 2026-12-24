@@ -418,21 +418,21 @@ function build(k: Kit): Rig {
     sign.step(f.dt, all);
     k.say(
       f.calm
-        ? 'The program has run to its end, and the picture is complete.'
+        ? 'The program has finished, and the image is redrawn.'
         : shape > FIELDS.length && since > climb + 0.4
-          ? 'A later shape covers an earlier one. This one completes the picture.'
+          ? 'Later shapes are drawn over earlier ones.'
           : shape
-            ? 'A color, a place and a size make one shape, and the arm draws it.'
-            : 'The program is a row of words and numbers, read one at a time.',
+            ? 'Each shape takes six tokens: kind, color, x, y, width, height.'
+            : 'The program is parsed token by token.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: XT, y: 28, z: FRONT, w: 80, h: 150, name: 'Program', plain: 'One word or number on each tile. Together they describe the picture.', exact: `${PROGRAM.length} tokens: kind, color, x, y, width, height` });
-  k.tell({ x: XT, y: headY - 12, z: front + 16, w: 90, h: 54, name: 'Reader', plain: 'It reads the tile behind it, and its sign says what the tile stands for.', exact: 'a parser with a fixed order of fields' });
-  k.tell({ x: middle[0], y: middle[1], z: FACE, w: SIDE * P, h: SIDE * P, name: 'Picture', plain: 'One pin for each pixel. A click moves the rectangle and runs the program again.', exact: '32 x 32 pixels, origin in the upper left corner' });
-  k.tell({ x: middle[0], y: Y0 + 12, z: 40, w: SIDE * P, h: 22, name: 'Pointers', plain: 'They show where the shape begins and how far it reaches.', exact: 'from x to x + width, in pixels; the same for y' });
-  k.tell({ x: SCREW.x, y: 0, z: SCREW.z, w: 16, h: 200, name: 'Screw', plain: 'With every turn, the arm on it moves down by six rows of pins.', exact: 'two threads side by side: one turn = six of 32 rows' });
+  k.tell({ x: XT, y: 28, z: FRONT, w: 80, h: 150, name: 'Program', plain: 'One token per tile. Together they describe the image.', exact: `${PROGRAM.length} tokens: kind, color, x, y, width, height` });
+  k.tell({ x: XT, y: headY - 12, z: front + 16, w: 90, h: 54, name: 'Reader', plain: 'Reads the current token and shows which field it fills.', exact: 'a parser with a fixed order of fields' });
+  k.tell({ x: middle[0], y: middle[1], z: FACE, w: SIDE * P, h: SIDE * P, name: 'Picture', plain: 'One pin per pixel. Click to move the rectangle and run the program again.', exact: '32 x 32 pixels, origin in the upper left corner' });
+  k.tell({ x: middle[0], y: Y0 + 12, z: 40, w: SIDE * P, h: 22, name: 'Pointers', plain: 'Start and extent of the shape being drawn.', exact: 'from x to x + width, in pixels; the same for y' });
+  k.tell({ x: SCREW.x, y: 0, z: SCREW.z, w: 16, h: 200, name: 'Screw', plain: 'Each turn moves the arm down by six rows of pins.', exact: 'two threads side by side: one turn = six of 32 rows' });
 
   // (the program has been read as far as the width of the ellipse, and the rectangle is there)
   for (let i = 0; i < 12; i++) {

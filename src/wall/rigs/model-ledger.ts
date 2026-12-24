@@ -372,21 +372,21 @@ function build(k: Kit): Rig {
     for (const i of [0, 1]) screws.pose(i, (i * 2 - 1) * SCREW.x, FOOT, BACK + DEPTH / 2, 0, screwTurn(at(SINKS, t), SCREW.lead / PITCH), 0);
 
     const [one, two] = [`Job ${first + 1}`, `Job ${2 - first}`];
-    if (t < IN + 1.1) k.say(`Both jobs have read revision ${base}. ${one} is first, and its block fits.`);
-    else if (t < AGAIN + 0.2) k.say(`${two} still has the old teeth. It does not fit and is refused.`);
-    else k.say(`${two} reads the ledger again. Now it fits, and no work is lost.`);
+    if (t < IN + 1.1) k.say(`Both jobs read revision ${base}. ${one} commits first.`);
+    else if (t < AGAIN + 0.2) k.say(`${two} is rejected, because its revision is stale.`);
+    else k.say(`${two} reads the new revision, retries, and commits.`);
   }
 
   // ------------------------------------------------------------------ what each part is
   /** a point of the frame as a point of the page */
   const seen = (y: number, z: number) => ({ y: MIDDLE_Y + y * Math.cos(LEAN) - z * Math.sin(LEAN), z: MIDDLE_Z + z * Math.cos(LEAN) + y * Math.sin(LEAN) });
-  for (const i of [0, 1]) k.tell({ x: (i * 2 - 1) * HOME, ...seen(-42, 58), w: 88, h: 120, name: `Job ${i + 1}`, plain: 'A program that wants to publish its model as the next revision.', exact: 'promote(expected_revision): a compare-and-swap' });
-  k.tell({ x: 0, ...seen(TOP + BODY / 2 + 6, 52), w: W, h: 14, name: 'Red teeth', plain: 'Their shape follows from the plate below. Only a block cut for them goes in.', exact: 'Each row stores the SHA-256 hash of the row before it' });
-  k.tell({ x: 0, ...seen(-28, 52), w: W, h: 66, name: 'The ledger', plain: 'All revisions so far. Changing an old one would break the fit of the rest.', exact: 'A hash-chained audit log that can be verified' });
-  k.tell({ x: 0, ...seen(baseY, FRONT), w: BASE_W * 2, h: BASE - FOOT, name: 'Counter', plain: 'The newest revision, which every job has to start from.', exact: 'It moves by one with each promotion or rollback that succeeds' });
-  k.tell({ x: 0, ...seen(RACK + 2, 50), w: 290, h: 16, name: 'Rack', plain: 'The carriages roll along it with a small gear and bring the blocks.', exact: 'A recorded race of four promoters has exactly one winner' });
-  for (const d of [-1, 1]) k.tell({ x: d * (SCREW.x + 2), ...seen(-14, 40), w: 14, h: 92, name: 'Lead screw', plain: 'Both screws turn together and take the ledger down by one plate.', exact: 'So the next block always finds its seat at the same height' });
-  const blockIs = k.tell({ x: 0, ...seen(SEAT, 52), w: W, h: BODY + 4, name: 'Next block', plain: 'The model that wants to go in, with teeth for the revision its job has read.', exact: 'Refused with stale_revision when the ledger has moved on' });
+  for (const i of [0, 1]) k.tell({ x: (i * 2 - 1) * HOME, ...seen(-42, 58), w: 88, h: 120, name: `Job ${i + 1}`, plain: 'A job that wants to publish its model as the next revision.', exact: 'promote(expected_revision): a compare-and-swap' });
+  k.tell({ x: 0, ...seen(TOP + BODY / 2 + 6, 52), w: W, h: 14, name: 'Red teeth', plain: 'The teeth are set by the plate below. Only a block cut for this revision fits.', exact: 'Each row stores the SHA-256 hash of the row before it' });
+  k.tell({ x: 0, ...seen(-28, 52), w: W, h: 66, name: 'The ledger', plain: 'All revisions so far. Changing an old one breaks the chain after it.', exact: 'A hash-chained audit log that can be verified' });
+  k.tell({ x: 0, ...seen(baseY, FRONT), w: BASE_W * 2, h: BASE - FOOT, name: 'Counter', plain: 'The current revision. Every promotion has to start from it.', exact: 'It moves by one with each promotion or rollback that succeeds' });
+  k.tell({ x: 0, ...seen(RACK + 2, 50), w: 290, h: 16, name: 'Rack', plain: 'Rail for the two carriages that bring the blocks.', exact: 'A recorded race of four promoters has exactly one winner' });
+  for (const d of [-1, 1]) k.tell({ x: d * (SCREW.x + 2), ...seen(-14, 40), w: 14, h: 92, name: 'Lead screw', plain: 'Two coupled screws that lower the ledger by one plate.', exact: 'Keeps the top plate at a constant height' });
+  const blockIs = k.tell({ x: 0, ...seen(SEAT, 52), w: W, h: BODY + 4, name: 'Next block', plain: 'The model to promote, cut for the revision its job has read.', exact: 'Refused with stale_revision when the ledger has moved on' });
 
   let settled = false;
   let started = false;

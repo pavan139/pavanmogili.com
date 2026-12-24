@@ -274,26 +274,26 @@ function build(k: Kit): Rig {
     signs.show(X.length, c < AT.copy + HOP ? '' : c < won - 0.2 ? 'open' : 'counts');
     k.say(
       c < AT.copy + 0.5
-        ? 'The network breaks: two servers here, three over there.'
+        ? 'Network partition: two servers on one side, three on the other.'
         : c < AT.elect + 0.4
-          ? 'Only two of five have the red entry, so it does not count.'
+          ? 'The red entry is on two of five servers, so it cannot commit.'
           : c < AT.heal + 0.4
             ? c < won - 0.4
-              ? 'The other three choose a leader, which writes its own entry.'
-              : 'Three of five have the entry of the new leader, so it counts.'
-            : 'The network is whole again, and the red entry gives way.',
+              ? 'The majority elects a new leader, which appends its own entry.'
+              : 'Three of five servers have it, so the new entry is committed.'
+            : 'The partition heals, and the uncommitted red entry is overwritten.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: (X[0] + X[1]) / 2, y: -9, z: 24, w: 90, h: 76, name: 'Two servers', plain: 'Cut off from the rest, they can write an entry, but never make it count.', exact: 'minority partition: accepted, never committed' });
-  k.tell({ x: X[3], y: -9, z: 24, w: 136, h: 76, name: 'Three servers', plain: 'More than half of the five. What they agree on stays.', exact: 'majority of 2f + 1 servers: f + 1 = 3, f = 2' });
-  k.tell({ x: -46, y: LINE.y, z: 48, w: 236, h: 18, name: 'Network', plain: 'Messages run along this line from the leader to the others. The small ones only say that it is still there.', exact: 'AppendEntries, from the leader to each follower' });
-  k.tell({ x: GATE.x + 5, y: LINE.y + 16, z: 46, w: 34, h: 66, name: 'Network break', plain: 'Pushed down, this block stops every message between the two sides.', exact: 'network partition, 2 | 3' });
-  k.tell({ x: -46, y: 78, z: 26, w: 250, h: 26, name: 'Red cable', plain: 'Every server that takes the red entry pulls it in by the same length.', exact: 'a cable adder: lift = sum of the slides' });
-  k.tell({ x: -46, y: -78, z: 26, w: 250, h: 26, name: 'Steel cable', plain: 'It counts the servers that have the other entry in the same way.', exact: 'one entry per log index on each server' });
-  k.tell({ x: SCALE.mid, y: (mark(0) + mark(5)) / 2, z: 24, w: SCALE.wide, h: mark(5) - mark(0) + 34, name: 'The count', plain: 'Each weight shows how many servers have its entry. Three is the line to pass.', exact: 'commit when matchIndex reaches 3 of 5, in the current term' });
-  k.tell({ x: SCALE.mid, y: -105, z: 17, w: SCALE.wide, h: 20, name: 'Entry', plain: 'Open until three of the five servers have it. From then on it counts.', exact: 'open: accepted by a leader; counts: committed' });
+  k.tell({ x: (X[0] + X[1]) / 2, y: -9, z: 24, w: 90, h: 76, name: 'Two servers', plain: 'Cut off from the majority. They can append an entry but never commit it.', exact: 'minority partition: accepted, never committed' });
+  k.tell({ x: X[3], y: -9, z: 24, w: 136, h: 76, name: 'Three servers', plain: 'Three of five servers. What they agree on is committed.', exact: 'majority of 2f + 1 servers: f + 1 = 3, f = 2' });
+  k.tell({ x: -46, y: LINE.y, z: 48, w: 236, h: 18, name: 'Network', plain: 'Messages from the leader to its followers. The small ones are heartbeats.', exact: 'AppendEntries, from the leader to each follower' });
+  k.tell({ x: GATE.x + 5, y: LINE.y + 16, z: 46, w: 34, h: 66, name: 'Network break', plain: 'While it is down, no message crosses between the two sides.', exact: 'network partition, 2 | 3' });
+  k.tell({ x: -46, y: 78, z: 26, w: 250, h: 26, name: 'Red cable', plain: 'Each server that stores the red entry pulls the cable by the same length.', exact: 'a cable adder: lift = sum of the slides' });
+  k.tell({ x: -46, y: -78, z: 26, w: 250, h: 26, name: 'Steel cable', plain: 'Counts the servers that have the other entry, the same way.', exact: 'one entry per log index on each server' });
+  k.tell({ x: SCALE.mid, y: (mark(0) + mark(5)) / 2, z: 24, w: SCALE.wide, h: mark(5) - mark(0) + 34, name: 'The count', plain: 'Each weight shows how many servers have its entry. It takes three to commit.', exact: 'commit when matchIndex reaches 3 of 5, in the current term' });
+  k.tell({ x: SCALE.mid, y: -105, z: 17, w: SCALE.wide, h: 20, name: 'Entry', plain: 'Open until three of the five servers have it. Then it is committed.', exact: 'open: accepted by a leader; counts: committed' });
 
   signs.step(0, true);
   const clock = new Round(AT.end);

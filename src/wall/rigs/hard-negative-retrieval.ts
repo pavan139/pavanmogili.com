@@ -197,14 +197,14 @@ function build(k: Kit): Rig {
   });
 
   // ------------------------------------------------------------------ what they are, for whoever points at them
-  k.tell({ x: C.x, y: C.y, z: camZ + 10, w: 78, h: 78, name: 'Cam', plain: 'One half of its edge is high. Each step brings that under one more rod.', exact: `${STEP / RAD} degrees a step, one turn a round` });
-  k.tell({ x: C.x, y: C.y, z: camZ + 30, w: 34, h: 34, name: 'The query', plain: 'What is being searched for. Its arm goes to the nearest cluster first.', exact: 'Clusters ranked by centroid, nearest probed first' });
-  const nearest = k.tell({ x: cups[0]!.x, y: cups[0]!.y, z: CUP.top, w: 44, h: 44, name: 'One cluster', plain: 'Documents with a similar meaning lie together, so most of them can be skipped.', exact: 'Spherical k-means++, 96 documents in 8 clusters' });
+  k.tell({ x: C.x, y: C.y, z: camZ + 10, w: 78, h: 78, name: 'Cam', plain: 'Each step of the cam lifts one more rod and opens one more cluster.', exact: `${STEP / RAD} degrees a step, one turn a round` });
+  k.tell({ x: C.x, y: C.y, z: camZ + 30, w: 34, h: 34, name: 'The query', plain: 'The search query. Its arm goes to the nearest cluster first.', exact: 'Clusters ranked by centroid, nearest probed first' });
+  const nearest = k.tell({ x: cups[0]!.x, y: cups[0]!.y, z: CUP.top, w: 44, h: 44, name: 'One cluster', plain: 'Similar documents are grouped, so most clusters can be skipped.', exact: 'Spherical k-means++, 96 documents in 8 clusters' });
   const facts = [
-    ['Clusters open', 'How many of the eight groups the search looks into.', 'Probes: 1, 2 and 8 were measured'],
-    ['Documents scored', 'How many documents may be compared word by word, at the most.', 'Candidate limit; exact MaxSim reranking'],
-    ['Top five found', 'How much of the full search’s top five is found. It does not say the answers are right.', 'Agreement recall@5 with exhaustive MaxSim'],
-    ['Comparisons', 'How many pairs of words are compared for one query, on average.', 'Mean token dot products: 482.9, 2,066.3, 3,836'],
+    ['Clusters open', 'Number of clusters searched, out of eight.', 'Probes: 1, 2 and 8 were measured'],
+    ['Documents scored', 'Maximum number of documents reranked token by token.', 'Candidate limit; exact MaxSim reranking'],
+    ['Top five found', 'Share of the exact top five that was found. It does not measure relevance.', 'Agreement recall@5 with exhaustive MaxSim'],
+    ['Comparisons', 'Token pairs compared per query, on average.', 'Mean token dot products: 482.9, 2,066.3, 3,836'],
   ] as const;
   facts.forEach(([name, plain, exact], i) => k.tell({ x: cells[i]!.x, y: cells[i]!.y + 5, z: DECK + 18, w: wide, h: 30, name, plain, exact }));
 
@@ -256,9 +256,9 @@ function build(k: Kit): Rig {
     flips.step(f.dt, all);
     // (one line for each row of the table)
     if (closing) return;
-    if (open === 1) k.say('One cluster searched finds 3.7 of the five best matches on average.');
-    else if (open === 2) k.say('Two clusters find 4.6 of the five, for about four times the work.');
-    else if (open === CLUSTERS) k.say('With all eight open nothing is skipped, and it takes the most work.');
+    if (open === 1) k.say('One probe finds 3.7 of the exact top five on average.');
+    else if (open === 2) k.say('Two probes find 4.6 of five, with about four times the dot products.');
+    else if (open === CLUSTERS) k.say('Eight probes cover every cluster, which is the same as an exact search.');
   }
 
   flips.show(0, `0 of ${CLUSTERS}`).step(0, true);

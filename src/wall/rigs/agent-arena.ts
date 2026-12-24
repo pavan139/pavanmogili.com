@@ -630,20 +630,20 @@ function build(k: Kit): Rig {
     wallIs.x = MAPS[0] + (placed >= 0 ? colX(placed) : at.x.now);
 
     const [mine, other] = boards.map((b) => b.plan.work.length);
-    if (about === 'wall') k.say(across ? 'A new wall is on its way, and it will stand across the route.' : 'A new wall is on its way, to a cell beside the route.');
-    else if (about === 'search' && !all) k.say('D* Lite repairs what the wall changed. The other one starts anew.');
-    else if (!boards[0]!.plan.route.length) k.say('This wall closes the last way. Both planners find no route.');
-    else k.say(`Both routes are equally long, for ${mine} cell${mine === 1 ? '' : 's'} against ${other}.`);
+    if (about === 'wall') k.say(across ? 'A new wall blocks the current route, so both planners replan.' : 'A new wall lands next to the route. Both planners replan anyway.');
+    else if (about === 'search' && !all) k.say('D* Lite reuses its last search. Breadth-first runs the whole search again.');
+    else if (!boards[0]!.plan.route.length) k.say('This wall closes the last path, so both planners return no route.');
+    else k.say(`Same path length. Cells expanded: ${mine} by D* Lite, ${other} by breadth-first.`);
     counts.step(f.dt, all);
   }
 
   // ------------------------------------------------------------------ what each part is
   const spot = (x: number, y: number, z: number, w: number, h: number) => ({ x, y: onPage(y, z)[0], z: onPage(y, z)[1], w, h });
-  k.tell({ ...spot(MAPS[0], 0, KEPT, FIELD, FIELD * 0.94), name: 'D* Lite', plain: 'It keeps what it knows and repairs only the part that the new wall changed.', exact: 'Incremental search that keeps g and rhs for every cell' });
-  k.tell({ ...spot(MAPS[1], 0, KEPT, FIELD, FIELD * 0.94), name: 'Breadth-first', plain: 'It forgets everything and searches the whole map again, step by step.', exact: 'Both agree in all 156 saved cases, 30 of them without a route' });
-  MAPS.forEach((x, i) => k.tell({ x, y: mid, z: face, w: FIELD, h: PANEL, name: 'Counter', plain: 'How many cells this planner had to work through after the new wall.', exact: i ? 'But D* Lite checked more edges: 102,522 against 52,268' : 'Saved test, 156 repairs: 5,108 cells against 13,193' }));
-  const beamIs = k.tell({ ...spot(0, PARK, SHAFT, DESK_W, 22), name: 'Gantry', plain: 'It sets the same new wall on both maps at the same moment.', exact: 'Rack and pinion for one way, a lead screw for the other' });
-  const wallIs = k.tell({ ...spot(MAPS[0], PARK, SHAFT, 20, 26), name: 'New wall', plain: 'The world has changed. A tap on a free cell puts the wall there.', exact: 'One changed cell; both planners get the same map' });
+  k.tell({ ...spot(MAPS[0], 0, KEPT, FIELD, FIELD * 0.94), name: 'D* Lite', plain: 'Reuses the last search and updates only the cells that the new wall affects.', exact: 'Incremental search that keeps g and rhs for every cell' });
+  k.tell({ ...spot(MAPS[1], 0, KEPT, FIELD, FIELD * 0.94), name: 'Breadth-first', plain: 'Searches the whole map again after every change.', exact: 'Both agree in all 156 saved cases, 30 of them without a route' });
+  MAPS.forEach((x, i) => k.tell({ x, y: mid, z: face, w: FIELD, h: PANEL, name: 'Counter', plain: 'Cells this planner had to expand to replan.', exact: i ? 'But D* Lite checked more edges: 102,522 against 52,268' : 'Saved test, 156 repairs: 5,108 cells against 13,193' }));
+  const beamIs = k.tell({ ...spot(0, PARK, SHAFT, DESK_W, 22), name: 'Gantry', plain: 'Places the same wall on both maps at the same time.', exact: 'Rack and pinion for one way, a lead screw for the other' });
+  const wallIs = k.tell({ ...spot(MAPS[0], PARK, SHAFT, 20, 26), name: 'New wall', plain: 'A new obstacle. Tap any free cell to place it there.', exact: 'One changed cell; both planners get the same map' });
 
   /** the next of the walls in SITES */
   const another = () => SITES[(site = (site + 1) % SITES.length)]!;
@@ -676,4 +676,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.s, pace: 2, begin: 0.5, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.5, reach: [178, 106], build } satisfies RigModule;
