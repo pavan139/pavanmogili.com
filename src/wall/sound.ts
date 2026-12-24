@@ -1,10 +1,10 @@
 /**
  * The sound of the page, fetched when somebody asks for it. It listens to the instruments in the
- * window (ear.ts), looks up what their parts are heard as (foley.ts), gives each contact its note,
- * and lets a few of them be played (voice.ts).
+ * window (ear.ts), looks up what their parts are heard as (foley.ts), and lets a few of them be
+ * played (voice.ts).
  *
- * A few: one or two a second at the most, so each can ring out. The instrument in the middle of
- * the window, or under the pointer, is in front, and the ones around it are faint. What an
+ * A few: one or two a second at the most, with silence between them. The instrument in the middle
+ * of the window, or under the pointer, is in front, and the ones around it are faint. What an
  * instrument is about comes first, and small things keep out of its way. Whatever repeats itself
  * gets softer and is left out now and then, so there are phrases and rests and never a clock. And
  * while the page is scrolled the instruments keep still: only the lift in the margin is heard.
@@ -12,12 +12,12 @@
 // (with their endings, because the tests run this file as it is)
 import { CROWD, Ear, type Hit, type Solid } from './ear.ts';
 import { type Heard, SILENT, askedBy, bedOf, heardAs } from './foley.ts';
-import { type Contact, type Thing, thingOf } from './takes.ts';
+import { type Contact, type Thing, note, unpack } from './takes.ts';
 import { Voice } from './voice.ts';
 
 /**
- * Nearly everything is heard because it moves. But a tune, or a thing that touches something while
- * all of it swings, cannot be left to that. For these an instrument asks itself, in the picture in
+ * Nearly everything is heard because it moves. But a few notes, or a thing that touches something
+ * while all of it swings, cannot be left to that. For these an instrument asks itself, in the picture in
  * which it touches:
  *
  *     this.kit.note?.(3, x, y);
@@ -56,14 +56,14 @@ export interface View {
 }
 
 /** contacts a second in the long run, and how many of them can come close together */
-const RATE = 1.25;
-const ONCE = 2.5;
+const RATE = 1.5;
+const ONCE = 3;
 /** a detail is only played when there is this much room left for it */
 const ROOM = 1.7;
 /** and not within this time after something that matters, in seconds */
-const HUSH = 0.25;
+const HUSH = 0.18;
 /** what was just heard is fresh again after about this many seconds */
-const FRESH = 3;
+const FRESH = 2.5;
 /** Things that land close on each other die away, instead of hammering: each one is softer by so
     many dB for every one that was heard within about this many seconds before it. */
 const CLOSE = { within: 0.4, db: -2.5 };
@@ -86,37 +86,30 @@ const ASIDE = 0.4;
 /** The page runs past at so many px a second: the instruments are half as loud, and it takes them
     so many seconds to begin again once it stands. */
 const PASSING = 420;
-const AGAIN = 0.7;
+const AGAIN = 0.4;
 /** One leans in to listen: from left to right an instrument takes at least this share of the window. */
 const WIDE = 0.6;
 
 /** How loud what was asked for is, in dB: a note, and a thing. */
-const NOTES = -1;
+const NOTES = 0;
 const THING = 0;
 const gain = (db: number): number => 10 ** (db / 20);
 /** what is softer than this is not worth the trouble */
 const FAINT = gain(-44);
 
-/** Which of its notes, by its place from left (-1) to right (1): what is further right is higher. */
-function noteOf(thing: Thing, x: number, stray = 0): number {
-  const { from, to } = thingOf(thing);
-  return Math.max(from, Math.min(to, Math.round(from + (to - from) * (0.5 + x * 0.42) + stray)));
-}
-
 /** What to play for a note that was asked for: a tongue of steel, or the thing itself. */
 function asked(name: string, what: number | Thing): Contact {
-  const usual = { size: 40, soft: false, firm: 0.3 };
-  if (typeof what === 'string') return { ...usual, thing: what, bed: bedOf(name), step: noteOf(what, 0) };
-  return { ...usual, thing: 'tongue', bed: 'chest', step: what };
+  const usual = { size: 40, soft: false, firm: 0.3, higher: 0 };
+  if (typeof what === 'string') return { ...usual, thing: what, bed: bedOf(name) };
+  return { ...usual, thing: 'tongue', bed: 'chest', higher: note(what) };
 }
 
 /** What is kept of an instrument while it is near. */
 interface Listened {
   ear: Ear;
   near: number;
-  /** how often each thing was heard lately, and its last note */
+  /** how often each thing was heard lately */
   tired: Map<Thing, number>;
-  last: number;
   /** teeth that went by, and when the next one can be heard */
   teeth: number;
   tick: number;
@@ -132,9 +125,8 @@ interface Wanted {
   hit: Hit;
   as: Heard;
   from: Listened;
-  /** from left to right: in the window, and in its instrument */
+  /** from left to right in the window */
   x: number;
-  at: number;
   near: number;
   weight: number;
 }
@@ -155,10 +147,12 @@ export class Sound {
   private still = 1;
   private marked = 0;
 
-  constructor(ctx: BaseAudioContext) {
+  /** `recordings` is the file that all of it is made of, src/generated/recordings.bin. */
+  constructor(ctx: BaseAudioContext, recordings: ArrayBuffer) {
     this.ctx = ctx;
+    unpack(recordings);
     this.voice = new Voice(ctx);
-    for (const what of ['down', 'up'] as const) this.voice.prepare(touchOf(what, 0));
+    for (const what of ['down', 'up'] as const) this.voice.prepare(touchOf(what));
   }
 
   /** On, or off (it goes out softly). */
@@ -201,11 +195,10 @@ export class Sound {
       // (what an instrument asks for itself is a tune, and a tune goes on while the page is moved)
       for (const { what, x, force } of e.asked) voice.strike(asked(n.name, what), across(x * scale), e.near * gain(typeof what === 'number' ? NOTES : THING) * force, 1, now + 0.004);
       e.asked.length = 0;
-      // what has begun to move is going to be heard: time to work out its sound, in all its notes
+      // what has begun to move is going to be heard: time to work out its sound
       for (const f of e.ear.fresh) {
         const { thing, bed, loud } = heardAs(n.name, f);
-        const { from, to } = thingOf(thing);
-        if (loud > SILENT) for (let step = from; step <= to; step++) voice.prepare({ thing, bed, size: f.size, soft: f.shape !== 'gear', firm: 0.3, step });
+        if (loud > SILENT) voice.prepare({ thing, bed, size: f.size, soft: f.shape !== 'gear', firm: 0.3, higher: 0 });
       }
       for (const hit of hits) {
         // what lies outside of the window is not heard
@@ -214,7 +207,7 @@ export class Sound {
         if (near < 0.03) continue;
         const as = heardAs(n.name, hit);
         if (as.loud <= SILENT) continue;
-        const w: Wanted = { hit, as, from: e, x: across(hit.x), at: Math.max(-1, Math.min(1, hit.x / (n.w / 2))), near, weight: near * gain(as.loud) * (0.2 + hit.force) };
+        const w: Wanted = { hit, as, from: e, x: across(hit.x), near, weight: near * gain(as.loud) * (0.2 + hit.force) };
         if (hit.shape === 'gear') this.tooth(w, now);
         else if (hit.crowd > CROWD) this.oneOfMany(w, now);
         else wanted.push(w);
@@ -227,7 +220,7 @@ export class Sound {
 
   /** An instrument that has come near for the first time. */
   private meet(n: Near): Listened {
-    const e: Listened = { ear: new Ear(n.kit.solids, n.kit.scale, n.kit.small), near: 0, tired: new Map(), last: NaN, teeth: 0, tick: 0, closer: 0, heard: EVEN.much, level: 1, asked: [] };
+    const e: Listened = { ear: new Ear(n.kit.solids, n.kit.scale, n.kit.small), near: 0, tired: new Map(), teeth: 0, tick: 0, closer: 0, heard: EVEN.much, level: 1, asked: [] };
     this.known.set(n.kit, e);
     n.kit.note = (what, x, _y, force = 1) => void (this.on && e.asked.push({ what, x, force }));
     // (what is asked for must not be late, so all of it is worked out ahead)
@@ -248,7 +241,7 @@ export class Sound {
     const loud = as.loud - tired * 1.2 + this.just * CLOSE.db + (Math.random() - 0.5) * 2 - (last ? 5 : 0);
     // (a detail hardly takes anything away from what comes after it)
     this.just += gain(Math.min(0, as.loud));
-    // two that land in the same picture are played one after the other, like a chord on a harp
+    // two that land in the same picture are played one after the other
     this.play(w, near * gain(loud) * force, now + 0.004 + (last ? 0.05 + Math.random() * 0.06 : 0));
     return true;
   }
@@ -258,15 +251,10 @@ export class Sound {
     this.left--;
     e.tired.set(as.thing, (e.tired.get(as.thing) ?? 0) + 1);
     if (loud < FAINT) return;
-    // no note comes twice in a row
-    let step = noteOf(as.thing, w.at, (Math.random() - 0.5) * 2.4);
-    const { from, to } = thingOf(as.thing);
-    if (step === e.last && to > from) step += step === to ? -1 : step === from ? 1 : Math.random() < 0.5 ? 1 : -1;
-    e.last = step;
     // (counted as if it was heard from up close: what is far away does not get louder for it)
     e.heard += (loud / near) ** 2;
     const firm = hit.soft ? hit.force * 2.2 : 0.3 + hit.force * 0.7;
-    this.voice.strike({ thing: as.thing, bed: as.bed, size: hit.size, soft: hit.soft, firm, step }, w.x, loud * e.level, near * (0.5 + 0.5 * firm), at);
+    this.voice.strike({ thing: as.thing, bed: as.bed, size: hit.size, soft: hit.soft, firm, higher: 0 }, w.x, loud * e.level, near * (0.5 + 0.5 * firm), at);
   }
 
   /** A tooth goes by. No two of a wheel are cut quite alike, they come and go as it turns (it never
@@ -280,8 +268,7 @@ export class Sound {
     const whir = WHIR.db * Math.max(0, Math.min(1, (hit.crowd - WHIR.from) / (WHIR.to - WHIR.from)));
     const loud = near * gain(as.loud + cut + whir - tired * 1.5);
     if (loud < FAINT) return;
-    const { from, to } = thingOf(as.thing);
-    this.voice.strike({ ...as, size: hit.size, soft: false, firm: 0.3, step: from + (e.teeth % (to - from + 1)) }, x, loud, near * 0.4, now + 0.004 + hit.late);
+    this.voice.strike({ thing: as.thing, bed: as.bed, size: hit.size, soft: false, firm: 0.3, higher: 0 }, x, loud, near * 0.4, now + 0.004 + hit.late);
   }
 
   /** One of a great many. All of them together would be a rustle, so it is one now and then. */
@@ -298,21 +285,17 @@ export class Sound {
       if (now < this.marked) return;
       this.marked = now + 0.09;
     }
-    this.voice.strike(touchOf(what, x), x, gain(TOUCH[what].loud), 0.7, now + 0.002, 2);
+    this.voice.strike(touchOf(what), x, gain(TOUCH[what].loud), 0.7, now + 0.002, 2);
     this.voice.hurry();
   }
 }
 
 /** A key goes down or comes up, a slider passes a mark, a letter of a heading is pushed in. */
 export type Touch = 'down' | 'up' | 'mark' | 'letter';
-/** The letters of a heading and the marks of a slider are played like an instrument, low to high. */
-const TOUCH: Record<Touch, { loud: number; thing: Thing; soft: boolean; size: number }> = {
-  down: { loud: -4, thing: 'key', soft: false, size: 46 },
-  up: { loud: -15, thing: 'key', soft: true, size: 18 },
-  mark: { loud: -11, thing: 'tine', soft: false, size: 17 },
-  letter: { loud: -3, thing: 'tongue', soft: false, size: 64 },
+const TOUCH: Record<Touch, { loud: number; thing: Thing }> = {
+  down: { loud: 1, thing: 'key' },
+  up: { loud: -6, thing: 'lift' },
+  mark: { loud: -9, thing: 'tine' },
+  letter: { loud: -5, thing: 'type' },
 };
-function touchOf(what: Touch, x: number): Contact {
-  const { thing, soft, size } = TOUCH[what];
-  return { thing, soft, size, bed: 'leather', firm: 0.3, step: noteOf(thing, x) };
-}
+const touchOf = (what: Touch): Contact => ({ thing: TOUCH[what].thing, bed: 'leather', size: 40, soft: false, firm: 0.3, higher: 0 });

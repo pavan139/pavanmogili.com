@@ -119,6 +119,14 @@ function ask(): void {
   }
   offer.hidden = false;
   wall.add(offer, 'offer');
+  wall.expectSound();
+}
+
+// On a phone the open test case would fill two windows with words: there it opens when it is asked for
+const example = document.querySelector<HTMLDetailsElement>('#plandesk-demo details');
+if (example && innerWidth < 640 && location.hash !== '#plandesk-demo') {
+  example.open = false;
+  document.querySelector('[href="#plandesk-demo"]')?.addEventListener('click', () => (example.open = true));
 }
 
 // The wall. The first paint belongs to the words: nothing 3D is fetched until the browser has
@@ -165,21 +173,22 @@ async function solid(canvas: HTMLCanvasElement): Promise<void> {
   if (sound && 'AudioContext' in window) sound.hidden = false;
   if (pinned) Object.assign(window, { wall }); // for the tests
   // once the page has been seen as it is
-  if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 1200);
+  if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 800);
 }
 
 /** seconds in which somebody looks at the page and nothing is drawn yet: after this many, it stays flat */
 const PATIENCE = 20;
 let late = 0;
 /** ms after which a slow line or a slow machine gets a small picture of the first instrument */
-const LATE = 1600;
+const LATE = 900;
 /** A picture stands in for the first instrument until it is there itself (see .sketch in page.css). */
 function sketch(): void {
   const slot = document.querySelector<HTMLElement>('[data-sketch]');
   const over = () => !slot || slot.classList.contains('is-built') || html.classList.contains('is-flat');
   const look = () => {
-    // (on a phone it begins below the first window)
-    if (!over() && slot!.getBoundingClientRect().top > innerHeight * 0.8) return;
+    // (whoever comes in further down does not need it yet)
+    const at = slot?.getBoundingClientRect();
+    if (at && !over() && (at.top > innerHeight * 0.8 || at.bottom < 0)) return;
     removeEventListener('scroll', look);
     if (over()) return;
     const img = new Image();

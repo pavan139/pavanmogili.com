@@ -51,7 +51,7 @@ interface Fader {
 const UP = 11;
 const DOWN = 3.5;
 /** seconds a press takes to get there */
-const PRESS = 0.24;
+const PRESS = 0.16;
 const R = 7;
 const CAP = { ...M.white, m: 1, g: Grain.brushX };
 /** the metal and the print of each sort of key, by day and by night */
@@ -184,7 +184,7 @@ export class Keys {
         pitch: parseFloat(css.lineHeight),
         tx: (mark ? w.left + w.width / 2 : r.left + r.width / 2) - ox,
         mark,
-        up: old.get(el)?.up ?? new Spring(UP, UP, 420),
+        up: old.get(el)?.up ?? new Spring(UP, UP, 950),
         left: 0,
       };
     });
@@ -194,7 +194,7 @@ export class Keys {
       const el = e as HTMLInputElement;
       const r = el.getBoundingClientRect();
       const k = this.share(el);
-      return { el, x: r.left - ox, y: r.top - oy + r.height / 2, w: r.width, at: was.get(el) ?? new Spring(k, k, 900) };
+      return { el, x: r.left - ox, y: r.top - oy + r.height / 2, w: r.width, at: was.get(el) ?? new Spring(k, k, 2000) };
     });
     const n = this.keys.length;
     if (n && (!this.caps || this.caps.max < n)) {

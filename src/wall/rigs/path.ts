@@ -3,13 +3,20 @@
  * the present job. At each step stands a stack of trays, one more than at the step before: one,
  * two, three, and then four, as many as the model on the first screen has layers.
  *
- * What drives what: the page scrolls, and the motor at the left turns the lead screw between the
- * two guide bars. A nut in the red carriage runs along it, one lead per turn. Two gears hand the
- * turn on to the line shaft above. As the carriage comes near a step, the clutch of that step
+ * What drives what: the motor at the left never stops. Two equal screws lie between the guide bars
+ * and are geared to each other, so one always turns this way and the other one that way. A nut in
+ * the red carriage closes on the first, and it goes along the steps; it lets go and closes on the
+ * second, and it comes back. The gear case hands the turn on to the line shaft above as well. That
+ * one turns the fluted rod at the left of each stack, and the rod the cams under the keys, so they
+ * ripple all the time. As the carriage comes near a step, one of the two clutches of that step
  * closes: miter gears turn an upright screw, its nut pulls up a pair of lazy tongs, and they open
- * the stack evenly, tray by tray. The keys in the trays come up then, and ripple as the carriage
- * moves on; when it stands still, they stand still. Going back, everything runs the other way.
- * A click calls the carriage to the nearest step until the page moves.
+ * the stack evenly, tray by tray. The other clutch lets it down when the carriage has gone back.
+ * A click calls the carriage to the nearest step for a moment.
+ *
+ * On a narrow page the guide is longer than the window. There one screw turns to and fro, so that
+ * the carriage works where the reader looks. The line shaft has a worm at each step, which turns a
+ * wheel under the stack. A crank on the wheel moves a bar up and down, and that one turns the cams,
+ * so the keys make one wave with each turn of the wheel.
  *
  * The rig has no size of its own. page.css leaves room above each step on a wide page and to the
  * left of it on a narrow one (there the trays are fixed, for want of room), and the steps are
@@ -55,14 +62,22 @@ interface Pin {
 
 /** all shafts lie at this height over the wall */
 const AXIS = 17;
-/** both kinds of screw are steep ones with several threads, so that they turn calmly */
-const SCREW = { r: 4, lead: 56, starts: 4 };
-/** the lead screw of a narrow page, which is drawn smaller and has farther to go */
-const STEEP = { ...SCREW, lead: 110 };
-/** the upright screws */
-const LIFT = { r: 2.8, lead: 16, starts: 2 };
-/** the line shaft runs this far above the lead screw, and the gears that connect them have this many teeth */
-const SHAFT = { y: 24, r: 2.4, teeth: 16 };
+/** the two lead screws of a wide page, and how far from the middle of the guide they lie */
+const SCREW = { r: 3.8, lead: 32, y: 4.1 };
+/** the one of a narrow page, which is drawn smaller */
+const SINGLE = { r: 4.8, lead: 46, y: 0 };
+/** the upright screws: steep ones with several threads, so that they turn calmly */
+const LIFT = { r: 3.2, lead: 48, starts: 3 };
+/** the line shaft runs this far above the lead screw, and turns so far in a second */
+const SHAFT = { y: 24, r: 2.4, turn: 8.8 };
+/** (wide) the cams under the keys, and the fluted rods that turn them: so far in a second */
+const CAMS = 6.4;
+/** (narrow) the line shaft: how far it runs from the lead screw, and from the wall */
+const SIDE = { y: 20, z: 12, r: 1.9 };
+/** (narrow) The wheel under each stack: its middle from that of the foot, its teeth, how far out its
+    crank pin sits, how long the rod is, and how far it turns in a second. The bar that it moves runs
+    at `bar` from the middle. */
+const WHEEL = { x: -3.9, y: -40, teeth: 16, r: 21, starts: 4, crank: 8.5, rod: 45, bar: 24.4, z: 15, turn: 4.6 };
 /** the stacks stand this far above the lead screw */
 const BASE = 38;
 const CARRIAGE = { w: 56, h: 31, back: 10, front: 33 };
@@ -74,9 +89,23 @@ const TONGS = { long: 30, foot: TRAY.lift - TRAY.open / 2 };
 const PIN = { rows: 4, pitch: 6, low: 2.2, high: 10.5 };
 /** about how far apart the feet of the guide stand */
 const SPAN = 130;
-/** the carriage's top speed, in px a second: on a narrow page it has to keep up with the reader */
-const SPEED = { wide: 340, narrow: 480 };
-const TEETH = 12;
+/** The top speed of the carriage, in px a second: along the steps, and to keep up with the reader on a
+    narrow page. Where it passes a step it has this share of it. */
+const SPEED = { wide: 340, narrow: 215, most: 520 };
+const EASY = 0.5;
+/** (wide) it goes on past the last step by this much, and takes about so many seconds to turn round */
+const PAST = 96;
+const ROUND = 0.36;
+/** (wide) a stack opens from so many seconds before the carriage passes it to so many, and shuts so long after it came back past it */
+const OPEN = { from: 1.25, to: 0.08 };
+const SHUT = { from: 0.3, to: 1.5 };
+/** called by a click it hurries this much, and stays for so many seconds */
+const HURRY = 2;
+const STAY = 2;
+/** (narrow) the carriage keeps this far from the upper and the lower edge of the window */
+const HEAD = 112;
+const FOOT = 70;
+const TEETH = 8;
 /** how thick a nameplate is */
 const PLATE = 5;
 /** the keys lean back toward the dark, so they are a little less of a mirror than other steel */
@@ -116,8 +145,69 @@ function measure(k: Kit): Step[] {
   });
 }
 
+/** One round of the carriage on a wide page, in moments TICK seconds apart. */
+interface Course {
+  /** where it is at each of them */
+  at: Float32Array;
+  /** how long a round takes, in seconds, and when it passes each step on its way there and on its way back */
+  long: number;
+  there: number[];
+  back: number[];
+}
+const TICK = 1 / 120;
+
+/** Along the steps, a little slower where it passes one, to `far` and back to the first. */
+function course(stops: readonly number[], far: number): Course {
+  const first = stops[0]!;
+  let way: number[] = [];
+  for (let x = first; x < far; ) {
+    way.push(x);
+    x += SPEED.wide * mix(EASY, 1, ramp(0, 90, Math.min(...stops.map((s) => Math.abs(s - x))))) * TICK;
+  }
+  for (let x = far; x > first; x -= SPEED.wide * TICK) way.push(x);
+  // it turns round softly: each place becomes the mean of those before and after it, twice
+  const n = way.length;
+  const half = Math.round(ROUND / TICK / 2);
+  for (let k = 0; k < 2; k++) {
+    const was = way;
+    let sum = 0;
+    for (let i = -half; i <= half; i++) sum += was[(i + n) % n]!;
+    way = was.map((_, i) => {
+      const mean = sum / (half * 2 + 1);
+      sum += was[(i + half + 1) % n]! - was[(i - half + n) % n]!;
+      return mean;
+    });
+  }
+  const low = Math.min(...way);
+  const high = Math.max(...way);
+  const start = way.indexOf(low);
+  const at = Float32Array.from(way, (_, i) => first + ((way[(i + start) % n]! - low) / (high - low)) * (far - first));
+  /** the moment it passes a place, before or after it is at the far end */
+  const when = (s: number, d: -1 | 1): number => {
+    let i = at.indexOf(Math.max(...at));
+    while (i > 0 && i < n - 1 && at[i]! > s) i += d;
+    return i * TICK;
+  };
+  return { at, long: n * TICK, there: stops.map((s) => when(s, -1)), back: stops.map((s) => when(s, 1)) };
+}
+
+/** Where the carriage is at a moment of its round. */
+function placeAt({ at }: Course, t: number): number {
+  const i = t / TICK;
+  const j = Math.floor(i) % at.length;
+  return mix(at[j]!, at[(j + 1) % at.length]!, i - Math.floor(i));
+}
+
+/** The outline of a shaft with six flutes: what slides on it turns with it. */
+const fluted = (r: number): V2[] =>
+  Array.from({ length: 24 }, (_, i) => {
+    const a = ((i + 0.5) / 24) * TAU;
+    const q = i % 4 < 2 ? r : r * 0.7;
+    return [q * Math.cos(a), q * Math.sin(a)];
+  });
+
 /** A screw with several threads about z, from z = 0. */
-function screwed(b: Builder, { r, lead, starts }: typeof SCREW, long: number, step: number): void {
+function screwed(b: Builder, { r, lead, starts }: typeof LIFT, long: number, step: number): void {
   b.cyl(r * 0.74, long, M.rod, { segs: 10, bevel: 0 });
   for (let i = 0; i < starts; i++) b.helix(r * 0.74, r * 0.27, long, long / lead, M.rod, { phase: (i / starts) * TAU, step, radial: 4 });
 }
@@ -128,14 +218,8 @@ function miter(b: Builder, r: number, face: number): void {
   const mid = r - face / 2;
   for (let i = 0; i < TEETH; i++)
     b.in({ rot: [0, 0, (i / TEETH) * TAU] }, (q) =>
-      void q.in({ at: [mid, 0, -mid], rot: [0, Math.PI / 4, 0] }, (p) => p.prism(rrect(face * 1.3, ((Math.PI * r) / TEETH) * 0.86), r * 0.2, M.brass, { bevel: r * 0.07, crease: 100 })),
+      void q.in({ at: [mid, 0, -mid], rot: [0, Math.PI / 4, 0] }, (p) => p.prism(rrect(face * 1.3, ((Math.PI * r) / TEETH) * 0.84), r * 0.2, M.brass, { bevel: 0 })),
     );
-}
-
-/** An arm from the wall, its top at y = 0, that starts at `root` and holds a rod at x = 0 in its round end. */
-function arm(b: Builder, root: number, z: number): void {
-  const nose = sector(0, 6.5, 0, Math.PI, 0, z).slice(0, -1);
-  b.prism([[root, 0], [root, 4], [-6.5, 9], ...nose.reverse(), [6.5, 9], [7.5, 0]], 7, M.graphite, { rot: [Math.PI / 2, 0, 0], bevel: 0.8, back: true });
 }
 
 /** A tray around 0, `w` wide, its middle at height z. */
@@ -153,13 +237,13 @@ function build(k: Kit): Rig {
   const wide = last > 0 && steps[1]!.x > steps[0]!.x + 1;
 
   // ------------------------------------------------------------------ where things go
-  const far = eyeDistance(window.innerHeight);
+  const eye = eyeDistance(window.innerHeight);
   /** how far aside a thing at height z has to stand to be seen in front of x */
-  const lean = (x: number, z: number) => (-(x + (k.left - k.right) / 2) * z) / far;
+  const lean = (x: number, z: number) => (-(x + (k.left - k.right) / 2) * z) / eye;
   /** (narrow) the gap at the edge of the window, 5 px where the carriage appears */
   const edge = 5 + lean(-k.w / 2 - k.left, 24);
   const u = wide ? 1 : clamp((k.left + 36 - edge) / 84, 0.5, 0.8);
-  const lead = wide ? SCREW : STEEP;
+  const lead = wide ? SCREW : SINGLE;
   /** the line the lead screw runs along, and a place on it `s` px from the middle of the slot */
   const line = wide ? k.h / 2 - 84 : edge + 16 * u - k.w / 2 - k.left;
   const on = (s: number): V3 => (wide ? [s, line, 0] : [line, -s, 0]);
@@ -195,11 +279,17 @@ function build(k: Kit): Rig {
   /** half the distance between the guide bars, and where they and the screw begin */
   const bar = wide ? 11 : 8;
   const begin = from + (wide ? 46 : 0);
+  /** (wide) the axes of the upright screws and of the fluted rods, and the round of the carriage */
+  const axes = stands.map((p) => p.x + tongsX);
+  const posts = stands.map((p) => p.x + guideX * u);
+  const far = wide ? Math.min(end + PAST, to - 40) : end;
+  const trip = wide ? course(stops, far) : null;
   k.still.in(along, (b) => {
     for (const d of [-1, 1]) b.rod([begin, d * bar, AXIS], [to, d * bar, AXIS], 2.7, M.rod, { segs: 14 });
     for (const x of [begin + 2, to - 2]) {
-      b.slab(6, wide ? 34 : 25, 27, M.graphite, { at: [x, 0, 0], r: 2.5, bevel: 1.2 });
-      b.cyl(6.4, 7.6, M.brass, { at: [x - 3.8, 0, AXIS], rot: LYING, bore: SCREW.r, segs: 18, bevel: 0.5, back: true });
+      b.slab(6, wide ? 34 : 38, 27, M.graphite, { at: [x, wide ? 0 : 6.5, 0], r: 2.5, bevel: 1.2 });
+      if (wide) b.box(7.6, 17, 9.4, M.brass, { at: [x, 0, AXIS], bevel: 0.8 });
+      else b.cyl(6.4, 7.6, M.brass, { at: [x - 3.8, 0, AXIS], rot: LYING, bore: lead.r, segs: 18, bevel: 0.5, back: true });
     }
     const foot = (x: number) => {
       b.slab(14, bar * 2 + 9, 3, M.graphite, { at: [x, 0, 0], r: 2.5, bevel: 0.8 });
@@ -218,16 +308,22 @@ function build(k: Kit): Rig {
     }
     motor(b, 26, 29, { at: [from + 30, 0, AXIS - 13], shaft: 4 });
     for (const d of [-1, 1]) b.box(5, 5, AXIS - 13, M.graphite, { at: [from + (d > 0 ? 25 : 6), 0, (AXIS - 13) / 2], bevel: 0 });
-    b.rod([from + 33, SHAFT.y, AXIS], [to, SHAFT.y, AXIS], SHAFT.r, M.rod, { segs: 12 });
+    // the case with the gears that connect the motor, the screw, and the line shaft
+    const deck = begin - 8.5;
+    b.slab(12, 52, 30, M.black, { at: [deck, 10, 0], r: 2.5, bevel: 1.2 });
+    for (const y of [-12, 32]) b.screw(deck, y, 30, 2, M.steel);
+    b.cyl(4.2, 16, M.brass, { at: [deck - 8, SHAFT.y, AXIS], rot: LYING, segs: 16, bevel: 0.5, back: true });
+    b.rod([posts[0]! - 12, SHAFT.y, AXIS], [to, SHAFT.y, AXIS], SHAFT.r, M.rod, { segs: 12 });
     pillow(b, to - 8, SHAFT.y, 0, SHAFT.r, AXIS, { deep: 8 });
     const all = Math.round((to - begin) / SPAN);
     for (let i = 0; i < all; i++) {
       const x = begin + 24 + i * SPAN;
       foot(x);
-      // (every other foot has a bearing for the line shaft, which keeps clear of the gears)
+      // (every other foot has a bearing for the line shaft, which keeps clear of what sits on it)
       if (i % 2) continue;
-      const near = stops.reduce((best, s) => (Math.abs(s + tongsX - x) < Math.abs(best + tongsX - x) ? s : best), first) + tongsX;
-      pillow(b, Math.abs(near - x) < 24 ? near + (x < near ? -24 : 24) : x, SHAFT.y, 0, SHAFT.r, AXIS, { deep: 8 });
+      const near = [...axes, ...posts].reduce((best, s) => (Math.abs(s - x) < Math.abs(best - x) ? s : best));
+      const clear = axes.includes(near) ? 32 : 17;
+      pillow(b, Math.abs(near - x) < clear ? near + (x < near ? -clear : clear) : x, SHAFT.y, 0, SHAFT.r, AXIS, { deep: 8 });
     }
     // the scale along which the carriage goes
     b.slab(to - begin - 8, 8, 4, M.steel, { at: [(begin + 8 + to) / 2, -22, 0], r: 1, bevel: 0.7 });
@@ -237,9 +333,19 @@ function build(k: Kit): Rig {
   stands.forEach(({ x, y }, i) =>
     k.still.in({ at: [x, y, 0], scale: u }, (b) => {
       const top = hang(i, 1) + 15;
-      b.in({ at: [guideX, 0, 0] }, () => arm(b, wide ? -7.5 : -22, guideZ));
-      b.rod([guideX, -3, guideZ], [guideX, top, guideZ], 2.2, M.rod, { segs: 12 });
-      b.rod([guideX, top - 2, guideZ], [guideX, top + 2, guideZ], 3.4, M.ink, { segs: 14 });
+      if (wide) {
+        // the miter gears between the line shaft and the fluted rod run in a case of their own
+        b.slab(16, 19, 37, M.black, { at: [guideX, SHAFT.y - BASE + 2.5, 0], r: 2.5, bevel: 1.1 });
+        for (const y of [-6, 6]) b.screw(guideX, SHAFT.y - BASE + 2.5 + y, 37, 1.6, M.steel);
+        b.cyl(4, 19, M.brass, { at: [guideX - 9.5, SHAFT.y - BASE, AXIS], rot: LYING, segs: 16, bevel: 0.5, back: true });
+        b.cyl(4.8, 3, M.brass, { at: [guideX, -2.4, guideZ], rot: [-Math.PI / 2, 0, 0], segs: 16, bevel: 0.6 });
+      } else {
+        // the bearing of the line shaft, on which the rod of the stack stands, and that of the wheel
+        b.slab(12, 12, 28, M.black, { at: [guideX + 0.8, -7, 0], r: 2, bevel: 1 });
+        b.cyl(4.4, 3, M.brass, { at: [guideX, -1.4, guideZ], rot: [-Math.PI / 2, 0, 0], segs: 14, bevel: 0.5 });
+        b.cyl(6, 8, M.black, { at: [WHEEL.x, WHEEL.y, 0], segs: 14, bevel: 0 });
+      }
+      b.rod([guideX, top - 2, guideZ], [guideX, top + 2, guideZ], 3.6, M.ink, { segs: 14 });
       if (wide) {
         // the bridge that carries the upright screw, and in which the lowest joints of the tongs slide
         const { foot } = TONGS;
@@ -251,6 +357,8 @@ function build(k: Kit): Rig {
         for (let l = 0; l <= i; l++) {
           b.in({ at: [0, hang(l, 1), 0] }, () => tray(b, trayW, trayZ));
           b.box(8, 7, 9, M.ink, { at: [guideX, hang(l, 1) + 5, guideZ], bevel: 0.8 });
+          // the guide of the bar
+          b.box(7, 6, 10, M.ink, { at: [WHEEL.bar - 0.6, hang(l, 1) + 3, WHEEL.z], bevel: 0.8 });
         }
     }),
   );
@@ -272,27 +380,73 @@ function build(k: Kit): Rig {
   guide.rotation.z = along.rot[2];
   guide.scale.setScalar(u);
   k.root.add(guide);
-  /** the lead screw and the gears that hand its turn on to the line shaft */
-  const screw = k.part(
+  /** the lead screws: two that turn against each other, or one that turns to and fro */
+  const screws = k.copies(
+    wide ? 2 : 1,
     (b) => {
-      b.in({ rot: LYING }, () => screwed(b, lead, to - begin, 8));
-      if (wide) b.gear({ teeth: SHAFT.teeth, r: SHAFT.y / 2, t: 6 }, M.steel, { at: [-10, 0, 0], rot: LYING, hubSurf: M.turned });
+      b.cyl(lead.r * 0.76, to - begin, M.ink, { rot: LYING, segs: 10, bevel: 0 });
+      b.thread(lead.r, lead.lead, to - begin, M.steel, { rot: LYING, segs: 10, deep: lead.r * 0.4 });
     },
-    { at: [begin, 0, AXIS] },
     guide,
   );
-  const second = wide ? k.part((b) => void b.gear({ teeth: SHAFT.teeth, r: SHAFT.y / 2, t: 6 }, M.brass, { rot: LYING, hubSurf: M.turned }), { at: [begin - 10, line + SHAFT.y, AXIS] }) : null;
+  /** the fluted rods, a unit long, and (narrow) after them the bars that the cranks move */
+  const rods = k.copies(steps.length * (wide ? 1 : 2), (b) => void b.prism(fluted(wide ? 3 : 2.6), 1, M.rod, { bevel: 0, crease: 20 }));
+  stands.forEach(({ x, y }, i) => {
+    for (const o of wide ? [i * 4] : [i * 4, (steps.length + i) * 4]) {
+      const isBar = o >= steps.length * 4;
+      rods.x[o] = u;
+      rods.z[o + 1] = -u;
+      rods.x[o + 1] = rods.x[o + 2] = rods.y[o + 1] = rods.z[o] = rods.z[o + 2] = 0;
+      rods.y[o + 2] = (hang(i, 1) + (isBar ? 24 : 18)) * u;
+      rods.x[o + 3] = x + (isBar ? WHEEL.bar : guideX) * u;
+      rods.y[o + 3] = y - 3 * u;
+      rods.z[o + 3] = (isBar ? WHEEL.z : guideZ) * u;
+    }
+  });
+  /** (narrow) from tooth to tooth of the wheels, and how far a turn of the line shaft takes them */
+  const tooth = (TAU * WHEEL.r) / WHEEL.teeth;
+  const worm = { r: 3.3, lead: tooth * WHEEL.starts, starts: WHEEL.starts };
+  const runner = wide
+    ? null
+    : k.part(
+        (b) => {
+          b.cyl(SIDE.r, to - begin, M.rod, { rot: LYING, segs: 8, bevel: 0 });
+          // (the tooth of a wheel is in the middle of its worm, between two threads)
+          for (const { y } of stands) b.in({ at: [-y / u - WHEEL.y - tooth * 1.5 - begin, 0, 0], rot: LYING }, () => screwed(b, worm, tooth * 3, 9));
+        },
+        { at: [begin, SIDE.y, SIDE.z] },
+        guide,
+      );
+  const wheels = wide
+    ? null
+    : k.copies(steps.length, (b) => {
+        b.gear({ teeth: WHEEL.teeth, r: WHEEL.r, t: 5, spokes: 5, hub: 5, rim: 3.2, spokeWidth: 2.6 }, M.brass, { at: [0, 0, -2.5], hubSurf: M.turned, bevel: 0.5 });
+        b.prism(slot(0, 0, WHEEL.crank, 0, 7, 6), 2, M.black, { at: [0, 0, 2.6], bevel: 0.4 });
+        b.cyl(2.8, 6, M.turned, { at: [WHEEL.crank, 0, 2.6], segs: 12, bevel: 0.5 });
+      });
+  const links = wide
+    ? null
+    : k.copies(steps.length, (b) => {
+        b.prism(slot(0, 0, WHEEL.rod, 0, 6.4, 6), 2.4, M.steel, { bevel: 0.6, back: true });
+        b.cyl(2.4, 7, M.turned, { at: [WHEEL.rod, 0, -3.4], segs: 12, bevel: 0.5 });
+      });
 
   const count = (steps.length * (steps.length + 1)) / 2;
   /** the first tray of a stack, in a list of all trays */
   const firstOf = (step: number) => (step * (step + 1)) / 2;
   const miterR = 6.6;
-  /** of each step: the gear on the line shaft that its clutch takes along, and the upright screw */
+  /** of each step: two gears that sit loose on the line shaft, one at each side of the upright screw, the sleeves
+      that turn with the shaft and can take one of them along, and the upright screw */
   const clutches = wide
-    ? k.copies(steps.length, (b) => {
+    ? k.copies(steps.length * 2, (b) => {
         b.in({ rot: [0, -Math.PI / 2, 0] }, (q) => miter(q, miterR, 3.2));
-        b.cyl(5, 8, M.turned, { at: [miterR * 1.2, 0, 0], rot: LYING, segs: 16, bevel: 0.6 });
-        for (let i = 0; i < 6; i++) b.box(3, 1.4, 10.8, M.black, { at: [miterR * 1.2 + 5.6, 0, 0], rot: [(i / 6) * Math.PI, 0, 0], bevel: 0 });
+        b.cyl(4.8, 6, M.turned, { at: [miterR * 1.2, 0, 0], rot: LYING, segs: 16, bevel: 0.6 });
+      })
+    : null;
+  const sleeves = wide
+    ? k.copies(steps.length * 2, (b) => {
+        b.cyl(4.6, 7, M.black, { at: [-3.5, 0, 0], rot: LYING, segs: 12, bevel: 0.4, back: true });
+        for (let i = 0; i < 8; i++) b.in({ rot: [(i / 8) * TAU, 0, 0] }, (q) => void q.prism(rrect(6, 1.7), 1.6, M.steel, { at: [0, 0, 4.2], bevel: 0 }));
       })
     : null;
   const uprights = wide
@@ -346,7 +500,7 @@ function build(k: Kit): Rig {
         for (let c = 0; c < cols; c++) {
           const x = trayX + (c - (cols - 1) / 2) * pitch;
           const back = (r - (PIN.rows - 1) / 2) * PIN.pitch;
-          pins.push({ x: p.x + x * u, y: p.y + back * cos * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, tray: l, phase: x / 11 + r * 0.5 + l * 1.1, up: new Spring(0, 0, 260) });
+          pins.push({ x: p.x + x * u, y: p.y + back * cos * u, z: (trayZ - back * sin) * u, s: stops[step]! + (wide ? x : 0), step, tray: l, phase: x / 11 + r * 0.5 + l * 1.1 - (wide ? 0 : (step * TAU) / 4), up: new Spring(0, 0, 260) });
         }
   });
   const side = PIN.pitch * 0.82;
@@ -360,7 +514,8 @@ function build(k: Kit): Rig {
       b.slab(w - 4, h, front - back - 6, M.graphite, { at: [0, 0, back], r: 3, bevel: 1.2, back: true });
       for (const d of [-1, 1]) {
         for (const e of [-1, 1]) b.cyl(4.6, 4, M.brass, { at: [d > 0 ? w / 2 - 2.6 : -w / 2 - 1.4, e * bar, AXIS], rot: LYING, segs: 14, bevel: 0.5, back: true });
-        b.cyl(6, 5.5, M.brass, { at: [d > 0 ? w / 2 - 2.6 : -w / 2 - 2.9, 0, AXIS], rot: LYING, segs: 16, bevel: 0.6, back: true });
+        if (wide) b.box(5.5, 12.4, 10, M.brass, { at: [d * (w / 2 + 0.1), 0, AXIS], bevel: 0.8 });
+        else b.cyl(6, 5.5, M.brass, { at: [d > 0 ? w / 2 - 2.6 : -w / 2 - 2.9, 0, AXIS], rot: LYING, segs: 16, bevel: 0.6, back: true });
       }
       b.slab(w - 2, h, 6, M.red, { at: [0, 0, front - 6], r: 4, bevel: 1.4, holes: wide ? [rrect(38, 15)] : [] });
       for (const x of [-1, 1]) for (const y of [-1, 1]) b.screw(x * (w / 2 - 5.4), y * (h / 2 - 4.6), front, 1.8, M.steel);
@@ -371,31 +526,75 @@ function build(k: Kit): Rig {
   const year = wide ? new Flips(k, 1, { w: 36, h: 13, px: 12 }, carriage).at(0, 0, 0, front - 8) : null;
 
   // ------------------------------------------------------------------ what happens
-  const run = new Spring(first, first, wide ? 26 : 20, 1);
-  let goal = first;
-  /** the step it was called to, or -1, and where the page was then */
+  /** the step it was called to, or -1, where the page was then, and for how long it has been there */
   let called = -1;
   let seen = 0;
+  let stay = 0;
   let placed = false;
+  /** how far the lead screw has gone on, in units, and how far the cams and the line shaft are turned */
+  let thread = 0;
+  let cams = 0;
+  let shaft = 0;
+  // (wide) the round: how far it is, how fast it goes on, and where it was called to
+  let clock = 0;
+  let speed = 1;
+  let aim = 0;
+  // (narrow) the way between the edges of the window: how far along it is, 0 to 1, and in which direction it goes
+  const run = new Spring(first, first, 20, 1);
+  let goal = first;
+  let share = 0;
+  let way = 1;
+  const open = stops.map(() => 1);
 
-  /** How far the stack of a step is open when the carriage is at `s`: its clutch closes and lets go softly. */
-  const openAt = (step: number, s: number) => (wide ? ramp(stops[step]! - 230, stops[step]! - 8, s) : 1);
-  const open = stops.map((_, i) => openAt(i, first));
-  /** Everything the carriage at `s` stands for: the turn of the screws, the tongs and the trays. */
-  function drive(s: number): void {
-    const turn = screwTurn((s - first) / u, lead.lead) % TAU;
-    screw.rotation.x = turn;
+  /** (wide) How far a stack is open then. The first one never shuts: the carriage is always past it. */
+  const openAt = (step: number, t: number): number => {
+    if (!step) return 1;
+    const { there, back, long } = trip!;
+    const gone = back[step]!;
+    const up = ramp(there[step]! - OPEN.from, there[step]! - OPEN.to, t) * (1 - ramp(gone + SHUT.from, gone + SHUT.to, t));
+    // (what is left of the round before)
+    return 1 - (1 - up) * ramp(gone + SHUT.from - long, gone + SHUT.to - long, t);
+  };
+
+  /** Everything that turns, and the tongs and the trays. The thread of the lead screw has gone on by `way`. */
+  function drive(way: number): void {
+    const turn = screwTurn(way, lead.lead) % TAU;
+    for (let i = 0; i < screws.max; i++) screws.pose(i, begin, i ? -lead.y : lead.y, AXIS, i ? -turn : turn, 0, 0);
+    if (wide) {
+      const [c, d] = [Math.cos(cams) * u, Math.sin(cams) * u];
+      for (let i = 0; i < stops.length; i++) {
+        const o = i * 4;
+        rods.x[o] = c;
+        rods.x[o + 1] = rods.z[o] = -d;
+        rods.z[o + 1] = -c;
+      }
+    } else {
+      runner!.rotation.x = screwTurn(cams * WHEEL.r, worm.lead) % TAU;
+      stands.forEach(({ x, y }, i) => {
+        // (each is a quarter turn on from the one above it, which is a whole number of teeth)
+        const a = cams + (i * TAU) / 4;
+        const pinX = WHEEL.x + WHEEL.crank * Math.cos(a);
+        const pinY = WHEEL.y + WHEEL.crank * Math.sin(a);
+        const up = Math.sqrt(WHEEL.rod ** 2 - (WHEEL.bar - pinX) ** 2);
+        wheels!.pose(i, x + WHEEL.x * u, y + WHEEL.y * u, SIDE.z * u, 0, 0, a, u);
+        links!.pose(i, x + pinX * u, y + pinY * u, (SIDE.z + 5.2) * u, 0, 0, Math.atan2(up, WHEEL.bar - pinX), u);
+        rods.y[(stops.length + i) * 4 + 3] = y + (pinY + up - 3) * u;
+      });
+    }
+    rods.moved();
     if (!wide) return;
-    second!.rotation.x = -turn + Math.PI / SHAFT.teeth;
     stands.forEach(({ x, y }, step) => {
-      open[step] = openAt(step, s);
-      const axis = x + tongsX;
+      const axis = axes[step]!;
       const p = mix(TRAY.shut, TRAY.open, open[step]!);
       const spread = Math.sqrt(TONGS.long ** 2 - p * p);
       const top = y + hang(step, open[step]!);
       const up = screwTurn(top - y - hang(step, 0), LIFT.lead);
       uprights[step]!.rotation.y = up;
-      clutches!.pose(step, axis, line + SHAFT.y, AXIS, -up + Math.PI / TEETH, 0, 0);
+      const high = line + SHAFT.y;
+      clutches!.pose(step * 2, axis, high, AXIS, -up + Math.PI / TEETH, 0, 0);
+      clutches!.pose(step * 2 + 1, axis, high, AXIS, -up + Math.PI / TEETH, Math.PI, 0);
+      sleeves!.pose(step * 2, axis + 18.4, high, AXIS, shaft, 0, 0);
+      sleeves!.pose(step * 2 + 1, axis - 18.4, high, AXIS, shaft, 0, 0);
       nuts!.at(step, axis, top, AXIS);
       for (let l = 0; l <= step; l++) {
         const i = firstOf(step) + l;
@@ -408,15 +607,32 @@ function build(k: Kit): Rig {
     });
   }
 
-  /** Where the scrolling page wants the carriage. */
-  const follow = (f: Frame): number => {
+  /** (narrow) To and fro in the part of the guide that can be seen. */
+  function roam(f: Frame): void {
     const view = window.innerHeight;
-    /** the top of the slot, in px from the top of the window */
-    const top = view - f.seen * (view + k.h);
-    if (wide) return mix(first, end, clamp((view * 0.85 - top) / (view * 0.45)));
-    // on a narrow page it stays where the reader looks, and the rail runs through it
-    return clamp(view * 0.55 - top - k.h / 2, first, end);
-  };
+    /** the upper edge of the window, along the guide */
+    const edge = f.seen * (view + k.h) - view - k.h / 2;
+    const low = clamp(edge + HEAD, first, end);
+    const high = clamp(edge + view - FOOT, first, end);
+    if (called < 0) {
+      let near = Infinity;
+      for (const s of stops) near = Math.min(near, Math.abs(s - goal));
+      share += (way * SPEED.narrow * mix(EASY, 1, ramp(0, 50, near)) * f.dt) / Math.max(high - low, 150);
+      if (share > 1 || share < 0) way = share > 1 ? -1 : 1;
+      share = clamp(share);
+    }
+    const wish = called >= 0 ? stops[called]! : mix(low, high, share);
+    // (where nobody sees it, it does not have to travel: it comes in from the edge of the window)
+    const near = clamp(run.x, low - HEAD - 24, high + FOOT + 24);
+    if (near !== run.x) run.set((goal = near));
+    goal += clamp(wish - goal, -SPEED.most * f.dt, SPEED.most * f.dt);
+    run.to = goal;
+    run.step(f.dt);
+    if (called >= 0 && Math.abs(run.x - wish) < 2 && (stay += f.dt) > STAY) {
+      called = -1;
+      share = clamp((goal - low) / Math.max(high - low, 1));
+    }
+  }
 
   return {
     update(f) {
@@ -424,56 +640,76 @@ function build(k: Kit): Rig {
       if (called < 0) seen = f.seen;
       const all = f.calm || !placed;
       placed = true;
-      const wish = f.calm ? end : called >= 0 ? stops[called]! : follow(f);
-      const stride = (wide ? SPEED.wide : SPEED.narrow) * f.dt;
-      goal = all ? wish : goal + clamp(wish - goal, -stride, stride);
-      run.to = goal;
-      run.step(f.dt);
-      // (a spring takes a second over the last twentieth of a px, which nobody can see)
-      const there = all || (goal === wish && Math.abs(run.x - goal) < 0.05 && Math.abs(run.v) < 0.5);
-      if (there) run.set(goal);
-      let busy = !there;
-      const s = run.x;
+      let s = end;
+      if (f.calm) {
+        run.set((goal = end));
+        cams = end / 45;
+        open.fill(1);
+        thread = (end - first) / u;
+      } else if (trip) {
+        const off = aim - clock;
+        if (called >= 0 && Math.abs(off) < 0.03 && (stay += f.dt) > STAY) called = -1;
+        speed += ((called < 0 ? 1 : clamp(off * 3, -HURRY, HURRY)) - speed) * (1 - Math.exp(-9 * f.dt));
+        clock += speed * f.dt;
+        const t = ((clock % trip.long) + trip.long) % trip.long;
+        s = placeAt(trip, t);
+        for (let i = 0; i < open.length; i++) open[i] = openAt(i, t);
+      } else {
+        roam(f);
+        s = run.x;
+        thread = (s - first) / u;
+      }
+      // the motor goes on when the carriage stands at a step, and hurries with it
+      const pull = f.calm ? 0 : Math.max(1, Math.abs(speed)) * f.dt;
+      if (trip) thread += SPEED.wide * pull;
+      cams += (wide ? CAMS : WHEEL.turn) * pull;
+      shaft = (shaft - SHAFT.turn * pull) % TAU;
       carriage.position.x = s / u;
-
-      drive(s);
+      drive(thread);
 
       if (year) {
         let i = 0;
         while (i < last && s > stops[i + 1]! - stackW / 2) i++;
         year.show(0, steps[i]!.year);
-        if (year.step(f.dt, all) && !all) busy = true;
+        year.step(f.dt, all);
       }
 
       const near = f.pointer.over && !f.calm;
       for (let i = 0; i < pins.length; i++) {
         const p = pins[i]!;
-        const y = p.y + hang(p.tray, open[p.step]!) * u;
+        const apart = open[p.step]!;
+        const y = p.y + hang(p.tray, apart) * u;
         const d = near ? Math.hypot(p.x - f.pointer.x, y - f.pointer.y) / 34 : 1;
         p.up.to = d < 1 ? (1 - d * d) ** 2 : 0;
         if (all) p.up.set(0);
-        else if (!p.up.still) {
-          p.up.step(f.dt);
-          busy = true;
-        }
-        // (while a stack is shut there is no room for its pins)
-        const here = ramp(stops[p.step]! - 120, stops[p.step]! - 4, s);
-        const wave = 0.5 + 0.5 * Math.sin(p.phase - s / 45);
+        else if (!p.up.still) p.up.step(f.dt);
+        const wave = 0.5 + 0.5 * Math.sin(p.phase - cams);
         const crest = wave * mix(0.55, 1, Math.exp(-(((p.s - s) / 70) ** 2)));
-        const high = mix(PIN.low, PIN.high, open[p.step]!);
-        const share = mix(here * crest, 1, p.up.x);
-        const out = mix(PIN.low, high, share) * u;
+        // (while a stack is shut there is no room for its pins)
+        const share = mix(ramp(0.35, 1, apart) * crest, 1, p.up.x);
+        const out = mix(PIN.low, mix(PIN.low, PIN.high, apart), share) * u;
         field.slide(i, p.x, y + out * sin);
         field.lift(i, p.z + out * cos);
         field.tint(i, blend(0x8b8e93, HUE.white, share));
       }
-      return busy;
+      return !f.calm;
     },
     press(x, y) {
       const s = wide ? x : -y;
       called = stops.reduce((best, stop, i) => (Math.abs(stop - s) < Math.abs(stops[best]! - s) ? i : best), 0);
+      stay = 0;
+      if (!trip) return;
+      // the nearest moment at which it is there, before or after now
+      const t = ((clock % trip.long) + trip.long) % trip.long;
+      aim = Infinity;
+      for (const at of [trip.there[called]!, trip.back[called]!])
+        for (const round of [-1, 0, 1]) {
+          const off = at + round * trip.long - t;
+          if (Math.abs(off) < Math.abs(aim)) aim = off;
+        }
+      aim += clock;
     },
   };
 }
 
-export default { build } satisfies RigModule;
+export default { pace: 1.6, begin: 0.6, build } satisfies RigModule;

@@ -27,13 +27,16 @@ const CUP = 17;
 const DEEP = 50;
 /** how far a ring rises on one side and sinks on the other as it turns */
 const TILT = 21;
-/** thickness of the sign */
+/** thickness of the sign, and how far the can of the loudspeaker stands out behind it */
 const THICK = 34;
+const CAN = 25;
 /** the sign is laid out for a phone below this width (.offer in page.css) */
 const NARROW = 360;
 /** the ball lies here, as an angle, and rolls clockwise */
 const START = 2.2;
 
+/** how many times faster than the seconds in this file it goes */
+const PACE = 1.7;
 /** seconds after "yes": the cup rings, the latch opens, and the ball starts */
 const RINGS = 0.14;
 const OPENS = 0.05;
@@ -100,7 +103,7 @@ class Offer implements Rig {
     const { w, h } = kit;
     const small = w < NARROW;
     // (high enough for its back to clear everything that stands on the page behind it)
-    this.low = small ? 68 : 118;
+    this.low = small ? 86 : 122;
     const n = small ? 8 : 10;
     this.rim = CUP + n * PITCH;
     this.my = h / 2 - (small ? 22 : 26) - this.rim - 8;
@@ -110,8 +113,8 @@ class Offer implements Rig {
     this.plate = kit.part((b) => {
       b.prism(rrect(w, h, 12), THICK, M.graphite, { holes: [circle(this.rim + 1.5, 0, this.my, 96)], bevel: 3.2, round: 4, back: true });
       // the can behind the rings, so nobody looks through the gaps
-      b.lathe([[this.rim + 2, -38], [this.rim + 2, 0]], { ...M.black, p: 0 }, { at: [0, this.my, 0], segs: 48 });
-      b.slab(this.rim * 2 + 4, this.rim * 2 + 4, 4, { ...M.rubber, p: 0 }, { at: [0, this.my, -40], r: this.rim });
+      b.lathe([[this.rim + 2, -CAN + 2], [this.rim + 2, 0]], { ...M.black, p: 0 }, { at: [0, this.my, 0], segs: 48 });
+      b.slab(this.rim * 2 + 4, this.rim * 2 + 4, 4, { ...M.rubber, p: 0 }, { at: [0, this.my, -CAN], r: this.rim });
       // what the wires are held by
       for (const s of [-1, 1]) {
         b.slab(26, 16, 9, { ...M.steel, p: 0 }, { at: [s * w * 0.36, h / 2 - 1, THICK / 2 - 5], r: 3, bevel: 1.2 });
@@ -193,7 +196,7 @@ class Offer implements Rig {
     this.answered.t = this.t;
     this.answered.at = performance.now();
     // (nothing is moved out of sight, so whoever has scrolled away from it would keep it)
-    this.timer = window.setTimeout(() => this.finish(), (after + RISES) * 1000 + 300);
+    this.timer = window.setTimeout(() => this.finish(), ((after + RISES) / PACE) * 1000 + 300);
     this.kit.wake();
   }
   private timer = 0;
@@ -238,7 +241,7 @@ class Offer implements Rig {
     const small = w < NARROW;
     this.t += dt;
     // (once it is answered it goes by the clock, however slowly this machine draws)
-    if (this.gone >= 0) this.t = Math.max(this.t, this.answered.t + (performance.now() - this.answered.at) / 1000);
+    if (this.gone >= 0) this.t = Math.max(this.t, this.answered.t + ((performance.now() - this.answered.at) / 1000) * PACE);
     const t = this.t;
     if (!this.asked) this.asked = f.eye.y;
     // whoever goes on reading does not have to answer
@@ -398,4 +401,4 @@ class Offer implements Rig {
   }
 }
 
-export default { build: (kit) => new Offer(kit) } satisfies RigModule;
+export default { pace: PACE, build: (kit) => new Offer(kit) } satisfies RigModule;

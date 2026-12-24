@@ -122,9 +122,11 @@ for (const name of list) {
     let cost = 0;
     let slowest = 0;
     const steps = Math.round(seconds * 60);
+    // (a picture of the visitor's is a longer step for the instrument: see `pace` in rig.ts)
+    const beat = bench.pace / 60;
     for (let q = 0; q < steps; q++) {
       const t0 = performance.now();
-      bench.step(1 / 60);
+      bench.step(beat);
       const ms = performance.now() - t0;
       cost += ms;
       slowest = Math.max(slowest, ms);
@@ -168,7 +170,7 @@ for (const name of list) {
       if (moved) {
         if (still > longest) [longest, since] = [still, t];
         still = 0;
-      } else still += 1 / 60;
+      } else still += 1 / 60; // (the visitor's seconds)
     }
     if (still > longest) [longest, since] = [still, seconds];
 

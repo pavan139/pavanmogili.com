@@ -16,9 +16,9 @@ const out = args[0]?.startsWith('--') || !args[0] ? 'public/og.jpg' : args[0];
 
 const css = `
   :root { --bar-h: 0px; --m: 56px; }
-  .bar, .sections, .job, .lede, .open, .actions, .profiles, .panel, .machine figcaption { display: none !important; }
+  .bar, .sections, .job, .hero-copy, .panel, .machine figcaption { display: none !important; }
   .hero { grid-template-columns: 372px minmax(0, 1fr) !important; gap: 0 44px !important; box-sizing: border-box; min-height: 0 !important; height: 630px; padding: 34px 40px 26px 56px !important; }
-  .hero-copy { padding: 14px 0 0 !important; }
+  .hero-head { padding: 14px 0 0 !important; }
   .name { font-size: 126px !important; }
   .role { margin-top: 26px !important; font-size: 34px !important; }
   .machine { padding: 0 !important; }
@@ -35,9 +35,17 @@ await page.goto(new URL('/?wall=high', base).href, { waitUntil: 'domcontentloade
 await page.addStyleTag({ content: css });
 if (args.includes('--day')) await page.evaluate(() => document.querySelector('[data-lights]').click());
 await page.waitForSelector('html.is-solid [data-rig="model"].is-built', { state: 'attached', timeout: 120_000 });
-await page.evaluate((s) => window.wall.skip('model', s), Number(opt('ahead', 13)));
-// until the letters and the instrument have risen from the page and a few frames are drawn
-await page.waitForFunction((n) => window.wall.frames > n, (await page.evaluate(() => window.wall.frames)) + 40, { timeout: 300_000 });
+// the letters and the instrument stand at their full height at once, because a frame takes seconds here
+await page.evaluate((s) => {
+  const { wall } = window;
+  wall.skip('model', s);
+  for (const r of wall.raised) r.settle();
+  for (const q of wall.slots) {
+    q.rise.set(1);
+    if (q.kit) q.kit.root.scale.z = q.kit.scale;
+  }
+}, Number(opt('ahead', 13)));
+await page.waitForFunction((n) => window.wall.frames > n, (await page.evaluate(() => window.wall.frames)) + 3, { timeout: 300_000 });
 await page.evaluate(() => window.wall.setPaused(true));
 // (a PNG would be three times as large, and some apps leave out a picture of that size)
 await page.screenshot(out.endsWith('.jpg') ? { path: out, type: 'jpeg', quality: 92 } : { path: out });

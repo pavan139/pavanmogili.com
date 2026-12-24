@@ -4,8 +4,9 @@
  * The question rolls in at the top. The year in it sets the dial, the editions of that year rise,
  * and a fetcher pulls the cited page out of its book. Then the quote in the answer is compared
  * with that page letter by letter: the red frame goes to and fro, one line each way, and the pairs
- * that agree close behind it. The two drums at the bottom turn to the recorded outcomes, with the
- * publications and without them.
+ * that agree close behind it. The drums at the bottom show what is being done, and in the end the
+ * recorded outcomes, with the publications and without them. Each step sets off before the one
+ * before it has come to rest, so something is on its way at any moment.
  *
  * What drives what:
  *  - year: dial, chain, gear, rack, and a slide with a cam for each edition. Each book stands on
@@ -20,7 +21,7 @@
 import cases from '../../page/plandesk-replay.json';
 import { type Builder, rrect, slot, type V2 } from '../build';
 import { carriage, Chain, LYING, motor, pillow, pivot, rail } from '../machine';
-import { meshed, rackOutline, rolling, screwTurn, sprocketRadius } from '../mechanics';
+import { meshed, rackOutline, rolling, screwTurn, sprocketRadius, TAU } from '../mechanics';
 import { SIZE, ease, type Frame, glide, type Kit, lasting, type Region, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M } from '../surf';
@@ -34,14 +35,22 @@ const YEARS = [2024, 2025] as const;
 /** the places of the year slide, in steps from the middle one: it goes left for 2025, and further for both */
 const PLACES = { 2024: 1, none: 0, 2025: -1, both: -2 } as const;
 
-/** seconds: how long it rests when it is done, and what a line of letters waits for */
-const HOLD = 4.5;
-const WAIT = 0.45;
-const CLOSE = 0.5;
+/**
+ * seconds: what the page waits for when the outcome is there, the frame for a new line of letters,
+ * and a new line for the frame; and by how much the first line of a quote is ahead of the jaws
+ */
+const SHOWN = 0.4;
+const WAIT = 0.42;
+const CLOSE = 0.35;
+const EARLY = 0.45;
 /** seconds from one letter to the next when they turn */
 const LETTERS = 0.022;
-/** px a second: the fetcher along its rail and up and down, the year slide, and the reading frame */
-const SPEED = { along: 290, up: 105, slide: 34, read: 390 };
+/**
+ * px a second: the fetcher along its rail and up and down, the year slide, and the reading frame
+ * (large, and on a phone). With `pace` that is as fast as their threads and teeth can be followed:
+ * from one picture to the next they go on by a third of a tooth.
+ */
+const SPEED = { along: 290, up: [84, 60], slide: 34, read: [390, 300] } as const;
 
 /** what the outcome means, in plain words */
 const MEANS: Record<string, string> = {
@@ -74,6 +83,8 @@ function wrap(text: string, n: number): string[] {
 /** Something a motor moves: it gets going slowly, runs at an even speed, and is set down softly. */
 class Drive {
   to: number;
+  /** where it is sent next, while it is still under way */
+  private next: number | null = null;
   private from: number;
   private t = 1;
   private time = 1;
@@ -84,13 +95,19 @@ class Drive {
   ) {
     this.from = this.to = x;
   }
-  /** Set off (when it stands still), and say how many seconds it takes. */
+  /** Set off, as soon as it stands still, and say in how many seconds it will be there. */
   go(to: number): number {
-    if (Math.abs(to - this.x) < 0.01) return 0;
-    this.from = this.x;
-    this.to = to;
-    this.t = 0;
-    return (this.time = lasting(Math.abs(to - this.x), this.speed, this.soft));
+    const { left } = this;
+    const way = Math.abs(to - this.to);
+    const time = way < 0.01 ? 0 : lasting(way, this.speed, this.soft);
+    if (left) this.next = to;
+    else if (time) {
+      this.from = this.to;
+      this.to = to;
+      this.t = 0;
+      this.time = time;
+    }
+    return left + time;
   }
   /** seconds until it stands still */
   get left(): number {
@@ -98,18 +115,24 @@ class Drive {
   }
   step(dt: number, all: boolean): number {
     this.t = all ? this.time : Math.min(this.time, this.t + dt);
+    if (this.next !== null && this.t === this.time) {
+      const to = this.next;
+      this.next = null;
+      this.go(to);
+      if (all) this.t = this.time;
+    }
     return (this.x = this.from + (this.to - this.from) * glide(this.t, this.time, this.soft));
   }
 }
 
-/** A drive screw along x with two threads, so that it moves fast without spinning. One turn takes a nut `lead` px. */
+/** A drive screw along x with three steep threads, so that it moves fast without spinning. One turn takes a nut `lead` px. */
 function screwBar(k: Kit, x0: number, x1: number, y: number, z: number, r: number, lead: number) {
   const long = x1 - x0;
   return k.part(
     (b) => {
       b.in({ rot: LYING }, (q) => {
-        q.cyl(r * 0.76, long, M.rod, { segs: 12, bevel: 0.4 });
-        for (const i of [0, 1]) q.helix(r * 0.76, r * 0.36, long - 16, (long - 16) / lead, M.steel, { at: [0, 0, 8], phase: i * Math.PI, radial: 4, step: 11 });
+        q.cyl(r * 0.7, long, M.black, { segs: 12, bevel: 0.4 });
+        for (const i of [0, 1, 2]) q.helix(r * 0.68, r * 0.42, long - 16, (long - 16) / lead, M.rod, { at: [0, 0, 8], phase: (i / 3) * TAU, radial: 5, step: 14 });
       });
     },
     { at: [x0, y, z] },
@@ -177,7 +200,7 @@ function build(k: Kit): Rig {
 
   // the fetcher: `reach` is where its jaws are when they are down in a book, and when they are up
   const rise = small ? 26 : 54;
-  const pin = small ? { m: 1.2, z: 13, r: 7.8, z2: 9, r2: 5.4 } : { m: 1.8, z: 14, r: 12.6, z2: 10, r2: 9 };
+  const pin = small ? { m: 1.9, z: 8, r: 7.6, z2: 7, r2: 6.65 } : { m: 2.7, z: 10, r: 13.5, z2: 8, r2: 10.8 };
   const screwY = rackTop - (small ? 10 : 15);
   const pinY = rackTop - (small ? 25 : 34);
   const high = pinY - pin.r - pin.m - (small ? 1.5 : 2.5);
@@ -186,7 +209,7 @@ function build(k: Kit): Rig {
   /** the toothed bar stands this far to the left of the middle of a book */
   const barX = small ? -11 : -26;
   const barZ = bookZ + bookD - 5.6;
-  const lead = 38;
+  const lead = small ? 90 : 120;
 
   // the comparator: two rows of letters, the rail over them and the screw under them
   const key = { w: cell - (small ? 1.2 : 1.6), h: small ? 25 : 30 };
@@ -354,7 +377,7 @@ function build(k: Kit): Rig {
   const railHigh = small ? 5 : 7;
   rail(s, railX[0], pinY, railX[1], pinY, { z: 8, w: small ? 7 : 10, h: railHigh, step: small ? 60 : 106 });
   const screwZ = small ? 15 : 16;
-  const thick = small ? 2.6 : 3.6;
+  const thick = small ? 3 : 4.2;
   shaft(s, mot.x + bush / 2 + 8, half - bush, screwY, 8, screwZ - 8, thick, mot);
   const along = screwBar(k, mot.x + 4, half - 4, screwY, screwZ, thick, lead);
   /** on the fetcher, from the middle of a book: the gear on the bar, and the one on the motor */
@@ -409,7 +432,7 @@ function build(k: Kit): Rig {
   // the bar the pairs close on, and the ends of it
   s.box(hole.w + 4, 2.4, front - 14, M.steel, { at: [mid, deckY, 6 + (front - 14) / 2], bevel: 0.6 });
   ['Quote', 'Page'].forEach((t, r) => s.label(t, small ? 12 : 13.5, { at: [-half + (small ? 4 : 7), rowY[r]! - 5, 8], ink: 'light', weight: 600, max: small ? 32 : 50 }));
-  const slim = small ? 2.6 : 3.6;
+  const slim = small ? 3 : 4.2;
   const readZ = small ? 17 : 19;
   rail(s, -half + (small ? 40 : 60), railY, half - 5, railY, { z: 8, w: small ? 6 : 9, h: small ? 4.5 : 6.5, step: small ? 60 : 106 });
   shaft(s, mot.x + bush / 2 + 8, half - bush / 2 - 2, leadY, 8, readZ - 8, slim, mot);
@@ -435,7 +458,8 @@ function build(k: Kit): Rig {
       b.box(t, h - 8, 5, M.red, { at: [(d * (headW + t)) / 2, 0, face + 2.5], bevel: 1 });
     }
   });
-  const headX = new Drive(left, SPEED.read, 0.5);
+  const readSpeed = SPEED.read[small ? 1 : 0];
+  const headX = new Drive(left, readSpeed, 0.5);
 
   // ------------------------------------------------------------------ the outcomes
   plate(s, 0, outTop - outH / 2, W, outH, { t: 6, screws: false });
@@ -452,7 +476,7 @@ function build(k: Kit): Rig {
     if (small) for (const d of [-1, 1]) pillow(s, o.x + d * (o.w / 2 + 5), o.y, 6, 3, outZ - 6, { deep: 5 });
     else shaft(s, o.x - (o.w / 2 + 5) * -o.d, o.x - (o.w / 2 + 5) * o.d, o.y, 6, outZ - 6, 3.4, { w: 22, long: 26 });
   }
-  const drums = new Flips(k, 2, { w: outs[0]!.w - 6, h: drumH, px: small ? 13.5 : 15.5 });
+  const drums = new Flips(k, 2, { w: outs[0]!.w - 6, h: drumH, px: small ? 13.5 : 15.5, time: 0.8 });
   outs.forEach((o, i) => drums.at(i, o.x, o.y, outZ));
 
   // ------------------------------------------------------------------ what its parts say
@@ -493,11 +517,13 @@ function build(k: Kit): Rig {
   let chosen = false;
   /** the case that comes after this one, if somebody asked for it */
   let asks = -1;
+  /** what is under way is brought to its end a little sooner then, until the question turns */
+  let hurried = false;
   let hurry = 1;
 
   const slide = new Drive(PLACES.none, SPEED.slide / step);
-  const carX = new Drive(bookX(1), SPEED.along);
-  const jaws = new Drive(reach.down, SPEED.up, 0.5);
+  const carX = new Drive(bookX(4), SPEED.along);
+  const jaws = new Drive(reach.up, SPEED.up[small ? 1 : 0], 0.5);
   /** the page is in the jaws */
   let held = false;
   /** the question is turning over, and its back is not in sight yet */
@@ -535,11 +561,12 @@ function build(k: Kit): Rig {
 
   /** the first column of a line, which stands in the middle */
   const pad = (text: string) => Math.floor((cols - text.length) / 2);
-  /** Turn the letters to a new line, as a wave that starts at the head. */
-  function show(text: string): void {
+  /** Turn the letters to a new line, as a wave that starts at the frame, or that follows it. */
+  function show(text: string, behind = false): void {
     for (let c = 0; c < cols; c++) {
       const letter = (text[c - pad(text)] ?? '').trim();
-      opens[c] = (Math.abs(colX(c) - headX.x) / cell) * LETTERS;
+      const far = Math.abs(colX(c) - headX.x) / cell;
+      opens[c] = behind ? 0.32 + (far * cell) / readSpeed : far * LETTERS;
       // (a pair opens before it turns, or its corners would touch)
       keys.show(c, letter, opens[c]! + 0.06).show(c + cols, letter, opens[c]! + 0.11);
     }
@@ -563,88 +590,120 @@ function build(k: Kit): Rig {
     held = true;
   }
 
-  /** The line under the instrument: the newest one, as soon as the one before it has stood long enough to be read. */
-  const STAND = 2.3;
-  let newest = '';
-  let spoken = '';
-  let stood = STAND;
-  function speak(dt: number): void {
-    stood += dt;
-    if (newest === spoken || stood < STAND) return;
-    k.say((spoken = newest));
-    stood = 0;
-  }
-
-  /** From one case to the next: the page goes back, the question turns over, and the next one is worked through. */
+  /**
+   * From one case to the next: the page goes back, the question turns over, and the next one is
+   * worked through. Each step sets off a little before the one before it has come to rest.
+   */
   function plan(i: number): (() => number)[] {
     const c = parsed[(i + parsed.length) % parsed.length]!;
-    const list = [
-      () => Math.max(jaws.left, carX.left, headX.left, slide.left),
+    const place = c.year ? PLACES[c.year as '2024' | '2025'] : PLACES.both;
+    const list: (() => number)[] = [];
+    if (which >= 0)
+      list.push(
+        // (when somebody asks for it in the middle of something, that comes to its end first)
+        () => Math.max(jaws.left, carX.left, headX.left, slide.left),
+        () => {
+          jaws.go(reach.down);
+          return 0.3;
+        },
+        () => {
+          // the frame goes back to where the next quote begins, and behind it the letters are cleared
+          const back = headX.x > mid;
+          show('', back);
+          if (back) headX.go(left);
+          return (back ? 1.6 : 1.2) - (small ? 0.4 : 0);
+        },
+        () => {
+          yearUp.to = 0;
+          slide.go(PLACES.none);
+          return 0.6;
+        },
+      );
+    list.push(
       () => {
-        show('');
-        results(['', '']);
-        yearUp.to = 0;
-        return jaws.go(reach.down) * 0.9;
-      },
-      () => {
-        newest = 'A question about retirement rules comes in.';
-        slide.go(PLACES.none);
         turning = true;
         return roll.go(roll.x + 1) / 2;
       },
       () => {
-        held = turning = false;
+        held = turning = hurried = false;
         load(i);
-        return roll.left + 0.1;
+        jaws.go(reach.up);
+        k.say(c.year ? `It asks about ${c.year}, so only the ${c.year} editions are searched.` : 'It names no year, so both editions are searched.');
+        return roll.left * 0.6;
       },
       () => {
-        newest = c.year ? `It asks about ${c.year}, so only the ${c.year} editions are searched.` : 'It names no year, so both editions are searched.';
         yearUp.to = 1;
-        results(['', c.outcomes[1]!]);
-        jaws.go(reach.up);
-        return Math.max(slide.go(c.year ? PLACES[c.year as '2024' | '2025'] : PLACES.both), 1.9);
+        results([c.year ? `Searching ${c.year} editions` : 'Searching both editions', c.outcomes[1]!]);
+        slide.go(place);
+        return small ? 0.4 : 0.6;
       },
-    ];
+    );
     let n = 0;
+    const checking = (at: number) => drums.show(0, `Checking line ${at + 1} of ${script.length}`);
     c.cites.forEach((q, j) => {
       const book = books[q.book]!;
-      if (j) list.push(() => jaws.go(reach.down));
-      if (j && q.book !== c.cites[j - 1]!.book) list.push(() => ((held = false), jaws.go(reach.up)));
-      list.push(
-        () => {
-          newest = j ? 'A second quote names a page of its own, so that is fetched too.' : `The cited page is in Publication ${book.no}. The fetcher goes there.`;
-          return carX.go(book.x);
-        },
-        () => jaws.go(reach.down) * 0.96,
-        () => {
-          hold(q);
-          return jaws.go(reach.up) * 0.8;
-        },
-      );
-      for (const text of q.lines) {
-        const at = n++;
+      const before = c.cites[j - 1];
+      const fetching = () => drums.show(0, `Fetching page ${q.page}`);
+      if (before)
+        list.push(() => {
+          fetching();
+          k.say('A second quote names a page of its own, so that is fetched too.');
+          return jaws.go(reach.down) - (before.book === q.book ? EARLY : 0);
+        });
+      if (before && before.book !== q.book)
+        list.push(() => {
+          held = false;
+          show('');
+          return jaws.go(reach.up) * 0.55;
+        });
+      if (before?.book !== q.book)
         list.push(
           () => {
-            line = at;
-            show(text);
-            drums.show(0, `Checking line ${at + 1} of ${script.length}`);
-            if (text === q.lines[0]) newest = 'The quote is compared with the page, letter by letter.';
-            return WAIT;
+            if (!before) k.say(`The cited page is in Publication ${book.no}. The fetcher goes there.`);
+            // (the bar is on its way down when it gets there)
+            return Math.max(0, carX.go(book.x) - 0.45);
           },
           () => {
-            // to the other side, past the letters of this line and of the one that comes after it
-            off = true;
-            const after = script[at + 1];
-            const room = after ? Math.min(pad(text), pad(after.text)) * cell : 0;
-            return headX.go(headX.x < mid ? right - room : left + room) + CLOSE;
+            fetching();
+            return jaws.go(reach.down) - EARLY;
           },
         );
-      }
+      q.lines.forEach((text, r) => {
+        const at = n++;
+        const last = r === q.lines.length - 1;
+        list.push(() => {
+          line = at;
+          show(text);
+          return r ? WAIT : EARLY;
+        });
+        // (the first letters are on their way when the jaws close on the page)
+        if (!r)
+          list.push(() => {
+            hold(q);
+            checking(at);
+            k.say('The quote is compared with the page, letter by letter.');
+            return jaws.go(reach.up) * 0.45;
+          });
+        list.push(() => {
+          // to the other side, past the letters of this line and of the one that comes after it
+          off = true;
+          const after = script[at + 1];
+          const room = after ? Math.min(pad(text), pad(after.text)) * cell : 0;
+          const time = headX.go(headX.x < mid ? right - room : left + room);
+          // (the page goes back while the frame is on the last stretch)
+          return last && c.cites[j + 1] ? time * 0.75 : time - 0.1;
+        });
+        if (!last)
+          list.push(() => {
+            checking(at + 1);
+            return CLOSE;
+          });
+      });
     });
     list.push(() => {
       results(c.outcomes);
-      newest = MEANS[c.outcomes[0]!] ?? 'The recorded outcome is on the drum.';
-      return HOLD;
+      k.say(MEANS[c.outcomes[0]!] ?? 'The recorded outcome is on the drum.');
+      return SHOWN;
     });
     return list;
   }
@@ -654,13 +713,13 @@ function build(k: Kit): Rig {
     const text = script[line]?.text ?? '';
     const way = Math.sign(headX.to - headX.x);
     for (let c = pad(text); off && c < pad(text) + text.length; c++) if (!way || (headX.x - colX(c)) * way > headW / 2) agree[c] = 1;
-    for (wait -= dt; wait <= 0; wait += steps.shift()!()) {
-      // (a question that is turning over is seen first, whatever was asked for meanwhile)
-      if (asks >= 0 && !turning) {
-        steps = plan(asks);
-        asks = -1;
-      } else if (!steps.length) steps = plan(chosen ? which : which + 1);
+    // (a question that is turning over is seen first, whatever was asked for meanwhile)
+    if (asks >= 0 && !turning) {
+      steps = plan(asks);
+      asks = -1;
+      wait = 0;
     }
+    for (wait -= dt; wait <= 0; wait += steps.shift()!()) if (!steps.length) steps = plan(chosen ? which : which + 1);
   }
 
   // ------------------------------------------------------------------ drawing it
@@ -734,12 +793,12 @@ function build(k: Kit): Rig {
     agree.fill(1, pad(long.text), pad(long.text) + long.text.length);
     yearUp.to = 1;
     results(c.outcomes);
-    k.say((spoken = newest = MEANS[c.outcomes[0]!]!));
+    k.say(MEANS[c.outcomes[0]!]!);
     roll.go(Math.round(roll.to));
-    turning = false;
+    turning = hurried = false;
     asks = -1;
     steps = [];
-    wait = HOLD;
+    wait = SHOWN;
   }
 
   // ------------------------------------------------------------------ the list under it
@@ -750,7 +809,7 @@ function build(k: Kit): Rig {
     if (!el.open) return;
     const i = cases.findIndex((c) => el.id === `plandesk-${c.id}`);
     if (i < 0) return;
-    chosen = true;
+    chosen = hurried = true;
     asks = i;
     settled = false;
     k.wake();
@@ -767,17 +826,15 @@ function build(k: Kit): Rig {
         return false;
       }
       settled = false;
-      // (what is under way is brought to its end a little sooner when somebody asks for another case)
-      hurry = ease(hurry, asks >= 0 ? 1.5 : 1, 2, f.dt);
+      hurry = ease(hurry, hurried ? 1.5 : 1, 2, f.dt);
       const dt = f.dt * hurry;
       advance(dt);
-      speak(f.dt);
       draw(f, dt, false);
       return true;
     },
     press() {
-      chosen = false;
-      settled = false;
+      chosen = settled = false;
+      hurried = true;
       asks = which + 1;
       results(['', '']);
     },
@@ -785,4 +842,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.l, reach: [377, 50], build } satisfies RigModule;
+export default { ...SIZE.l, reach: [377, 50], pace: 2, begin: 1.15, build } satisfies RigModule;

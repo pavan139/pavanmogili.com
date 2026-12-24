@@ -1,10 +1,13 @@
 /**
  * The portrait: one steel pin for every pixel of the picture, 6,700 of them, in a turned case.
  *
- * What drives what: the crown at the side turns the fluted ring through a pinion, 15 turns for one.
- * The ring is the nut of a wide thread, so a form in the shape of the head comes forward behind the
- * pins and pushes them out, the nose first and the shoulders last. A tap turns it all the way back,
- * and the picture is flat again. Pins give way to the pointer and come back slowly, as if in oil.
+ * What drives what: a motor behind the wall turns the crown at the side, and a pinion on the shaft of
+ * that turns the fluted ring, 15 turns for one. They never stop. Behind the pins a steel form in the
+ * shape of the head comes forward and pushes them out, the nose first and the shoulders last. The
+ * face then stays as it is: whatever moves in a face draws the eye away from it.
+ *
+ * A tap lets the form go all the way back, and the picture is flat; the next one brings it out again.
+ * Pins give way to the pointer and come back slowly, as if in oil.
  *
  * Colors and heights are worked out from the picture by scripts/portrait.py. (The picture itself is
  * an ordinary image in the page: it is seen where there is no 3D, and carries the description.)
@@ -25,9 +28,12 @@ const Z = { floor: 7, flat: 15, lip: 18.5, ring: 32 };
 /** radii: the edge of the lip, the slope down to it, the ring, and the case */
 const R = { lip: PITCH * (data.reach - 1), slope: 170, ring: 190, case: 199 };
 const FLUTES = 60;
-/** how far the ring turns between flat and full, and how often the crown turns for one turn of it */
-const TURN = 1.25;
+/** how far the ring turns in a second, how often the crown turns for one turn of it, and where the ring stands when nothing moves */
+const TURN = 0.4;
 const RATIO = 15;
+const REST = 1.25;
+/** (few enough that they are not seen to run backward) */
+const RIBS = 12;
 /** the top of a pin leans with the slope of the relief, by no more than this */
 const LEAN = 0.42;
 /** the form does not hit a pin, it takes it along over this many units */
@@ -102,8 +108,8 @@ function build(k: Kit): Rig {
   const crown = k.part(
     (b) => {
       b.in({ rot: LYING }, (q) => {
-        q.lathe([[8, 0], [10.6, 1.4], [10.6, 12.6], [9, 14.4], [0, 14.4]], M.steel, { bevel: 0.6, segs: 48 });
-        for (let i = 0; i < 24; i++) q.box(1.3, 1.5, 10.4, M.steel, { at: [10.8 * Math.cos((i / 24) * TAU), 10.8 * Math.sin((i / 24) * TAU), 7], rot: [0, 0, (i / 24) * TAU], bevel: 0.35 });
+        q.lathe([[8, 0], [10.2, 1.4], [10.2, 12.6], [9, 14.4], [0, 14.4]], M.steel, { bevel: 0.6, segs: 48 });
+        for (let i = 0; i < RIBS; i++) q.box(2.2, 2.9, 10.8, M.steel, { at: [10.5 * Math.cos((i / RIBS) * TAU), 10.5 * Math.sin((i / RIBS) * TAU), 7], rot: [0, 0, (i / RIBS) * TAU], bevel: 0.7 });
         q.lathe([[5.4, 14.2], [5.4, 15.6], [0, 16]], M.turned, { bevel: 0.5, segs: 28 });
       });
     },
@@ -135,28 +141,36 @@ function build(k: Kit): Rig {
   /** how far each one is pressed in */
   const dent = new Float32Array(n);
 
-  /** how far the ring is turned, 0 flat to 1 full */
-  const lift = new Spring(0, 0, 4.5);
+  /** how far the form is out, 0 flat to 1 full */
+  const lift = new Spring(0, 1, 4.5);
   const px = new Spring(0, 0, 90);
   const py = new Spring(0, 0, 90);
   const press = new Spring(0, 0, 60);
   let wave: { x: number; y: number; t: number } | null = null;
-  let begun = false;
+  /** every pin is where it belongs */
+  let settled = false;
+  /** how far the ring is turned */
+  let turned = 0;
 
-  /** Puts every pin where the form and the finger hold it, and says whether any of them moved. */
+  /** Turns the ring, and the crown that drives it. */
+  const turn = (): void => {
+    ring.rotation.z = -turned;
+    crown.rotation.x = (turned * RATIO) % TAU;
+  };
+
+  /** Puts every pin where the form and the finger hold it, and says whether any of them is still on its way. */
   const place = (dt: number): boolean => {
-    ring.rotation.z = -lift.x * TURN;
-    crown.rotation.x = lift.x * TURN * RATIO;
     /** the form behind the pins stands this far back */
     const back = (1 - lift.x) * (top + TAKE);
     const fast = 1 - Math.exp(-14 * dt);
     const slow = 1 - Math.exp(-2.6 * dt);
+    const finger = press.x > 0.002;
     let moving = false;
     for (let i = 0; i < n; i++) {
       const p = at[i]!;
       const over = p.h - back;
       const up = over <= -TAKE ? 0 : over >= TAKE ? over : (over + TAKE) ** 2 / (4 * TAKE);
-      let want = press.x > 0.002 ? DENT.deep * press.x * Math.exp(-((p.x - px.x) ** 2 + (p.y - py.x) ** 2) / DENT.wide ** 2) : 0;
+      let want = finger ? DENT.deep * press.x * Math.exp(-((p.x - px.x) ** 2 + (p.y - py.x) ** 2) / DENT.wide ** 2) : 0;
       if (wave) {
         const far = (Math.hypot(p.x - wave.x, p.y - wave.y) - wave.t * WAVE.speed) / WAVE.wide;
         if (Math.abs(far) < 2.5) want += WAVE.deep * (1 - wave.t / WAVE.last) ** 2 * Math.exp(-far * far);
@@ -185,13 +199,10 @@ function build(k: Kit): Rig {
         lift.set(1);
         dent.fill(0);
         wave = null;
-        begun = true;
+        turned = REST;
+        turn();
         place(0);
         return false;
-      }
-      if (!begun && f.t > 0.5) {
-        begun = true;
-        lift.to = 1;
       }
       // where the pointer is, on the pins and not on the wall behind them
       const q = pointAt(f.pointer.x, f.pointer.y, (Z.flat + 18 * lift.x) * scale, f.eye);
@@ -204,17 +215,23 @@ function build(k: Kit): Rig {
           py.set(py.to);
         }
       }
-      for (const s of [lift, px, py, press]) s.step(f.dt);
+      lift.step(f.dt);
+      px.step(f.dt);
+      py.step(f.dt);
+      press.step(f.dt);
       if (wave && (wave.t += f.dt) > WAVE.last) wave = null;
-      const moving = place(f.dt);
-      return moving || !!wave || !begun || !lift.still || !press.still || (over && !(px.still && py.still));
+      turned += TURN * f.dt;
+      turn();
+      // (there are 6,700 pins, so they are only placed while something moves them)
+      const moves = !lift.still || !press.still || press.x > 0.002 || !!wave;
+      if (moves || !settled) settled = !place(f.dt) && !moves;
+      return true;
     },
     press(x, y) {
-      begun = true;
       lift.to = lift.to > 0.5 ? 0 : 1;
       wave = { x: x / scale, y: y / scale, t: 0 };
     },
   };
 }
 
-export default { build } satisfies RigModule;
+export default { pace: 1.7, begin: 0.9, build } satisfies RigModule;

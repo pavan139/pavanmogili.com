@@ -11,14 +11,17 @@
  *  - a bolt cancels the agent's permission. It holds that counter, and so the helper is stopped too,
  *    whatever its own counter says.
  *
- * What drives what: a spring pushes the bar, and a cam holds it back. Once round for the cam is one
- * request: it lets the bar go as far as the counters let it, and brings it back. On the way back the
- * pawls slide over the teeth, a second pawl holds each counter, and a finger on the bar pulls the note on.
+ * What drives what: the motor turns two equal wheels, all the time, and the second one carries a cam.
+ * A spring pushes the bar, and the cam holds it back. Once round is one request: the cam lets the bar
+ * go as far as the counters let it, brings it back, and holds it. On the way back the pawls slide over
+ * the teeth, a second pawl holds each counter, and a finger on the bar pulls the note on. While the cam
+ * holds the bar nothing pushes the counters, so that is when the bolt goes in, and when they turn back
+ * at the end of a round. The next request follows at once.
  */
-import { circle, rrect, soften, type V2 } from '../build';
+import { circle, gearOutline, rrect, slot, soften, spokeHoles, type V2 } from '../build';
 import { coil, cylinder, flange, LYING, pivot, rail } from '../machine';
-import { Cam, pawlDrop, ratchetOutline, TAU } from '../mechanics';
-import { ease, type Frame, glide, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
+import { Cam, meshed, pawlDrop, ratchetOutline, TAU } from '../mechanics';
+import { ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, SIZE, Spring } from '../rig';
 import { plate } from '../shared';
 import { M, type Surf } from '../surf';
 
@@ -27,16 +30,19 @@ const GRANTS = [
   { name: 'agent', uses: 3, x: -84 },
   { name: 'helper', uses: 2, x: 92 },
 ] as const;
-/** What happens in a round: requests of the helper, and in every second round the agent's permission is canceled. */
-type Step = 'ask' | 'cancel' | 'rest' | 'renew';
-const ROUNDS: readonly (readonly Step[])[] = [
-  ['ask', 'ask', 'ask', 'rest', 'renew'],
-  ['ask', 'cancel', 'ask', 'rest', 'renew'],
-];
-/** Seconds: the cam sets off after the first of these, goes round once in the second, and the step takes the third. */
-const SETOFF = 0.7;
-const ROUND = 4;
-const LASTS: Record<Step, number> = { ask: 6.6, cancel: 3, rest: 2.4, renew: 3 };
+/** Seconds for one turn of the cam, which is one request. */
+const BEAT = 5;
+/**
+ * Parts of a turn. The cam lets the bar go, brings it back, and holds it for the rest of the time.
+ * After a request that got nowhere the pawls let go meanwhile, the counters turn back, and the pawls fall in again.
+ */
+const OUT = [0, 0.3] as const;
+const HOME = [0.35, 0.67] as const;
+const FREE = [0.6, 0.67] as const;
+const RENEW = [0.65, 0.95] as const;
+const CATCH = [0.93, 1] as const;
+/** the bar is all the way out (or it never will be), and the counters have turned */
+const TURNED = 0.32;
 
 /** A counter: its teeth, their size, and where a pawl presses on one of them. */
 const TEETH = 12;
@@ -58,13 +64,18 @@ const PHASE = FROM + (PITCH * 0.12 * (R - PRESS)) / DEEP;
 const GIVE = 1.4;
 
 const BAR = { y: -15, h: 10, z: 7 };
-const CAM = { x: 140, y: -66, base: 8, roller: 5 };
+const CAM = { x: 134, y: -66, base: 8, roller: 5, t: 4.4 };
+/** The drive: two equal wheels, the motor's and the one that carries the cam. */
+const COG = { teeth: 24, r: 34, z: 8.4, t: 2.8 };
+const MOTOR = { x: CAM.x - 2 * COG.r, y: CAM.y };
 const NOTE = { x: -46, y: -66, w: 138, h: 56, z: 20 };
 /** the pen: where it is at rest, and how long the line of one write is */
 const PEN = { x: -73, y: -76 };
 /** ... and the springy finger beside it, which slides over the slots of the note and pulls it back */
 const FINGER = PEN.x - 9;
 const INK: Surf = { c: M.inks.dark, r: 0.7, m: 0 };
+/** Its line is a dash of this size, drawn as long as the pen has come: how much of an em the dash is long, and how far it stands from the middle of its print. */
+const DASH = { px: 30, long: 0.79, up: 0.078 };
 
 function build(k: Kit): Rig {
   const s = k.still;
@@ -84,7 +95,8 @@ function build(k: Kit): Rig {
   });
   const wheelZ = 11;
   const digits = GRANTS.flatMap((g, w) => Array.from({ length: g.uses + 1 }, (_, used) => ({ w, a: Math.PI / 2 - used * PITCH, print: k.print(String(g.uses - used), 19, 700) })));
-  const digitInk = k.prints(digits.length);
+  // (and the lines in the note, which are type as well)
+  const ink = k.prints(digits.length + GRANTS[1].uses);
 
   GRANTS.forEach((g, w) => {
     s.cyl(8, wheelZ + 8 - base, M.brass, { at: [g.x, Y, base], segs: 20 });
@@ -109,18 +121,21 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ the bar, its spring and its cam
   const barEnd = [-136, 148] as const;
+  const camZ = COG.z + COG.t + 0.6;
   const bar = k.part((b) => {
     b.box(barEnd[1] - barEnd[0], BAR.h, 4, M.red, { at: [(barEnd[0] + barEnd[1]) / 2, BAR.y, BAR.z + 2], bevel: 1 });
     for (const g of GRANTS) {
       const p = pivotOf(FROM);
       pivot(b, g.x + p[0], Y + p[1], BAR.z + 4, 2.6, 8);
     }
-    // the arm to the roller on the cam
+    // the arm that reaches over the cam, and the roller that hangs from it and runs on the cam's edge
     const x = CAM.x - CAM.base - CAM.roller - STROKE;
-    b.box(9, BAR.y - CAM.y + 4, 4, M.gray, { at: [x, (BAR.y + CAM.y) / 2, BAR.z + 6], bevel: 0.9 });
-    b.screw(x, BAR.y, BAR.z + 8, 2.6, M.black);
-    b.cyl(CAM.roller, 6, M.brass, { at: [x, CAM.y, BAR.z + 1], segs: 20, bevel: 0.6, back: true });
-    b.cyl(2.2, 10, M.rod, { at: [x, CAM.y, BAR.z + 1], segs: 12 });
+    const top = camZ + CAM.t + 0.6;
+    b.box(9, BAR.h, top + 4 - BAR.z, M.black, { at: [x, BAR.y, (top + 4 + BAR.z) / 2], bevel: 0.9 });
+    b.prism(slot(x, BAR.y, x, CAM.y, 7, 6), 3.6, M.gray, { at: [0, 0, top + 0.8], bevel: 0.9, back: true });
+    b.screw(x, BAR.y, top + 4.4, 2.4, M.black);
+    b.cyl(CAM.roller, CAM.t + 0.6, M.brass, { at: [x, CAM.y, camZ - 0.2], segs: 20, bevel: 0.6, back: true });
+    b.cyl(2.1, 5.2, M.rod, { at: [x, CAM.y, top], segs: 12 });
     // the arm with the pen, and the finger that takes the note along on the way back
     const front = NOTE.z + 3;
     b.box(8, 8, front + 5 - BAR.z, M.black, { at: [PEN.x, BAR.y, (front + 5 + BAR.z) / 2], bevel: 0.9 });
@@ -138,21 +153,27 @@ function build(k: Kit): Rig {
   s.box(9, 18, 16, M.black, { at: [wall - 4.5, BAR.y, base + 8], bevel: 1.1 });
   const springLong = barEnd[0] - wall;
   const spring = k.part((b) => coil(b, 5.4, 1.1, springLong, 7, M.rod, { step: 12, radial: 5 }), { at: [wall, BAR.y, BAR.z + 5], rot: LYING });
-  // (it holds the bar back over the first and the last part of a turn)
-  const held = (turn: number) => 1 - ramp(0.08, 0.42, turn) + ramp(0.54, 0.94, turn);
-  const cam = new Cam((part) => STROKE * held((((0.5 - part) % 1) + 1) % 1), CAM.base, CAM.roller);
-  flange(s, CAM.x, CAM.y, base, 17, 4, { t: 3, balls: 0 });
+  const cam = new Cam((part) => {
+    const turn = (((0.5 - part) % 1) + 1) % 1;
+    return STROKE * (1 - ramp(...OUT, turn) + ramp(...HOME, turn));
+  }, CAM.base, CAM.roller);
   const disk = k.part((b) => {
-    b.prism(cam.outline(64), 5, M.steel, { bevel: 0.8, holes: [circle(3.6, -20, 0)] });
-    b.cyl(6.5, 8, M.turned, { segs: 20 });
-    b.screw(0, 0, 8, 3.6, M.black);
-  }, { at: [CAM.x, CAM.y, base + 3.2] });
+    b.prism(cam.outline(60), CAM.t, M.turned, { bevel: 0.8, holes: [circle(3.6, -20, 0)] });
+    b.cyl(6.5, CAM.t + 2.6, M.turned, { segs: 20 });
+    b.screw(0, 0, CAM.t + 2.6, 3.6, M.black);
+  }, { at: [CAM.x, CAM.y, camZ] });
+  // the motor's wheel, and the one under the cam (turned, as the cam is: the light on them stays where it is)
+  const cogs = k.copies(2, (b) => {
+    b.prism(gearOutline(COG.teeth, COG.r), COG.t, M.turned, { holes: [circle(3.4), ...spokeHoles(5, 9.5, 26.5, 2.4, 4)], bevel: 0.7, crease: 26 });
+  });
+  for (const c of [MOTOR, CAM]) flange(s, c.x, c.y, base, 17, 4, { t: 1.9, balls: 0 });
+  s.lathe([[7.4, 0], [7.4, 2], [5, 2], [5, 5], [3.4, 5], [3.4, 4.2], [0, 4.2]], M.brass, { at: [MOTOR.x, MOTOR.y, COG.z + COG.t + 0.1], bevel: 0.6, segs: 24 });
 
   /** the pawls of the bar, and the ones that hold the counters */
   const pawls = k.copies(4, (b) => void b.prism(soften([[-4.5, 4], [-4.5, -4], [PAWL - 7, -3], [PAWL, 0.6], [PAWL - 1.2, 2], [PAWL - 9, 2.6]], 1.2, 2), 4.6, M.gray, { bevel: 0.6, back: true, holes: [circle(2.7, 0, 0, 12)] }));
 
   // ------------------------------------------------------------------ the note on its rail
-  rail(s, -172, NOTE.y, 62, NOTE.y, { z: base, w: 11, h: 8, step: 46 });
+  rail(s, -172, NOTE.y, 26, NOTE.y, { z: base, w: 11, h: 8, step: 46 });
   const note = k.part((b) => {
     for (const x of [-34, 34]) b.box(24, 20, 6, M.black, { at: [x, 0, -7], bevel: 0.8 });
     b.slab(NOTE.w, NOTE.h, 3, M.paper, { at: [0, 0, -3], r: 2, bevel: 0.7 });
@@ -161,7 +182,7 @@ function build(k: Kit): Rig {
     // (left of everywhere the pen goes)
     b.label('note', 13, { at: [7 - NOTE.w / 2, 4, 0], weight: 700 });
   });
-  const lines = k.copies(GRANTS[1].uses, (b) => void b.box(1, 3.4, 0.6, INK, { bevel: 0 }), note);
+  const dash = k.print('—', DASH.px, 700);
 
   // ------------------------------------------------------------------ the bolt that cancels the agent's permission
   const boltZ = wheelZ + 5.6;
@@ -176,55 +197,48 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what happens
   let round = 0;
-  let step = 0;
-  let clock = 0;
+  /** how far round the cam is with the present request, 0 to 1 */
+  let turn = 0;
   /** uses that are gone from each counter, and lines in the note */
   let used = 0;
   let canceled = false;
-  /** the present request: whether it goes through, and whether it has */
+  /** the present request: whether it goes through, and whether it has. One that does not is the last of its round. */
   let passes = true;
   let through = false;
-  let asked: Step | null = null;
-  /** a request that waits makes the machine a little faster */
+  /** what a tap asked for. Somebody who waits makes the machine a little faster. */
+  let wish: 'ask' | 'cancel' | null = null;
   let pace = 1;
-  const now = (): Step => ROUNDS[round % ROUNDS.length]![step]!;
   const shut = new Spring(0, 0, 40);
   /** how far each pawl has swung (they follow the teeth softly) */
   const swing = new Float32Array(4).fill(NaN);
   /** the pawl that holds a counter, and the one on the bar: does it ride on the tip of a tooth? */
   const rides = [false, false];
 
-  function next(to?: Step): void {
-    if (now() === 'renew') {
+  function next(): void {
+    turn -= 1;
+    if (!passes) {
       round++;
-      step = used = 0;
-    } else step++;
-    if (to) step = ROUNDS[round % ROUNDS.length]!.indexOf(to);
-    clock = 0;
+      used = 0;
+    }
     through = false;
     passes = !canceled && GRANTS.every((g) => used < g.uses);
-    if (now() === 'cancel') canceled = true;
-    if (now() === 'renew') canceled = false;
+    if (wish === 'ask') wish = null;
   }
 
   function draw(f: Frame, all: boolean): void {
-    const at = now();
-    const t = clock;
-    const turn = at === 'ask' ? glide(t - SETOFF, ROUND, 0.8) : 0;
     disk.rotation.z = turn * TAU;
+    cogs.pose(1, CAM.x, CAM.y, COG.z, 0, 0, turn * TAU);
+    cogs.pose(0, MOTOR.x, MOTOR.y, COG.z, 0, 0, meshed(turn * TAU, COG.teeth, COG.teeth, Math.PI));
     // the cam lets the bar go, and the counters stop it or go with it
-    const free = CAM.x - cam.out(turn * TAU, Math.PI) - (CAM.x - CAM.base - CAM.roller - STROKE);
-    const way = passes || at !== 'ask' ? free : GIVE * (1 - Math.exp(-free / GIVE));
-    if (at === 'ask' && passes && !through && turn > 0.48) {
-      through = true;
-      used++;
-    }
+    const free = CAM.base + CAM.roller + STROKE - cam.out(turn * TAU, Math.PI);
+    const way = passes ? free : GIVE * (1 - Math.exp(-free / GIVE));
     bar.position.x = way;
     spring.scale.z = (springLong + way) / springLong;
 
     // at the end of a round the pawls let go, and everything turns back
-    const renew = at === 'renew' ? ramp(0.5, 2.4, t) : 0;
-    const off = at === 'renew' ? ramp(0, 0.5, t) - ramp(2.4, 2.9, t) : 0;
+    const last = !passes && !all;
+    const renew = last ? ramp(...RENEW, turn) : 0;
+    const off = last ? ramp(...FREE, turn) - ramp(...CATCH, turn) : 0;
     const across = way - PRESS * Math.sin(PITCH / 2);
     const part = through ? 0 : Math.asin(across / PRESS) + PITCH / 2;
     const angle = (used * PITCH + part) * (1 - renew);
@@ -232,7 +246,7 @@ function build(k: Kit): Rig {
     const tipAt = -Math.PI / 2 + Math.asin(across / PRESS);
     [HOLD, tipAt].forEach((a, i) => {
       const deep = pawlDrop(angle + PHASE, TEETH, DEEP, a);
-      if (rides[i] && deep > 2.5 && at === 'ask') k.note?.('latch', GRANTS[i]!.x, Y, i ? 0.3 : 0.5);
+      if (rides[i] && deep > 2.5 && passes) k.note?.('latch', GRANTS[i]!.x, Y, i ? 0.3 : 0.5);
       rides[i] = deep < 0.6 || (rides[i]! && deep < 2.5);
     });
     GRANTS.forEach((g, w) => {
@@ -252,21 +266,26 @@ function build(k: Kit): Rig {
       const a = d.a + angle;
       const g = GRANTS[d.w]!;
       // (only what stands near the window is drawn)
-      if (Math.abs(a - Math.PI / 2) > PITCH * 0.9) return void digitInk.at(i, 0, 0, -900, 0);
-      digitInk.print(i, d.print, 19, 0, 0, 0);
-      const drop = digitInk.y[i * 4 + 3]!;
+      if (Math.abs(a - Math.PI / 2) > PITCH * 0.9) return void ink.at(i, 0, 0, -900, 0);
+      ink.print(i, d.print, 19, 0, 0, 0);
+      const drop = ink.y[i * 4 + 3]!;
       const out = 26 + drop;
-      digitInk.pose(i, g.x + out * Math.cos(a), Y + out * Math.sin(a), wheelZ + 8.3, 0, 0, a - Math.PI / 2);
+      ink.pose(i, g.x + out * Math.cos(a), Y + out * Math.sin(a), wheelZ + 8.3, 0, 0, a - Math.PI / 2);
     });
 
     // the note goes back with the bar, and the line grows under the pen
     const gone = through ? used - 1 + (1 - way / STROKE) : used;
     note.position.set(NOTE.x - gone * STROKE * (1 - renew), NOTE.y, NOTE.z);
-    for (let i = 0; i < lines.max; i++) {
-      const done = i < used ? 1 - renew : i === used && at === 'ask' ? way / STROKE : 0;
+    for (let i = 0; i < GRANTS[1].uses; i++) {
+      const done = i < used ? 1 - renew : i === used && passes ? way / STROKE : 0;
       const long = Math.max(0, done * STROKE - 3);
-      if (long < 1) lines.at(i, 0, 0, -900);
-      else lines.at(i, PEN.x - NOTE.x + i * STROKE + long / 2, PEN.y - NOTE.y, 0.3).stretch(i, long - 1);
+      const j = digits.length + i;
+      if (long < 1) {
+        ink.at(j, 0, 0, -900, 0);
+        continue;
+      }
+      ink.print(j, dash, DASH.px, note.position.x + PEN.x - NOTE.x + i * STROKE + long / 2, PEN.y + DASH.up * DASH.px, NOTE.z + 0.3);
+      ink.stretch(j, (long * (dash.w + 2 * dash.pad)) / DASH.long - 1, (dash.top + dash.bot + 2 * dash.pad) * DASH.px - 1);
     }
 
     const near = f.pointer.over && f.pointer.x < far + 24 && Math.abs(f.pointer.y - Y) < 26;
@@ -274,15 +293,17 @@ function build(k: Kit): Rig {
     const inn = all ? shut.set(shut.to).x : shut.step(f.dt);
     bolt.position.x = GRANTS[0].x - mix(58, 46.4, inn);
 
-    const [a, h] = [GRANTS[0].uses - used, GRANTS[1].uses - used];
+    // One line for each main step, or they would follow each other too fast to be read. A round begins
+    // when the counters turn back, and every second one with how much the two permissions are good for.
+    const again = last && turn > FREE[0];
+    const spent = again ? 0 : used;
+    const [a, h] = [GRANTS[0].uses - spent, GRANTS[1].uses - spent];
     k.say(
-      at === 'renew' ? `The agent may write ${GRANTS[0].uses} times, and its helper ${GRANTS[1].uses} times.`
-      : at === 'cancel' ? 'The agent’s permission is canceled. Its helper was not told.'
-      : at === 'ask' && t < SETOFF + ROUND * 0.42 ? 'The helper asks to write. Both counters have to turn.'
-      : passes ? `Done: one line is written, and both counters paid for it.`
-      : canceled && h ? `The helper has ${h} ${h > 1 ? 'uses' : 'use'} left, but the agent’s permission is gone.`
+      canceled && h ? `The helper has ${h} ${h > 1 ? 'uses' : 'use'} left, but the agent’s permission is gone.`
       : canceled ? 'The agent’s permission is gone, and the helper’s uses are too.'
-      : `The helper’s uses are gone, though the agent still has ${a}.`,
+      : !h ? `The helper’s uses are gone, though the agent still has ${a}.`
+      : (round + Number(again)) % 2 && spent <= Number(through) ? `The agent may write ${GRANTS[0].uses} times, and its helper ${GRANTS[1].uses} times.`
+      : 'Each line the helper writes takes one use from both counters.',
     );
   }
 
@@ -291,53 +312,43 @@ function build(k: Kit): Rig {
   k.tell({ x: GRANTS[0].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The agent’s permission', plain: 'A signed permission. Each write takes one use away from it.', exact: 'A capability: HMAC-SHA256 claims, quota kept by the host' });
   k.tell({ x: GRANTS[1].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The helper’s permission', plain: 'A smaller one, made from the agent’s. Its uses are taken from both.', exact: 'attenuate(): a child narrows, and charges every ancestor' });
   k.tell({ x: far - 2, y: Y + 4, z: boltZ, w: 34, h: 40, name: 'Cancel', plain: 'It holds the agent’s counter, and so the helper stops as well.', exact: 'Revocation: a child works while all its ancestors are active' });
-  k.tell({ x: -54, y: NOTE.y, z: NOTE.z, w: 232, h: NOTE.h, name: 'The note', plain: 'What the permission is for. A refused request leaves no trace in it.', exact: 'A storage failure rolls back the whole call' });
-  k.tell({ x: CAM.x - 6, y: CAM.y, z: 14, w: 76, h: 72, name: 'The cam', plain: 'Once round is one request. It only lets the bar go; it never forces it.', exact: 'A spring drives, the cam returns' });
+  k.tell({ x: -72, y: NOTE.y, z: NOTE.z, w: 196, h: NOTE.h, name: 'The note', plain: 'What the permission is for. A refused request leaves no trace in it.', exact: 'A storage failure rolls back the whole call' });
+  k.tell({ x: MOTOR.x - 1, y: MOTOR.y, z: COG.z + COG.t, w: 66, h: 72, name: 'The motor’s wheel', plain: 'It turns all the time, and the wheel beside it goes with it.', exact: `${COG.teeth} teeth each, so one turn is one request` });
+  k.tell({ x: CAM.x, y: CAM.y, z: camZ + CAM.t, w: 72, h: 72, name: 'The cam', plain: 'Once round is one request. It only lets the bar go; it never forces it.', exact: 'A spring drives, the cam returns' });
 
-  // (what stands still at first is the beginning of a round)
-  round = 1;
-  step = ROUNDS[1]!.length - 1;
-  used = 0;
-  clock = 1.2;
   let first = true;
   return {
     update(f) {
       if (f.calm) {
         // the helper has written, the agent's permission was canceled, and a second request got nowhere
+        turn = 0;
         round = 1;
-        step = 3;
         used = 1;
         canceled = true;
         passes = through = false;
         draw(f, true);
         return false;
       }
-      pace = ease(pace, asked ? 1.5 : 1, 4, f.dt);
-      clock += f.dt * pace;
-      if (clock >= LASTS[now()]) {
-        const wish = asked;
-        asked = null;
-        const plan = ROUNDS[round % ROUNDS.length]!;
-        if (wish === 'cancel' && !canceled) {
-          round = now() === 'renew' ? 0 : 1;
-          next('cancel');
-        } else if (wish === 'ask' && now() !== 'renew' && plan[step + 1] !== 'ask') {
-          step = 1;
-          round = 0;
-          next();
-        } else next();
+      pace = ease(pace, wish ? 1.7 : 1, 4, f.dt);
+      turn += (f.dt * pace) / BEAT;
+      if (turn >= 1) next();
+      if (passes && !through && turn > TURNED) {
+        through = true;
+        used++;
+      }
+      // the bolt goes in when the counters have turned, and comes out before they turn back
+      if (!passes && turn > FREE[0]) canceled = false;
+      else if (!canceled && turn < 0.9 && (through || !passes) && (wish === 'cancel' || (through && round % 2 === 1 && used === 1 && turn > HOME[1] - 0.12))) {
+        canceled = true;
+        wish = null;
       }
       draw(f, first);
       first = false;
       return true;
     },
-    /** A tap on the bolt cancels the agent's permission, and one anywhere else is one more request. */
+    /** A tap on the bolt cancels the agent's permission, and one anywhere else calls for the next request. */
     press(x, y) {
-      asked = x < far + 24 && y > 0 ? 'cancel' : 'ask';
-      const at = now();
-      // (a pause is over at once)
-      const over = at === 'ask' ? SETOFF + ROUND + 0.6 : at === 'renew' ? LASTS.renew : 1.6;
-      if (clock > over) clock = Math.max(clock, LASTS[at] - 0.2);
+      wish = x < far + 24 && y > 0 ? 'cancel' : 'ask';
     },
   };
 }
@@ -352,4 +363,4 @@ const stopAt = (uses: number): number => (Math.PI * 5) / 6 + (uses - GRANTS[0].u
 /** ... and the pin on the counter, which is left a little play */
 const pinAt = stopAt(0) - 2 / 47 - GIVE / PRESS;
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2, begin: 0.6, build } satisfies RigModule;

@@ -10,21 +10,23 @@
  *    stops the beam, and only the beam takes the pawls out of the gears.
  *  - The counter shows how many uses are left.
  *
- * What drives what: a motor and a screw take the cross slide up and down, and a second pair on it
- * takes the key into a lock. The motor behind the key turns it, the plug turns a crown wheel, that
- * a gear, and the gear draws the bolt. The nose of the bolt is a slope: springs push the note up
- * along it, and it draws the note down again. A cam holds up the beam, which sinks by its own
- * weight, as far as the tab under its foot lets it.
+ * What drives what: two motors turn two screws all the time, one against the other. The cross slide
+ * has a nut on each, which spins along with its screw until a brake holds it. So the slide can take
+ * hold softly of the one that carries it up, or of the one that carries it down. A motor on it turns
+ * the screw that takes the key into a lock, by a belt. The motor behind the key turns it, the plug
+ * turns a crown wheel, that a gear, and the gear draws the bolt. The nose of the bolt is a slope:
+ * springs push the note up along it, and it draws the note down again. A cam holds up the beam,
+ * which sinks by its own weight, as far as the tab under its foot lets it.
  *
  * No outcome is written down here. The pins stand on the profile of the key, and a request opens
  * its lock if the pins, the counter and the register let it (see `judge`). The five requests in
  * PLAY are the life of one token. A click on a lock sends a new request to it, and a click on a
  * tab sends that number again.
  */
-import type { Builder, V2 } from '../build';
+import type { Builder, V2, V3 } from '../build';
 import { LYING, motor } from '../machine';
-import { Cam, pitchRadius, rackOutline, screwTurn, TAU } from '../mechanics';
-import { SIZE, clamp, ease, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { Cam, rackOutline, screwTurn, TAU } from '../mechanics';
+import { SIZE, clamp, ease, type Frame, glide, type Kit, lasting, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, plate } from '../shared';
 import { HUE, M, type Surf } from '../surf';
 
@@ -58,17 +60,20 @@ const PLAY: readonly Ask[] = [
 type Verdict = 'open' | 'misfit' | 'spent' | 'replay';
 
 /**
- * Seconds: the key slides out of a lock or into one, it rides to the other lock, the beam comes
- * down as far as it takes, the plug turns (or leans on what holds it), a note goes up or down, and
- * everything rests. Each step sets off while the one before it comes to rest.
+ * Seconds: the key slides out of a lock or into one, the beam comes down as far as it takes, and the
+ * plug turns (or leans on what holds it). Each step sets off while the one before it comes to rest.
  */
 const SLIDE = 2.1;
-const RIDE = 1.5;
-const PRESS = 0.85;
-const TURN = 1.1;
-const LEAN = 0.6;
-const LIFT = 0.9;
-const HOLD = 2.6;
+const PRESS = 0.6;
+const TURN = 0.95;
+const LEAN = 0.5;
+/** seconds from the outcome until the plug turns back, or until the key leaves a lock that did not open */
+const OPENED = 1.3;
+const REFUSED = 2;
+/** seconds the sign and what stopped the key still speak of the last request when the next one has begun */
+const LINGER = 1.3;
+/** seconds until the cross slide holds fast to a screw, and until it has let go of it */
+const SOFT = 0.5;
 /** by this much of the turn the bolt has let go of the note */
 const FREE = 0.55;
 
@@ -108,6 +113,8 @@ interface Look {
   px: number;
   /** half the distance between the rods the key rides on */
   rail: number;
+  /** the two screws of the cross slide: the way of one turn, and how far they carry it in a second */
+  lift: { lead: number; speed: number };
   /** the two signs, what happens and the uses left: middle, size, type */
   sign: { x: number; y: readonly [number, number]; w: number; h: number; px: number };
   /** the register: a tab, the top of one that is down, how far it stands up, and its strip */
@@ -121,7 +128,7 @@ interface Look {
 
 const WIDE: Look = {
   u: 1, mouth: 8, axis: [68, -172], first: 26, pitch: 33, long: 184, blade: 180, R: 46, r: 10,
-  blank: 16, floor: -31, step: 7.5, rest: -18, roof: 150, cap: 14, sole: 14, cut: 62, bow: 35, px: 16, rail: 49,
+  blank: 16, floor: -31, step: 7.5, rest: -18, roof: 150, cap: 14, sole: 14, cut: 62, bow: 35, px: 16, rail: 49, lift: { lead: 52, speed: 170 },
   sign: { x: -149, y: [203, 170], w: 268, h: 27, px: 15 },
   tab: { w: 29, h: 50, pitch: 33, top: -44, rise: 15, px: 16, strip: 27 },
   crown: { r: 27, teeth: 18 }, gear: { r: 24, teeth: 16 },
@@ -129,8 +136,8 @@ const WIDE: Look = {
 };
 const NARROW: Look = {
   u: 0.6, mouth: 2, axis: [43, -115], first: 13.5, pitch: 19.5, long: 106, blade: 100, R: 30, r: 6,
-  blank: 10, floor: -20, step: 4.7, rest: -11.5, roof: 100, cap: 10, sole: 9, cut: 40, bow: 22.5, px: 11, rail: 30,
-  sign: { x: -86, y: [135, 105], w: 150, h: 25, px: 12 },
+  blank: 10, floor: -20, step: 4.7, rest: -11.5, roof: 100, cap: 10, sole: 9, cut: 40, bow: 22.5, px: 11, rail: 30, lift: { lead: 36, speed: 118 },
+  sign: { x: -89, y: [137, 108], w: 150, h: 25, px: 12 },
   tab: { w: 16.2, h: 34, pitch: 18.8, top: -23, rise: 9, px: 12, strip: 17 },
   crown: { r: 16, teeth: 18 }, gear: { r: 14.2, teeth: 16 },
   card: { x: 142, y: 65, w: 60, h: 51, px: 12 },
@@ -138,10 +145,8 @@ const NARROW: Look = {
 
 /** The beam pushes the release aside with a wedge that is this much wider for every px it is higher. */
 const WEDGE = 12 / 26;
-/** The way of one turn of the three screws: up and down, along, and that of the foot. */
-const LEAD = { up: 40, along: 24, foot: 24 } as const;
-/** Teeth of the gear on the screw that moves the key. The motor's gear, of the same size, is in a case. */
-const FEED = 19;
+/** The way of one turn of the other two screws: the one of the key, and that of the foot. */
+const LEAD = { along: 50, foot: 34 } as const;
 /** A corner made round: 0 up to x = 0, and x from there on. */
 const soft = (x: number, round: number): number => (x > round ? x : x < -round ? 0 : (x + round) ** 2 / (4 * round));
 
@@ -364,32 +369,45 @@ function build(k: Kit): Rig {
   const postZ = 24 * u;
   const postTop = axis[0] + d.rail + 20 * u;
   const postLow = low + 8 * u;
-  s.rod([posts[1], postLow, postZ], [posts[1], postTop, postZ], 4 * u, M.rod);
   for (const x of posts)
     for (const y of [postLow, postTop]) {
       s.box(15 * u, 9 * u, 24 * u, M.black, { at: [x, y, base + 12 * u], bevel: 1.2 * u });
       s.cyl(6.4 * u, 11 * u, M.brass, { at: [x, y + 5.5 * u, postZ], rot: [Math.PI / 2, 0, 0], segs: 18, bevel: 0.5 * u, back: true });
     }
-  s.in({ at: [posts[0], postTop + 6 * u, postZ - 9 * u], rot: [0, 0, -Math.PI / 2] }, (b) => motor(b, 18 * u, 21 * u));
+  // (the one between the sign and the lock is a short one)
+  posts.forEach((x, i) => s.in({ at: [x, postTop + 6 * u, postZ - 9 * u], rot: [0, 0, -Math.PI / 2] }, (b) => motor(b, 18 * u, (i ? 16 : 21) * u)));
   const tall = postTop - postLow;
-  const upScrew = k.part((b) => void b.thread(4.4 * u, LEAD.up * u, tall, M.steel, { at: [0, -tall / 2, 0], rot: [-Math.PI / 2, 0, 0], segs: 10 }), { at: [posts[0], (postTop + postLow) / 2, postZ] });
-  const feed = { y: 32 * u, x: posts[0] + 9 * u, r: pitchRadius(FEED, 2 * u) };
+  const lifts = k.copies(2, (b) => void b.thread(4.6 * u, d.lift.lead, tall, M.steel, { at: [0, -tall / 2, 0], rot: [-Math.PI / 2, 0, 0], segs: 10 }));
+  /** the pulley on the screw that moves the key, and the smaller one of its motor, which is in a case */
+  const feed = { x: posts[0] + 9 * u, y: 25 * u, r: 16.5 * u, high: 70 * u, small: 8 * u };
   const slide = k.part((b) => {
     for (const y of [-d.rail, d.rail]) {
       b.rod([posts[0], y, railZ], [posts[1], y, railZ], 3.6 * u, M.rod);
       for (const x of posts) b.box(14 * u, 17 * u, 40 * u, M.black, { at: [x, y, 36 * u], bevel: 1.4 * u });
-      // the nut on the screw, and the bush on the rod
+      // the nuts on the two screws
       for (const x of posts) for (const e of [-1, 1]) b.cyl(6.6 * u, 3 * u, M.brass, { at: [x, y + e * 8.4 * u + 1.5 * u, postZ], rot: [Math.PI / 2, 0, 0], segs: 16, bevel: 0.4 * u, back: true });
     }
-    // what the second screw runs in, and its motor
+    // what the screw of the key runs in, its motor, and the belt between them
     b.box(14 * u, d.rail * 2, 6 * u, M.black, { at: [posts[0], 0, railZ - 3 * u], bevel: u });
     b.box(10 * u, 24 * u, 9 * u, M.black, { at: [posts[1], feed.y + 7 * u, railZ], bevel: u });
-    b.box(14 * u, 34 * u, 24 * u, M.black, { at: [feed.x, feed.y + 2 * feed.r + 1.5 * u, railZ], bevel: 1.4 * u });
-    b.in({ at: [feed.x + 5 * u, feed.y + 2 * feed.r, railZ - 9 * u], rot: [0, Math.PI, 0] }, (q) => q.in({ at: [0, 0, -18 * u] }, (m) => motor(m, 18 * u, 34 * u)));
+    b.box(14 * u, 34 * u, 28 * u, M.black, { at: [feed.x, feed.high + 1.5 * u, railZ], bevel: 1.4 * u });
+    b.in({ at: [feed.x + 5 * u, feed.high, railZ - 9 * u], rot: [0, Math.PI, 0] }, (q) => q.in({ at: [0, 0, -18 * u] }, (m) => motor(m, 18 * u, 34 * u)));
+    // (it leaves both pulleys at the angle a)
+    const a = Math.asin((feed.r - feed.small) / (feed.high - feed.y));
+    const belt: V3[] = [];
+    for (let i = 0; i <= 18; i++) {
+      const way = a - (i / 18) * (Math.PI + 2 * a);
+      belt.push([feed.x, feed.y + (feed.r + 0.5 * u) * Math.sin(way), railZ + (feed.r + 0.5 * u) * Math.cos(way)]);
+    }
+    const inside = (e: number): V3 => [feed.x, feed.high + feed.small * Math.sin(a), railZ + e * feed.small * Math.cos(a)];
+    b.tube([inside(1), ...belt, inside(-1)], 1.7 * u, M.rubber, { radial: 7 });
   });
   const run = posts[1] - feed.x;
   const feedScrew = k.part((b) => {
-    b.gear({ teeth: FEED, r: feed.r, t: 4 * u, hub: 6 * u }, M.brass, { rot: LYING, hubSurf: M.turned, bevel: 0.3 * u });
+    // (with a groove for the belt)
+    b.lathe([[0, -3.4 * u], [feed.r + 1.6 * u, -3.4 * u], [feed.r + 1.6 * u, -1.6 * u], [feed.r - 1.2 * u, 0], [feed.r + 1.6 * u, 1.6 * u], [feed.r + 1.6 * u, 3.4 * u], [7 * u, 3.4 * u], [7 * u, 6 * u], [0, 6 * u]], M.brass, { rot: LYING, bevel: 0.4 * u, segs: 32 });
+    // (three holes: with more of them it would seem to run backward when it is at its fastest)
+    for (let q = 0; q < 3; q++) b.cyl(3.3 * u, 0.4 * u, M.black, { at: [3.3 * u, 12.2 * u * Math.cos((q / 3) * TAU), 12.2 * u * Math.sin((q / 3) * TAU)], rot: LYING, segs: 16, bevel: 0 });
     b.thread(3.4 * u, LEAD.along * u, run, M.steel, { rot: LYING, segs: 10 });
   }, { at: [feed.x, feed.y, railZ] }, slide);
   const carriage = k.part((b) => {
@@ -487,16 +505,21 @@ function build(k: Kit): Rig {
   let ask: Ask = PLAY[0]!;
   let last = ask;
   let verdict: Verdict = 'open';
+  let was: Verdict = 'open';
   /** seconds since the request began */
   let clock = 0;
   let told = false;
+  /** whether the line under the instrument says what this request asks for */
+  let asked = true;
   /** what a click asked for. Number 0 is the next one that is free. */
   let queued: Ask | null = null;
   /** The last click again, and the seconds since then: what was clicked gives a little at once. */
   const tapped = { no: 0, lock: 0, ago: 9 };
   const gives = (after: number) => tapped.ago > after && tapped.ago < after + 0.3;
   /** when each step of this request sets off */
-  const at = { ride: 0, push: 0, press: 0, turn: 0, told: 0, rest: 0, drop: 0, back: 0, next: 0 };
+  const at = { ride: 0, push: 0, press: 0, turn: 0, told: 0, rest: 0, drop: 0, next: 0 };
+  /** seconds the cross slide takes to the other lock */
+  const RIDE = lasting(axis[0] - axis[1], d.lift.speed, SOFT);
 
   /** What the machine makes of a request: first the pins, then the counter, then the register. */
   function judge(q: Ask): Verdict {
@@ -513,8 +536,11 @@ function build(k: Kit): Rig {
     })[verdict];
   const showLeft = () => void signs.show(1, `${left} ${left === 1 ? 'use' : 'uses'} left`);
 
-  function begin(q: Ask): void {
+  function begin(q: Ask, tap = false): void {
+    // (another try at the same lock follows too soon for a line of its own)
+    asked = tap || !used.size || q.lock !== ask.lock;
     last = ask;
+    was = verdict;
     ask = q;
     verdict = judge(q);
     clock = 0;
@@ -522,16 +548,15 @@ function build(k: Kit): Rig {
     const open = verdict === 'open';
     // (the tip of the blade is clear of the lock before the key is quite out)
     at.ride = SLIDE - 0.25;
-    at.push = ask.lock === last.lock ? SLIDE : at.ride + RIDE - 0.15;
-    at.press = at.push + SLIDE - 0.15;
+    at.push = ask.lock === last.lock ? SLIDE - 0.5 : at.ride + RIDE - 0.25;
+    at.press = at.push + SLIDE - 0.5;
     at.turn = at.press + (open ? PRESS : 0.1);
     at.told = at.turn + (open ? TURN * FREE : LEAN);
-    at.rest = at.told + LIFT;
-    at.drop = at.rest + HOLD;
+    at.rest = at.told + (open ? TURN * (1 - FREE) + 0.1 : 0.9);
     // (the plug has turned back before the key leaves)
-    at.back = at.drop;
-    at.next = open ? at.back + TURN : at.drop;
-    signs.show(0, `Request ${q.no} for ${LOCKS[q.lock]!.name}`, 0.3);
+    at.drop = at.told + (open ? OPENED : REFUSED);
+    at.next = open ? at.drop + TURN : at.drop;
+    signs.show(0, `Request ${q.no} for ${LOCKS[q.lock]!.name}`, LINGER);
     showLeft();
   }
   /** A new token: all of its uses are left, and every number is free. */
@@ -545,7 +570,7 @@ function build(k: Kit): Rig {
     if (queued) {
       const no = queued.no || Math.max(ask.no, ...used) + 1;
       if (no > NUMBERS) renew();
-      begin({ no: no > NUMBERS ? 1 : no, lock: queued.lock });
+      begin({ no: no > NUMBERS ? 1 : no, lock: queued.lock }, true);
       queued = null;
       // when the clicks stop, the story begins again
       step = PLAY.length - 1;
@@ -561,7 +586,9 @@ function build(k: Kit): Rig {
   let out = home;
   let turn = 0;
   let footX = tabX(ask.no);
-  const press = new Spring(0, 0, 40);
+  /** how far the two screws have carried since they were at 0 */
+  let ran = 0;
+  const press = new Spring(0, 0, 70);
   const tabUp = digits.map(() => new Spring(0));
   // what the pointer does: it draws a tab out, tries a note, and pushes a pin up as a pick would
   const tabOut = digits.map(() => new Spring(0));
@@ -577,14 +604,16 @@ function build(k: Kit): Rig {
     tapped.ago = all ? 9 : tapped.ago + dt;
     // a click cuts the rest short, but the outcome is always seen
     if (queued && clock > at.rest) clock = Math.max(clock, at.drop);
-    row = mix(axis[last.lock]!, axis[ask.lock]!, ramp(at.ride, at.ride + RIDE, clock));
+    ran = (ran + d.lift.speed * dt) % d.lift.lead;
+    // (once a brake holds its nut the slide goes as fast as the thread does)
+    row = mix(axis[last.lock]!, axis[ask.lock]!, glide(clock - at.ride, RIDE, SOFT));
     out = home * (ramp(0, SLIDE, clock) - ramp(at.push, at.push + SLIDE, clock));
-    footX = mix(tabX(last.no), tabX(ask.no), ramp(0.35, 1.35, clock));
+    footX = mix(tabX(last.no), tabX(ask.no), ramp(0.35, Math.min(2.9, 0.8 + 0.42 * Math.abs(ask.no - last.no)), clock));
     // the beam comes down for a key that fits and has uses left, and stops on a tab that stands up
     const way = verdict === 'open' ? drop : verdict === 'replay' ? drop - tab.rise : 0;
     press.to = clock > at.press && clock < at.next - 0.3 ? way : 0;
     if (verdict === 'open') {
-      turn = OPEN * (ramp(at.turn, at.turn + TURN, clock) - ramp(at.back, at.back + TURN, clock));
+      turn = OPEN * (ramp(at.turn, at.turn + TURN, clock) - ramp(at.drop, at.next, clock));
     } else {
       turn = SLACK * (ramp(at.turn, at.told, clock) - ramp(at.rest - LEAN, at.rest, clock));
     }
@@ -596,13 +625,15 @@ function build(k: Kit): Rig {
       showLeft();
     }
     const shown = told && clock < at.drop;
-    const heat = (now: number, on: boolean) => (all ? Number(on) : ease(now, on ? 1 : 0, 6, dt));
+    // (what stopped the last request is still marked while the key slides out; the pins move then)
+    const lingers = clock < LINGER;
+    const heat = (now: number, on: boolean) => (all ? Number(on) : ease(now, on ? 1 : 0, 4, dt));
     for (let j = 0; j < 2 * PINS; j++) pinHot[j] = heat(pinHot[j]!, shown && Math.floor(j / PINS) === ask.lock && off(ask.lock, j % PINS));
     for (let n = 1; n <= NUMBERS; n++) {
-      tabHot[n - 1] = heat(tabHot[n - 1]!, shown && verdict === 'replay' && n === ask.no);
+      tabHot[n - 1] = heat(tabHot[n - 1]!, (shown && verdict === 'replay' && n === ask.no) || (lingers && was === 'replay' && n === last.no));
       tabUp[n - 1]!.to = (used.has(n) ? tab.rise : 0) - (tapped.no === n && gives(0) ? d.step : 0);
     }
-    leftHot = heat(leftHot, shown && verdict === 'spent');
+    leftHot = heat(leftHot, (shown && verdict === 'spent') || (lingers && was === 'spent' && !left));
     if (clock > at.next) follow();
   }
 
@@ -610,7 +641,8 @@ function build(k: Kit): Rig {
     const p = f.pointer;
     const to = (v: Spring) => (all ? v.set(v.to).x : v.step(f.dt));
     slide.position.set(0, row, 0);
-    upScrew.rotation.y = screwTurn(row, LEAD.up * u);
+    // the left one carries up, the right one down
+    lifts.pose(0, posts[0], (postTop + postLow) / 2, postZ, 0, screwTurn(ran, d.lift.lead), 0).pose(1, posts[1], (postTop + postLow) / 2, postZ, 0, screwTurn(-ran, d.lift.lead), 0);
     feedScrew.rotation.x = screwTurn(-out, LEAD.along * u);
     carriage.position.set(mouth - out, row, 0);
     key.position.set(mouth - out, row, d.cut);
@@ -685,6 +717,7 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what the parts are, for whoever points at them
+  k.tell({ x: posts[0], y: (postTop + postLow) / 2, z: postZ, w: 22 * u, h: tall, name: 'The screws', plain: 'Two of them turn all the time, one against the other. The slide holds on to one to ride up or down.', exact: 'Lead screws, and nuts that spin along until a brake holds them' });
   const held = k.tell({ x: 0, y: 0, z: d.cut, w: d.blade + d.bow * 2 + 9 * u, h: d.bow * 2, name: 'The key', plain: 'A signed permission: good for one note, and for two uses.', exact: 'A capability token: resource, scope, quota, signature' });
   LOCKS.forEach(({ name }, l) => {
     const y = axis[l]!;
@@ -696,18 +729,17 @@ function build(k: Kit): Rig {
   k.tell({ x: sign.x, y: sign.y[1], z: signZ + sign.h / 2, w: sign.w, h: sign.h, name: 'Uses left', plain: 'Each opening takes one use away. At zero the key is worthless.', exact: 'A quota kept by the server, not by the agent' });
   k.tell({ x: mouth - home + 60 * u, y: axis[1], z: base + 14 * u, w: d.blade + d.bow * 2, h: d.bow * 2, name: 'Another key', plain: 'The key for note b. This agent was never given it.', exact: 'Least privilege: only the rights the task needs' });
 
-  /** The line under the instrument. */
+  /** The line under the instrument: what came of a request, and before that, where it matters, what it asks for. */
   function speak(): void {
-    const { no, lock } = ask;
-    const { name } = LOCKS[lock]!;
+    const asks = asked && !told && clock > LINGER;
+    const { no, lock } = told || asks ? ask : last;
+    const v = told ? verdict : was;
     k.say(
-      clock < at.push + 0.4 ? (used.has(no) ? `Request ${no} is sent a second time.` : `Request ${no} asks for ${name}.`)
-      : !told ? 'The key slides in, and its cuts lift the five pins.'
-      : verdict === 'misfit' ? 'The pins do not line up: this key is for another note.'
-      : verdict === 'spent' ? 'The key fits, but both of its uses are gone.'
-      : verdict === 'replay' ? `Number ${no} was used before, and its raised tab blocks the lock.`
-      : clock < at.told + 2.3 ? `Right key, a use left, a new number: ${name} is free.`
-      : `One use is gone, and number ${no} will not work again.`,
+      asks ? (used.has(no) ? `Request ${no} is sent a second time.` : `Request ${no} asks for ${LOCKS[lock]!.name}.`)
+      : v === 'misfit' ? 'The pins do not line up: this key is for another note.'
+      : v === 'spent' ? 'The key fits, but both of its uses are gone.'
+      : v === 'replay' ? `Number ${no} was used before, and its raised tab blocks the lock.`
+      : 'The right key, a use left and a new number open the lock.',
     );
   }
 
@@ -743,4 +775,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.m, reach: [307, 96], build } satisfies RigModule;
+export default { ...SIZE.m, pace: 2, begin: 0.5, reach: [307, 96], build } satisfies RigModule;

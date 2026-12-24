@@ -103,14 +103,14 @@ export class Raised {
           const part = new Part(b.geometry(), stage.solid);
           part.position.set(mx, -my, 0);
           this.group.add(part);
-          this.letters.push({ part, x: mx, y: my, up: new Spring(0, 0, 34), tiltX: new Spring(0, 0, 60), tiltY: new Spring(0, 0, 60) });
+          this.letters.push({ part, x: mx, y: my, up: new Spring(0, 0, 110), tiltX: new Spring(0, 0, 140), tiltY: new Spring(0, 0, 140) });
         }
       }
     }
     if (all && !all.empty) {
       const part = new Part(all.geometry(), stage.solid);
       this.group.add(part);
-      this.letters.push({ part, x: this.left, y: this.top, up: new Spring(0, 0, 26), tiltX: new Spring(0), tiltY: new Spring(0) });
+      this.letters.push({ part, x: this.left, y: this.top, up: new Spring(0, 0, 90), tiltX: new Spring(0), tiltY: new Spring(0) });
     }
     all = null;
     for (const l of this.letters) l.part.scale.z = 0.001;
@@ -159,7 +159,7 @@ export class Raised {
     let moved = false;
     const reach = this.depth * 3.2;
     this.letters.forEach((l, i) => {
-      const go = this.age > i * 0.07;
+      const go = this.age > i * 0.035;
       l.up.to = go ? 1 : 0;
       if (this.live) {
         // a letter leans away from the pointer that rests on it, like a loose key
@@ -199,6 +199,6 @@ const cutOf = (el: HTMLElement, box: DOMRect): string => `${el.textContent} ${ge
 
 /** Cut from thick plate: a brushed face in the page's color, and darker sides. (Low in the window steel
     mirrors the dark end of the room. A little of its white stays, so a heading is read there too.) */
-const headingSurf: Surf = { ...M.steelY, r: 0.36, m: 0.78 };
+const headingSurf: Surf = { ...M.steelY, r: 0.36, m: 0.58 };
 /** (this much of the page's color makes them gray under white letters, and black under dark ones) */
 const headingSide: Surf = { c: 0x17181a, r: 0.3, m: 0.8, p: 0.4 };

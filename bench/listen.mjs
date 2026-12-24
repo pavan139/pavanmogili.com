@@ -6,9 +6,10 @@
  *
  * For each: how many contacts are heard in a second, on average and in the busiest one (the teeth
  * of wheels apart), the longest silence, the highest peak, and how loud it is (LUFS, as
- * broadcasters measure it: speech on a podcast is at -16; here it should be -32 to -26). And below that what the parts were heard as, with the voice first that was heard most: if
- * that is not what one sees, the row of the instrument in src/wall/foley.ts has to be changed. With
- * --out it writes the recordings as WAV files, to be listened to with headphones.
+ * broadcasters measure it: speech on a podcast is at -16; here it should be -52 to -44). And below
+ * that what the parts were heard as, with the voice first that was heard most: if that is not what
+ * one sees, the row of the instrument in src/wall/foley.ts has to be changed. With --out it writes
+ * what was heard as WAV files, to be listened to with headphones.
  */
 import { readdirSync, writeFileSync, mkdirSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -61,9 +62,10 @@ for (const name of list) {
       const q = Math.min(1, (t % 4) / 0.8);
       frame.seen = from + (to - from) * q * q * (3 - 2 * q);
     };
+    const file = await (await fetch('/src/generated/recordings.bin')).arrayBuffer();
     const ctx = new OfflineAudioContext(2, (seconds + 0.5) * RATE, RATE);
     const t0 = performance.now();
-    const sound = new Sound(ctx);
+    const sound = new Sound(ctx, file);
     sound.turn(true, 0);
     const made = performance.now() - t0;
     const [w, h] = [kit.w * kit.scale, kit.h * kit.scale];

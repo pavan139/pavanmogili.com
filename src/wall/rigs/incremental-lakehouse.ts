@@ -8,17 +8,19 @@
  * new rows go in together, the old ones go out behind the header, and two catches close under them.
  * Until then the table is as it was.
  *
- * What drives what: a motor turns the long screw, and its nuts take the lift from one side to the
- * other. The platform climbs a rack on the mast of the lift, by one row for each that arrives, with
- * a pinion in its brass housing. The rod of an air cylinder pushes the faulty row aside. The rows
- * stand on each other, so whatever raises the lowest one raises them all.
+ * What drives what: a motor keeps a ribbed belt running along the lower edge. The lift slides on two
+ * rods beside it, and takes hold of the belt in front to go over to the table, and of the belt behind
+ * to come back, so it is never faster than the belt. The platform climbs a rack on the mast of the
+ * lift, by one row for each that arrives, with a pinion in its brass housing. The rod of an air
+ * cylinder pushes the faulty row aside. The rows stand on each other, so whatever raises the lowest
+ * one raises them all.
  *
  * It shows how publishing works in the README, not the data of a recorded run.
  */
-import { circle, slot, type Builder } from '../build';
-import { cylinder, LYING, motor, rail } from '../machine';
-import { rackOutline, screwTurn } from '../mechanics';
-import { SIZE, type Frame, type Kit, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
+import { circle, rrect, slot, type Builder } from '../build';
+import { cylinder, LYING, motor } from '../machine';
+import { Loop, rackOutline } from '../mechanics';
+import { SIZE, type Frame, glide, type Kit, lasting, mix, ramp, type Rig, type RigModule, Spring } from '../rig';
 import { Flips, Round, plate } from '../shared';
 import { M, type Surf } from '../surf';
 
@@ -37,15 +39,21 @@ const CELL = { h: 11, t: 5, text: { x: -26, w: 34 }, number: { x: 7.5, w: 11 }, 
 const X = { aside: -121, staged: -9, table: 116, mast: -69 };
 const STROKE = X.table - X.staged;
 /** y of a row: in the hood, on the gauge, and the lowest one when the batch is complete */
-const Y = { hood: 109, gauge: 87, floor: -70 };
+const Y = { hood: 109, gauge: 87, floor: -66 };
 const TEETH = Y.gauge - CELL.h / 2;
 /** where a row lies, counted from there; a new one always lands at the same height, and the table begins there */
 const layer = (n: number): number => Y.floor + n * ROW.pitch;
 const LANDING = layer(GOOD);
 /** from here on up a row is behind the header */
 const behind = layer(2 * GOOD) - 2;
-/** and the axis of the long screw */
-const LOW = -94;
+/** and the middle of the belt */
+const LOW = -93;
+
+/** the belt: the axes of its two rollers, how far they stand out of the page, and their radius; how high and how thick it is; from one rib to the next; and how fast it runs */
+const BELT = { from: -160, to: 163, z: 16, r: 6.6, high: 10, thick: 1.6, step: 12.3, speed: 70 };
+/** how long the lift takes to get hold of it and to let go, and for the way from one side to the other */
+const GRIP = 0.6;
+const TRIP = lasting(STROKE, BELT.speed, GRIP);
 
 /** Seconds from one row to the next. One that does not fit takes two of these beats. */
 const BEAT = 1.4;
@@ -55,31 +63,28 @@ const LANDS = FITS + 1;
 const SUNK = LANDS + 0.55;
 /** or the pusher moves it aside, and is back */
 const ASIDE_AT = [0.95, 2.1, 3.1] as const;
-/** when each row starts, and when the batch is complete */
+/** when each row starts, and when the batch is complete. The round begins as the empty lift sets off for its next batch: the first row lands just as it arrives. */
 const starts: number[] = [];
-let sum = 0.4;
+let sum = TRIP - LANDS + 0.1;
 for (const fits of BATCH) {
   starts.push(sum);
   sum += fits ? BEAT : 2 * BEAT;
 }
 const COMPLETE = sum - BEAT + SUNK;
-/** the lift goes over, up with the new rows, and down again without them */
-const OVER = [COMPLETE + 0.1, COMPLETE + 2] as const;
-const UP = [OVER[1] - 0.05, OVER[1] + 1.45] as const;
-const SINK = [UP[1] + 0.5, UP[1] + 1.8] as const;
-/** from here on all is at rest, until the lift goes back for the next batch */
-const SETTLED = SINK[1];
-const RESET = SETTLED + 1.8;
-const READY = RESET + 1.9;
-const CYCLE = READY + 1.3;
+/** the lift goes over with the new rows, and up. Meanwhile the rows that were set aside make room for another one */
+const OVER = [COMPLETE - 0.1, COMPLETE - 0.1 + TRIP] as const;
+const RACKED = [OVER[0] + 0.1, OVER[0] + 1.2] as const;
+const UP = [OVER[1] - 0.1, OVER[1] + 1.3] as const;
+/** the catches have closed under the new rows, and the lift is free to go */
+const CYCLE = UP[1] + 0.3;
+
+/** stands along y, pointing down, what was built along z */
+const LAID: [number, number, number] = [Math.PI / 2, 0, 0];
 
 /** The cells are matte, so that a dark one stays dark, and the red one red, wherever the lamp is. */
 const matte = (surf: Surf): Surf => ({ ...surf, r: 0.92, k: 0 });
 const DARK = matte(M.ink);
 const RED = matte(M.red);
-
-/** how far the lift goes with one turn of the long screw */
-const LEAD = 20;
 
 function cells(b: Builder, middle: 'number' | 'wrong'): void {
   const z = rowTop;
@@ -133,20 +138,25 @@ function build(k: Kit): Rig {
   const catchY = LANDING - ROW.pitch / 2 - 1.5;
   const guideX = ROW.w / 2 + 3;
   for (const d of [-1, 1]) {
-    s.slab(3.6, 72 - catchY, rowTop - PLATE, M.steelY, { at: [X.table + d * guideX, (72 + catchY) / 2, PLATE], r: 0.8, bevel: 0.6 });
+    s.slab(3.6, 76 - catchY, rowTop - PLATE, M.steelY, { at: [X.table + d * guideX, (76 + catchY) / 2, PLATE], r: 0.8, bevel: 0.6 });
   }
-  s.slab(118, 47, 32, M.black, { at: [X.table + 1, 95, 0], r: 4 });
-  s.label('readers see', 11.5, { at: [X.table + 1, 104, 32], ink: 'light', align: 'center', weight: 500 });
+  s.slab(118, 43, 32, M.black, { at: [X.table + 1, 97, 0], r: 4 });
+  s.label('readers see', 11.5, { at: [X.table + 1, 105.5, 32], ink: 'light', align: 'center', weight: 500 });
 
-  // the long screw, the rail under it, and its motor
-  const drive = { from: -138, to: 166, z: 24 };
-  rail(s, drive.from + 4, LOW, 172, LOW, { z: PLATE, w: 11, h: 8, step: 52 });
-  motor(s, 20, 32, { at: [drive.from, LOW, drive.z - 10] });
-  s.box(32, 18, drive.z - 10 - PLATE, M.black, { at: [drive.from - 16, LOW, (drive.z - 10 + PLATE) / 2], bevel: 0.6 });
-  s.box(7, 15, drive.z + 7 - PLATE, M.black, { at: [drive.to + 4, LOW, (drive.z + 7 + PLATE) / 2], bevel: 0.8 });
-  s.cyl(6, 2, M.brass, { at: [drive.to - 1.5, LOW, drive.z], rot: LYING, segs: 16, bevel: 0.4 });
-  // the names of the two sides
-  for (const [name, x] of [['checked', X.staged], ['published', X.table]] as const) s.label(name, 11.5, { at: [x, -115, PLATE], ink: 'light', align: 'center' });
+  // the belt round its two rollers, each of them between two plates, the rods beside it, and its motor
+  const around = (r: number) => rrect(BELT.to - BELT.from + 2 * r, 2 * r, r, (BELT.from + BELT.to) / 2, 0, 7);
+  s.prism(around(BELT.r + BELT.thick), BELT.high, M.rubber, { at: [0, LOW + BELT.high / 2, BELT.z], rot: [Math.PI / 2, 0, 0], holes: [around(BELT.r)], bevel: 0.4, crease: 40, back: true });
+  const ROD = { off: BELT.high / 2 + 2.1, z: 10.5, r: 1.6 };
+  for (const x of [BELT.from, BELT.to])
+    for (const d of [-1, 1]) {
+      s.slab(17, 4, 24, M.black, { at: [x, LOW + d * (BELT.high / 2 + 3.6), PLATE - 0.5], r: 1.2, bevel: 0.8 });
+      s.cyl(BELT.r + 2.6, 1.2, M.turned, { at: [x, LOW + d * (BELT.high / 2 + 0.9) + 0.6, BELT.z], rot: LAID, segs: 24, bevel: 0.4, back: true });
+    }
+  for (const d of [-1, 1]) s.rod([BELT.from + 6, LOW + d * ROD.off, ROD.z], [BELT.to - 6, LOW + d * ROD.off, ROD.z], ROD.r, M.rod, { segs: 10 });
+  motor(s, 20, 32, { at: [BELT.from, LOW + BELT.high / 2 + 5.6, BELT.z - 10], rot: [0, 0, -Math.PI / 2] });
+  // the base in front of the belt, with the names of the two sides
+  s.slab(356, 15, 30, M.black, { at: [0, -111.5, 0], r: 3 });
+  for (const [name, x] of [['checked', X.staged], ['published', X.table]] as const) s.label(name, 11.5, { at: [x, -115.5, 30], ink: 'light', align: 'center' });
 
   // ------------------------------------------------------------------ the moving parts
   const body = (b: Builder) => {
@@ -168,13 +178,18 @@ function build(k: Kit): Rig {
     b.cyl(1.8, air.to - air.from, M.chrome, { at: [2, 0, PLATE + air.r + 1], rot: LYING, segs: 12, bevel: 0.3 });
   });
 
-  const longScrew = k.part((b) => void b.thread(4, LEAD, drive.to - drive.from, M.steel, { rot: LYING, segs: 9 }), { at: [drive.from, LOW, drive.z] });
-  const mast = { low: LOW + 7, high: LANDING - 2 };
+  const loop = new Loop([BELT.from, BELT.to].map((x) => ({ x, y: BELT.z, r: BELT.r + BELT.thick })));
+  const ribs = k.copies(Math.round(loop.long / BELT.step), (b) => void b.box(3.6, BELT.high - 0.6, 2.4, M.steelY, { bevel: 0.6 }));
+  const mast = { low: LOW + 8, high: LANDING - 3 };
   const lift = k.part((b) => {
-    // the carriage on the long screw, with a brass nut at either end
-    b.slab(30, 14, 24, M.black, { at: [0, LOW, PLATE + 7], r: 2, bevel: 1 });
-    for (const d of [-1, 1]) b.cyl(6.6, 3, M.brass, { at: [d * 16.4 - 1.5, LOW, drive.z], rot: LYING, segs: 16, bevel: 0.5 });
-    b.lathe([[6, 0], [6, 2], [2.6, 2], [0, 1.6]], M.turned, { at: [0, LOW, PLATE + 31], segs: 20, bevel: 0.5 });
+    // the carriage goes round the belt: a plate in front of it, and a cheek with brass bushes on either rod
+    b.slab(31, 19.6, 7, M.black, { at: [0, LOW, 28], r: 2.4, bevel: 1 });
+    for (const d of [-1, 1]) {
+      b.box(27, 3.4, 22, M.black, { at: [0, LOW + d * (BELT.high / 2 + 2.7), 18.5], bevel: 0.6 });
+      for (const e of [-1, 1]) b.cyl(3.3, 3, M.brass, { at: [e * 14.6 - 1.5, LOW + d * ROD.off, ROD.z], rot: LYING, segs: 14, bevel: 0.5, back: true });
+      b.screw(d * 11, LOW, 35, 2, M.steel);
+    }
+    b.lathe([[5.6, 0], [5.6, 2], [2.6, 2], [0, 1.6]], M.turned, { at: [0, LOW, 35], segs: 20, bevel: 0.5 });
     // the mast: a back, the rack that the platform climbs, and a stop at its top
     b.box(12, mast.high - mast.low, 5, M.gray, { at: [0, (mast.high + mast.low) / 2, PLATE + 8], bevel: 0.6 });
     b.prism(rackOutline(0, mast.high - mast.low - 3, 1.5, 6), 5, M.steel, { at: [-1.5, mast.low, PLATE + 10.4], rot: [0, 0, Math.PI / 2], bevel: 0.3, crease: 20 });
@@ -197,10 +212,13 @@ function build(k: Kit): Rig {
   );
   const catches = k.copies(2, (b) => void b.box(5, 2.4, 7, M.brass, { at: [0, 0, ROW.z + 5], bevel: 0.6 }));
   const version = new Flips(k, 1, { w: 98, h: 20, px: 13.5 });
-  version.at(0, X.table + 1, 86, 34);
+  version.at(0, X.table + 1, 88.5, 34);
 
   // ------------------------------------------------------------------ playing it
   const clock = new Round(CYCLE);
+  /** how far the belt has run */
+  let run = 0;
+  const spot = { x: 0, y: 0, a: 0 };
   /** which copies are the rows of the batch, from the bottom up, and those published before */
   const inTable = Array.from({ length: 2 * GOOD }, (_, i) => i);
   /** which copies are the row that breaks the schema, and those set aside before */
@@ -224,8 +242,9 @@ function build(k: Kit): Rig {
 
   function draw(f: Frame, dt: number, all: boolean): void {
     const t = clock.at;
-    const over = ramp(OVER[0], OVER[1], t) - ramp(RESET, READY, t);
+    const over = 1 - glide(t, TRIP, GRIP) + glide(t - OVER[0], TRIP, GRIP);
     const raised = ramp(UP[0], UP[1], t);
+    const make = ramp(RACKED[0], RACKED[1], t) * ROW.pitch;
     /** by how many rows the platform has gone down since the first one landed */
     let sunk = 0;
     BATCH.forEach((fits, i) => (sunk += fits ? ramp(starts[i]! + LANDS, starts[i]! + SUNK, t) : 0));
@@ -242,14 +261,14 @@ function build(k: Kit): Rig {
         // (once the rows are in the table they stay there, whatever the lift does)
         const x = X.staged + (t < UP[1] ? over : 1) * STROKE;
         const y = since < LANDS ? mix(checked, LANDING, ramp(FITS, LANDS, since)) : LANDING + (n - sunk + raised * GOOD) * ROW.pitch;
-        rows.at(row, x, y, since > 0 ? touch(f, row, x, y, (since > SUNK && t < OVER[0]) || t > SETTLED) : -900);
+        rows.at(row, x, y, since > 0 ? touch(f, row, x, y, since > SUNK && t < OVER[0]) : -900);
         n++;
       } else {
         const row = inRack[0]!;
         aside = ramp(ASIDE_AT[0], ASIDE_AT[1], since) - ramp(ASIDE_AT[1] + 0.05, ASIDE_AT[2], since);
         const x = mix(X.staged, X.aside, ramp(ASIDE_AT[0], ASIDE_AT[1], since));
-        const y = checked - ramp(READY - 0.2, CYCLE - 0.2, t) * ROW.pitch;
-        wrong.at(row, x, y, since > 0 ? touch(f, rows.max + row, x, y, since > ASIDE_AT[2] && t < READY - 0.2) : -900);
+        const y = checked - make;
+        wrong.at(row, x, y, since > 0 ? touch(f, rows.max + row, x, y, since > ASIDE_AT[2] && t < RACKED[0]) : -900);
       }
     });
     for (let i = 0; i < GOOD; i++) {
@@ -259,33 +278,32 @@ function build(k: Kit): Rig {
     }
     for (let i = 1; i <= ASIDE; i++) {
       const row = inRack[i]!;
-      const y = rackY[i]! - ramp(READY - 0.2, CYCLE - 0.2, t) * ROW.pitch;
-      wrong.at(row, X.aside, y, y > rackY[3] + 0.5 ? touch(f, rows.max + row, X.aside, y, t < READY - 0.2) : -900);
+      const y = rackY[i]! - make;
+      wrong.at(row, X.aside, y, y > rackY[3] + 0.5 ? touch(f, rows.max + row, X.aside, y, t < RACKED[0]) : -900);
     }
 
     pusher.position.set(X.staged + ROW.w / 2 + 3.2 - aside * (X.staged - X.aside), Y.gauge, 0);
     lift.position.x = X.mast + over * STROKE;
-    longScrew.rotation.x = screwTurn(lift.position.x, LEAD);
-    const down = sunk - (raised - ramp(SINK[0], SINK[1], t)) * GOOD - ramp(READY - 0.1, CYCLE, t) * GOOD;
-    platform.position.y = LANDING - down * ROW.pitch;
+    run = (run + dt * BELT.speed) % loop.long;
+    for (let i = 0; i < ribs.max; i++) {
+      // (in front it runs to the right, over to the table)
+      const p = loop.at((i / ribs.max) * loop.long - run, spot);
+      ribs.pose(i, p.x, LOW, p.y, 0, Math.PI - p.a, 0);
+    }
+    platform.position.y = LANDING - (sunk - raised * GOOD) * ROW.pitch;
     // the rows push the catches aside as they go up, and the last one lets them spring back under it
-    const open = 3.5 * (ramp(UP[0] + 0.15, UP[0] + 0.6, t) - ramp(UP[1] - 0.1, UP[1] + 0.4, t));
+    const open = 3.5 * (ramp(UP[0] + 0.15, UP[0] + 0.6, t) - ramp(UP[1] - 0.2, CYCLE, t));
     for (const d of [-1, 1]) catches.at((d + 1) / 2, X.table + d * (guideX - 3.5 + open), LANDING - ROW.h / 2 - 1.3, 0);
 
-    // (readers see the new rows once all of them are in, and not before)
-    version.show(0, t > UP[1] - 0.2 ? 'new version' : t < 0.3 ? '' : 'old version');
+    // (readers see the new rows once all of them are in, and not before. They are the old ones as soon as the next ones gather)
+    version.show(0, t > UP[1] - 0.3 || t < starts[0]! + LANDS ? 'new version' : 'old version');
     version.step(dt, all);
-    const faulty = starts[BATCH.indexOf(false)]!;
     k.say(
-      t < faulty + 0.6
-        ? 'New rows are staged, then checked against the schema one by one.'
-        : t < faulty + 2 * BEAT + 0.4
-          ? 'This row breaks the schema, so it is set aside.'
-          : t < OVER[0]
-            ? 'The others wait. Readers still see the old version.'
-            : t < UP[1]
-              ? 'The whole batch goes in with one move.'
-              : 'Readers see the new version, and never half of it.',
+      t < starts[0]! || t > OVER[0]
+        ? 'The whole batch goes in with one move. Readers never see half of it.'
+        : t < starts[BATCH.indexOf(false)]! + 0.6
+          ? 'New rows are staged, then checked against the schema one by one.'
+          : 'This row breaks the schema, so it is set aside.',
     );
     batch.x = X.staged + over * STROKE;
     batch.y = platform.position.y + under;
@@ -294,9 +312,9 @@ function build(k: Kit): Rig {
   // ------------------------------------------------------------------ what the parts are
   k.tell({ x: X.staged, y: TEETH - 17, z: rowTop + 16, w: 2 * half + 12, h: 30, name: 'Schema gauge', plain: 'Lets a row through only if every cell has the right shape.', exact: 'Schema contracts: added fields must be nullable or have a default' });
   k.tell({ x: X.aside, y: rackY[1] - 10, z: rowTop, w: 108, h: 78, name: 'Set aside', plain: 'Rows that broke the schema are kept here, not lost.', exact: 'Quarantine: such a row still consumes its offset' });
-  k.tell({ x: X.table, y: 37, z: rowTop, w: 104, h: 4 * ROW.pitch, name: 'Published table', plain: 'What everybody reads. It changes only when a whole batch goes in.', exact: 'Readers keep the previous committed snapshot' });
-  k.tell({ x: X.table + 1, y: 95, z: 32, w: 118, h: 47, name: 'Version', plain: 'Changes once, when all new rows are in.', exact: 'Offsets, rows, views, and checkpoint move in one transaction' });
-  k.tell({ x: 14, y: LOW, z: drive.z + 4, w: 300, h: 17, name: 'Long screw', plain: 'Takes the checked rows over to the table.', exact: 'publish(batch_id): the whole batch, or none of it' });
+  k.tell({ x: X.table, y: 41, z: rowTop, w: 104, h: 4 * ROW.pitch, name: 'Published table', plain: 'What everybody reads. It changes only when a whole batch goes in.', exact: 'Readers keep the previous committed snapshot' });
+  k.tell({ x: X.table + 1, y: 97, z: 32, w: 118, h: 43, name: 'Version', plain: 'Changes once, when all new rows are in.', exact: 'Offsets, rows, views, and checkpoint move in one transaction' });
+  k.tell({ x: (BELT.from + BELT.to) / 2, y: LOW, z: BELT.z + BELT.r, w: BELT.to - BELT.from + 17, h: 20, name: 'Belt', plain: 'It never stops. The lift takes hold of it to carry the checked rows over to the table.', exact: 'publish(batch_id): the whole batch, or none of it' });
   k.tell({ x: X.staged, y: 109, z: 32, w: 112, h: 20, name: 'Staged rows', plain: 'New rows are stored here first, where readers cannot see them.', exact: 'stage(batch_id, changes): durable, not yet visible' });
   const batch = k.tell({ x: X.staged, y: 0, z: rowTop, w: 124, h: 14, name: 'Lift', plain: 'Holds the checked rows until the batch is complete.', exact: 'A failed publish leaves the staged input for a retry' });
 
@@ -304,7 +322,7 @@ function build(k: Kit): Rig {
   return {
     update(f) {
       if (f.calm) {
-        clock.at = SETTLED;
+        clock.at = CYCLE - 0.01;
         draw(f, 0, true);
         return false;
       }
@@ -316,11 +334,9 @@ function build(k: Kit): Rig {
       return true;
     },
     press() {
-      // (while all is at rest there is nothing to hurry, and so the next batch comes at once)
-      if (clock.at > SETTLED && clock.at < RESET) clock.at = RESET;
-      else clock.press(starts[0]!);
+      clock.press(0);
     },
   };
 }
 
-export default { ...SIZE.s, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2.2, begin: 2.8, build } satisfies RigModule;

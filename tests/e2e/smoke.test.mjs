@@ -97,9 +97,10 @@ describe('the page without 3D', () => {
       assert.ok(await page.locator('[data-sound]').isHidden(), 'the sound switch is hidden');
       assert.equal(await page.getByRole('heading', { level: 1 }).textContent(), 'Pavan Reddy Mogili');
       assert.deepEqual(await complete(page), COMPLETE);
-      const first = await page.evaluate(() => ['.name', '.role', '.job', '.actions'].map((s) => Math.round(innerHeight - document.querySelector(s).getBoundingClientRect().bottom)));
-      assert.ok(first.every((room) => room >= 0), `the name, role, job and work links are on the first screen (${first})`);
-      await page.getByRole('link', { name: 'Selected work', exact: true }).click();
+      // (on a phone the first instrument stands under the name, and the way to the work is in the bar)
+      const first = await page.evaluate((way) => ['.name', '.role', '.job', way].map((s) => Math.round(innerHeight - document.querySelector(s).getBoundingClientRect().bottom)), mobile ? '.sections [href="#work"]' : '.actions');
+      assert.ok(first.every((room) => room >= 0), `the name, role, job and the way to the work are on the first screen (${first})`);
+      await page.getByRole('link', { name: mobile ? 'Work' : 'Selected work', exact: true }).click();
       await page.waitForFunction(() => location.hash === '#work' && scrollY > 0);
       await page.waitForTimeout(100);
       const clears = await page.evaluate(() => document.querySelector('#work-title').getBoundingClientRect().top >= document.querySelector('.bar').getBoundingClientRect().bottom);
@@ -235,7 +236,7 @@ describe('the page without 3D', () => {
     assert.equal(await page.evaluate(() => document.documentElement.dataset.flat), 'forced-colors');
     assert.deepEqual(await complete(page), COMPLETE);
     // without an edge of its own a key would look like plain text
-    assert.notEqual(await page.locator('.hero .key').first().evaluate((el) => getComputedStyle(el).borderTopWidth), '0px');
+    assert.notEqual(await page.locator('.actions .key').first().evaluate((el) => getComputedStyle(el).borderTopWidth), '0px');
     await clean(p);
   });
 

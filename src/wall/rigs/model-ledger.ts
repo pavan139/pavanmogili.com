@@ -52,8 +52,8 @@ const SEAT = TOP + PITCH;
 /** how far above its seat a block travels, and how far above it one stops that does not fit */
 const RISE = 19;
 const STUCK = 2 * STEP;
-/** the lead screws on both sides: their middle, their radius, and the way of a plate in one turn */
-const SCREW = { x: W / 2 + 6, r: 5, lead: PITCH / 3 };
+/** the lead screws on both sides: their middle, their radius, and the way of a plate in one turn (two threads run side by side) */
+const SCREW = { x: W / 2 + 6, r: 5, lead: PITCH / 1.5 };
 /** the plates of the tower that are in sight at the start of a round */
 const TOWER = 3;
 /** where the jobs have their blocks, and where one waits until the other has left */
@@ -87,14 +87,18 @@ const COGS = 14;
 const RACK = 100;
 
 // ------------------------------------------------------------------ one round, in seconds
-/** both jobs read the ledger at 0 and set the teeth of their blocks, and set off */
-const GO = 1.2;
+/** both jobs have read the ledger, and set off with a block whose teeth are set for it */
+const GO = 0.3;
 /** the first one is in; the second one is refused, reads again, and is in; the next round */
-const IN = 3.3;
-const REFUSED = 6.15;
-const AGAIN = 8.1;
-const IN2 = 10.2;
-const END = 16.5;
+const IN = 2.4;
+const REFUSED = IN + 2.65;
+const AGAIN = IN + 4.9;
+const IN2 = AGAIN + 1.6;
+const END = IN2 + 3.2;
+/** the job that was first has its next block by then, and reads the ledger for it already */
+const EARLY = IN2 + 2.2;
+/** the other one has only just taken its block, reads the ledger at 0, and lifts it for so much longer */
+const LATE = 0.4;
 
 /** Times and values: it eases from each to the next. */
 type Keys = readonly (readonly [time: number, value: number])[];
@@ -104,24 +108,25 @@ const at = (keys: Keys, t: number) => {
   return v;
 };
 /** how many plates the tower has sunk */
-const SINKS: Keys = [[IN + 0.35, 0], [IN + 1.55, 1], [IN2 + 0.35, 1], [IN2 + 1.55, 2]];
+const SINKS: Keys = [[IN + 0.25, 0], [IN + 1.45, 1], [IN2 + 0.25, 1], [IN2 + 1.45, 2]];
 /**
  * What the first job does and what the second: how far out its carriage is, how far its hand is
  * above the seat, how far its magazine has risen, and when the hand takes the next block from it.
- * (The second one comes down on a crown it does not fit, leans on it, and is lifted off again.)
+ * (The second one comes down on a crown it does not fit, leans on it, and is lifted off again.
+ * Meanwhile the first one takes its next block.)
  */
 const JOBS: readonly { x: Keys; hand: Keys; feed: Keys; taken: number }[] = [
   {
-    x: [[GO, HOME], [GO + 1.5, 0], [IN + 0.95, 0], [IN + 2.45, HOME]],
-    hand: [[IN - 0.9, RISE], [IN, 0], [IN + 0.35, 0], [IN + 1.15, RISE], [11.5, RISE], [12.3, 0], [12.35, 0], [13.15, RISE]],
-    feed: [[10.8, 0], [11.7, NEXT]],
-    taken: 12.32,
+    x: [[GO, HOME], [GO + 1.6, 0], [IN + 0.8, 0], [IN + 2.9, HOME]],
+    hand: [[IN - 0.9, RISE], [IN, 0], [IN + 0.3, 0], [IN + 1.1, RISE], [IN + 3.7, RISE], [IN + 4.5, 0], [IN + 4.55, 0], [IN + 5.5, RISE]],
+    feed: [[REFUSED + 0.3, 0], [IN + 4.2, NEXT]],
+    taken: IN + 4.52,
   },
   {
-    x: [[GO + 0.15, HOME], [GO + 1.15, WAIT], [IN + 1, WAIT], [5.5, 0], [IN2 + 0.95, 0], [IN2 + 2.45, HOME]],
-    hand: [[5.4, RISE], [6.2, STUCK], [7.5, STUCK], [8.2, RISE], [IN2 - 0.9, RISE], [IN2, 0], [IN2 + 0.35, 0], [IN2 + 1.15, RISE], [12.55, RISE], [13.35, 0], [13.4, 0], [14.2, RISE]],
-    feed: [[11.85, 0], [12.75, NEXT]],
-    taken: 13.37,
+    x: [[GO + 0.15, HOME], [GO + 1.2, WAIT], [IN + 0.85, WAIT], [IN + 2.1, 0], [IN2 + 0.8, 0], [IN2 + 2.3, HOME]],
+    hand: [[IN + 1.85, RISE], [REFUSED, STUCK], [IN + 3.9, STUCK], [AGAIN - 0.1, RISE], [IN2 - 0.9, RISE], [IN2, 0], [IN2 + 0.3, 0], [IN2 + 1.1, RISE], [IN2 + 2, RISE], [IN2 + 2.75, 0], [IN2 + 2.8, 0], [END + LATE, RISE]],
+    feed: [[IN2 + 1.2, 0], [IN2 + 2.2, NEXT]],
+    taken: IN2 + 2.78,
   },
 ];
 
@@ -204,7 +209,9 @@ function build(k: Kit): Rig {
     // the half nuts, which the thread of the screws runs through
     for (const d of [-1, 1]) b.box(3.4, 9, 10, M.brass, { at: [d * (W / 2 + 1), -4.5, BACK + DEPTH / 2], bevel: 0.6 });
   }, frame);
-  const screws = k.copies(2, (b) => void b.thread(SCREW.r, SCREW.lead, SEAT - 5 - FOOT, M.steel, { rot: [-Math.PI / 2, 0, 0], segs: 9 }), frame);
+  const screws = k.copies(2, (b) => b.in({ rot: [-Math.PI / 2, 0, 0] }, (q) => {
+    for (const a of [0, Math.PI]) q.thread(SCREW.r, SCREW.lead, SEAT - 5 - FOOT, M.steel, { rot: [0, 0, a], segs: 9 });
+  }), frame);
   const names = new Flips(k, BLOCKS, { w: 64, h: 14, px: 11.5 }, frame);
   // (first the teeth under all the blocks, then the crowns on top of them)
   const teeth = k.copies(2 * BLOCKS * TEETH, (b) => void b.prism(rrect(TOOTH - 0.7, TIP), DEPTH - 3, M.white, { at: [0, 0, BACK + 1.5], bevel: 0.6 }), frame);
@@ -232,6 +239,8 @@ function build(k: Kit): Rig {
   /** the job that is first in this round, and in the next */
   let first = 0;
   let next = 1;
+  /** the one that was second in the round before, and takes its block at the end of it */
+  let late = 1;
   /** which block is where: in the tower and in the magazines from the top, and in the hands */
   const tower = Array.from({ length: TOWER }, (_, i) => i);
   let held = [TOWER, TOWER + 1];
@@ -245,6 +254,7 @@ function build(k: Kit): Rig {
     // the two plates that went behind the wall are used again
     tower.splice(TOWER).forEach((i, job) => store[job]!.push(i));
     base += 2;
+    late = 1 - first;
     first = next;
     next = 1 - first;
   }
@@ -263,14 +273,15 @@ function build(k: Kit): Rig {
   /** when a revision is published: before this round, in it, or after it */
   const publishedAt = (n: number) => (n <= base ? -Infinity : n === base + 1 ? IN : n === base + 2 ? IN2 : Infinity);
   /** how far tooth `c` of a block has been set: it is done from the left, after its job has read the ledger */
-  const isSet = (c: number, read: number) => ramp(read + 0.3 + c * 0.09, read + 0.8 + c * 0.09, clock.at);
+  const isSet = (c: number, read: number) => ramp(read + 0.1 + c * 0.07, read + 0.55 + c * 0.07, clock.at);
 
   /** how far a tooth under the plate (or the block) of a revision is out */
-  function keyOf(n: number, c: number): number {
+  function keyOf(i: number, n: number, c: number): number {
     const own = low(crown(n - 1), c);
     if (n <= base) return own;
+    if (n > base + 2) return mix(IN_RIM, own, isSet(c, EARLY));
     // both jobs set their block for the revision they have read, and the second one does it again
-    const old = mix(IN_RIM, low(crown(base), c), isSet(c, 0));
+    const old = mix(IN_RIM, low(crown(base), c), isSet(c, i === held[late] ? 0 : EARLY - END));
     return n === base + 1 ? old : mix(old, own, isSet(c, AGAIN));
   }
 
@@ -288,7 +299,7 @@ function build(k: Kit): Rig {
     // only the last crown is red
     const red = 1 - ramp(0, 0.6, clock.at - publishedAt(n + 1));
     for (let c = 0, q = i * TEETH; c < TEETH; c++, q++) {
-      setTooth(q, x, y - BODY / 2, z, -1, Math.min(keyOf(n, c), joint(n)));
+      setTooth(q, x, y - BODY / 2, z, -1, Math.min(keyOf(i, n, c), joint(n)));
       const up = ramp(0.1 + c * 0.06, 0.7 + c * 0.06, since);
       setTooth(CROWNS + q, x, y + BODY / 2, z, 1, Math.min(mix(IN_RIM, high(crown(n), c), up), joint(n + 1) - low(crown(n), c)));
       if (red > 0) teeth.tint(CROWNS + q, HUE.red, red);
@@ -314,7 +325,7 @@ function build(k: Kit): Rig {
     const x = side * at(plan.x, t);
     nod[job]!.to = f.pointer.over && f.pointer.x * side > 60 && !all ? 4 : 0;
     // (it does not lift anything while it is down at the magazine)
-    const up = at(plan.hand, t);
+    const up = job === late && t < LATE ? at(JOBS[1]!.hand, END + t) : at(plan.hand, t);
     const hand = SEAT + up + (all ? nod[job]!.set(0) : nod[job]!).step(f.dt) * ramp(WAIT, HOME, Math.abs(x)) * (up / RISE);
     carriages.at(job, x, 0, 0);
     // (a gap between two of its teeth is up when it is in the middle, where the rack has a tooth)
@@ -325,17 +336,19 @@ function build(k: Kit): Rig {
     const n = base + (second ? 2 : 1);
     const isIn = t >= publishedAt(n);
     const readAgain = second && t > AGAIN;
-    const name = t < 0.15 ? 'model' : `revision ${readAgain ? n : base + 1}`;
+    const name = t < 0.15 && job === late ? 'model' : `revision ${readAgain ? n : base + 1}`;
     setPlate(held[job]!, n, isIn ? 0 : x, isIn ? plateY(n) : hand, 0, name);
 
     // its magazine: a spring lifts the next block to where the hand can take it, and another one
     // comes in from behind the wall under the last
     const spares = store[job]!;
-    for (let j = 0; j < STORE; j++) {
+    const early = !second && t > EARLY;
+    if (early) setPlate(spares[0]!, base + 3, x, hand, 0, `revision ${base + 3}`);
+    for (let j = early ? 1 : 0; j < STORE; j++) {
       setSpare(spares[j]!, side * HOME, !j && t > plan.taken ? hand : SEAT - NEXT * (j + 1) + at(plan.feed, t), j === STORE - 1 ? behind(ramp(1.4, 0.2, t)) : 0);
     }
 
-    signs.show(job, isIn ? `published ${n}` : second && t > REFUSED && !readAgain ? 'stale_revision' : `read ${readAgain ? n - 1 : base}`);
+    signs.show(job, early ? `read ${base + 2}` : isIn ? `published ${n}` : second && t > REFUSED && !readAgain ? 'stale_revision' : `read ${readAgain ? n - 1 : base}`);
   }
 
   function draw(f: Frame, dt: number, all: boolean): void {
@@ -359,11 +372,9 @@ function build(k: Kit): Rig {
     for (const i of [0, 1]) screws.pose(i, (i * 2 - 1) * SCREW.x, FOOT, BACK + DEPTH / 2, 0, screwTurn(at(SINKS, t), SCREW.lead / PITCH), 0);
 
     const [one, two] = [`Job ${first + 1}`, `Job ${2 - first}`];
-    if (t < 2.4) k.say(`Both jobs have read revision ${base} and prepare the next one.`);
-    else if (t < 5.2) k.say(`${one} is first. Its block fits the red teeth and is published.`);
-    else if (t < AGAIN) k.say(`${two} still has the old teeth. It does not fit and is refused.`);
-    else if (t < IN2 + 0.2) k.say(`${two} reads the ledger again and changes its teeth.`);
-    else k.say('Now it fits. No job has written over the work of the other.');
+    if (t < IN + 1.1) k.say(`Both jobs have read revision ${base}. ${one} is first, and its block fits.`);
+    else if (t < AGAIN + 0.2) k.say(`${two} still has the old teeth. It does not fit and is refused.`);
+    else k.say(`${two} reads the ledger again. Now it fits, and no work is lost.`);
   }
 
   // ------------------------------------------------------------------ what each part is
@@ -384,7 +395,7 @@ function build(k: Kit): Rig {
       if (f.calm) {
         if (settled) return false;
         settled = true;
-        clock.at = REFUSED + 0.6;
+        clock.at = REFUSED + 0.3;
         draw(f, 0, true);
         return false;
       }
@@ -407,4 +418,4 @@ function build(k: Kit): Rig {
   };
 }
 
-export default { ...SIZE.s, reach: [158, 110], build } satisfies RigModule;
+export default { ...SIZE.s, pace: 1.8, begin: 0.8, reach: [158, 110], build } satisfies RigModule;

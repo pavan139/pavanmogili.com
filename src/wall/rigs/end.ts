@@ -3,27 +3,37 @@
  * model reads, comes in on a rail. The tile in front is the end token, and it stops at the buffer.
  *
  * What drives what:
- *  - a motor turns the long screw, and its brass nut carries the pusher that all the tiles lean on;
- *  - it stops where the first tile touches the buffer, and then presses once more, slowly. The rod
- *    of the buffer goes into its cylinder, and the spring around it is squeezed.
+ *  - the motor turns the long screw and never stops: fast while the sentence comes in, slowly after that;
+ *  - the pusher that all the tiles lean on has a brass nut in two halves. They close on the thread, and
+ *    it goes along with it; they open, and it stays where it is while the screw turns on;
+ *  - it takes the first tile up to the buffer and a little farther. The rod of the buffer goes into its
+ *    cylinder, and the spring around it is squeezed. Then the nut lets go, and the spring moves the whole
+ *    sentence back. The nut closes again, and so on. The first tile never leaves the buffer.
  *
- * A click lets the pusher back off: the spring gives back what it took and moves the whole sentence.
+ * A click makes the motor draw the pusher away: the spring gives back all that it took. Then it comes again.
  */
 import { person } from '../../content';
 import { loadModel } from '../../lm/load';
 import { cylinder, LYING, motor, pillow } from '../machine';
-import { screwTurn } from '../mechanics';
-import { glide, type Kit, lasting, type Region, type Rig, type RigModule, Spring } from '../rig';
+import { screwTurn, TAU } from '../mechanics';
+import { ease, glide, type Kit, lasting, mix, ramp, type Region, type Rig, type RigModule, Spring } from '../rig';
 import { HUE, M } from '../surf';
 
-/** px per second: along the rail, and against the spring */
+/** px per second: the pusher along the rail, and the thread of the screw once the sentence is there (as fast as the pusher then goes along with it) */
 const RUN = 330;
-const PRESS = 22;
-/** how far the buffer gives way, and how far the pusher backs off after a click, in px */
+const IDLE = 20;
+/** how far the buffer gives way, how much of that is left when the nut has let go, and how far the pusher backs off after a click, in px */
 const GIVE = 20;
+const LEAST = 8;
 const AWAY = 64;
 /** one turn of the screw moves the pusher this far */
-const LEAD = 38;
+const LEAD = 32;
+/** at the buffer: the spring stays squeezed, moves the sentence back, all is at rest, and the pusher squeezes it again, in seconds */
+const BEAT = { held: 0.4, back: 1.5, rest: 0.45, push: 1 };
+const AGAIN = BEAT.held + BEAT.back + BEAT.rest;
+const ROUND = AGAIN + BEAT.push;
+/** the push begins so long before the sentence would have come to rest at the buffer: they meet softly, and it never stands still */
+const LAP = 0.2;
 
 async function build(k: Kit): Promise<Rig> {
   const lm = await loadModel();
@@ -49,7 +59,6 @@ async function build(k: Kit): Promise<Rig> {
   cylinder(s, 8, 42, { at: [to - 8, rail.y, rail.z], rot: [0, 0, Math.PI] });
   const stem = to - 46;
   motor(s, 22, 34, { at: [to - 45, screw.y, 0], rot: [0, 0, Math.PI] });
-  s.cyl(6, 10, M.turned, { at: [stem - 9, screw.y, screw.z], rot: LYING, bevel: 0.8, segs: 18 });
   pillow(s, stem - 18, screw.y, 0, screw.r, screw.z, { deep: 8 });
 
   const plate = k.part((b) => {
@@ -58,18 +67,23 @@ async function build(k: Kit): Promise<Rig> {
   });
   const spring = k.part((b) => void b.helix(6.6, 1.5, long, 7, M.turned, { rot: [0, Math.PI / 2, 0], at: [0, rail.y, axis], radial: 7, step: 18 }));
 
-  // the screw has two threads, so that it moves the nut fast without spinning
+  // the screw: a bright thread on a black core, so that it is seen to turn, and the clamp that holds it on the shaft of the motor
   const length = stem - from;
   const bar = k.part(
     (b) =>
       b.in({ rot: LYING }, (q) => {
-        q.cyl(screw.r * 0.76, length, M.rod, { segs: 12, bevel: 0.4 });
-        for (const i of [0, 1]) q.helix(screw.r * 0.76, screw.r * 0.36, length - 28, (length - 28) / LEAD, M.steel, { phase: i * Math.PI, radial: 4, step: 11 });
+        const end = length - 26;
+        q.cyl(screw.r * 0.76, end, M.ink, { segs: 10, bevel: 0 });
+        q.thread(screw.r, LEAD, end, M.steel, { segs: 10, deep: screw.r * 0.4 });
+        q.cyl(screw.r * 0.9, 26, M.rod, { at: [0, 0, end], segs: 12, bevel: 0.4 });
+        q.cyl(6, 10, M.turned, { at: [0, 0, length - 9], bevel: 0.8, segs: 18 });
+        q.cyl(2, 1.4, M.black, { at: [5.2, 0, length - 4], rot: [0, Math.PI / 2, 0], bevel: 0.3, segs: 10 });
       }),
     { at: [from, screw.y, screw.z] },
   );
+  /** the two halves of the nut */
+  const jaws = k.copies(2, (b) => void b.box(24, 7.3, 14, M.brass, { bevel: 1.1 }));
   const pusher = k.part((b) => {
-    b.box(24, 15, 14, M.brass, { at: [-12, screw.y, screw.z], bevel: 1.2 });
     b.box(24, tile.h, tile.t, M.gray, { at: [-12, rail.y, rail.z + 0.6 + tile.t / 2], bevel: 1.4 });
     // the arm between them passes over the rod
     const [low, high] = [screw.y - 7, rail.y + tile.h / 2 - 3];
@@ -103,33 +117,39 @@ async function build(k: Kit): Promise<Rig> {
   // ------------------------------------------------------------------ what its parts say
   const tokens: Region = { x: 0, y: rail.y, z: rail.z + tile.t, w: -end, h: tile.h, name: 'Sentence', plain: 'The first sentence of this page, cut into the pieces its language model reads.', exact: `${n - 1} tokens from a vocabulary of ${lm.config.vocab}` };
   const last: Region = { x: 0, y: rail.y, z: rail.z + tile.t + 1, w: width[0]!, h: tile.h, name: 'End token', plain: 'A model writes this token when its text is complete, and then it stops.', exact: `Token ${lm.config.end} of the page's own model` };
-  const push: Region = { x: 0, y: (rail.y + screw.y) / 2, z: rail.z + tile.t + 4, w: 24, h: 66, name: 'Pusher', plain: 'It stands behind the first word and moves the whole sentence along the rail.', exact: 'Carried by a brass nut on the screw' };
-  k.tell({ x: (windowLeft + stem) / 2, y: screw.y, z: screw.z, w: stem - windowLeft, h: 14, name: 'Drive screw', plain: 'It turns in place, and the nut on it travels to the right.', exact: 'Two threads, so one turn moves the nut twice as far' });
+  const push: Region = { x: 0, y: (rail.y + screw.y) / 2, z: rail.z + tile.t + 4, w: 24, h: 66, name: 'Pusher', plain: 'It stands behind the first word and moves the whole sentence along the rail.', exact: 'Its brass nut closes on the screw to go, and opens to let go' };
+  k.tell({ x: (windowLeft + stem) / 2, y: screw.y, z: screw.z, w: stem - windowLeft, h: 14, name: 'Drive screw', plain: 'It turns in place all the time. A nut that closes on it travels to the right.', exact: `One turn moves the nut by ${LEAD} px` });
   k.tell(tokens);
   k.tell(last);
   k.tell(push);
   k.tell({ x: (face + to) / 2, y: rail.y, z: axis + 8, w: to - face, h: 34, name: 'Buffer', plain: 'A spring with a damper. It stops the sentence without a knock.', exact: `The spring gives way by ${GIVE} px` });
-  k.tell({ x: to - 28, y: screw.y, z: 22, w: 36, h: 24, name: 'Motor', plain: 'It turns the screw, and stops when the end token has reached the buffer.', exact: 'Coupled to the screw, one turn for one turn' });
+  k.tell({ x: to - 28, y: screw.y, z: 22, w: 36, h: 24, name: 'Motor', plain: 'It turns the screw, fast while the sentence comes in, and slowly after that.', exact: 'Coupled to the screw, one turn for one turn' });
 
   // ------------------------------------------------------------------ how it moves
-  /** where the front of the sentence is when the pusher stands behind it: where it goes, stop by stop */
-  let stops: readonly number[] = [face, face + GIVE];
-  let next = 0;
-  let start = windowLeft - 6;
-  let way = start;
+  /** where the front of the sentence is, and where it is when the pusher stands behind it. (Some of it is on the rail from the start.) */
+  let front = windowLeft + Math.min(0.3 * (face - windowLeft), 330);
+  let way = front;
+  /** what the pusher does: it comes, it goes away after a click, or it squeezes the spring again and again */
+  let doing: 'come' | 'away' | 'squeeze' = 'come';
+  /** for how long it has been doing it, and from where */
   let t = 0;
+  let start = way;
   let docked = false;
   let waiting = true;
   const hurry = new Spring(1);
+  /** how far the thread of the screw has gone on, how much of IDLE the motor gives it, and how far the nut is open */
+  let thread = 0;
+  let idle = 1;
+  const open = new Spring(0, 0, 260);
 
   function show(): void {
-    const front = docked ? Math.max(way, face) : way;
     const back = Math.max(0, front - face);
     plate.position.x = face + back;
     spring.position.x = face + back + 5;
     spring.scale.x = (long - back) / long;
     pusher.position.x = way + end;
-    bar.rotation.x = screwTurn(way, LEAD);
+    for (let i = 0; i < 2; i++) jaws.at(i, way + end - 12, screw.y + (i ? 1 : -1) * (3.8 + 2.2 * open.x), screw.z);
+    bar.rotation.x = screwTurn(thread, LEAD) % TAU;
     for (let i = 0; i < n; i++) {
       const x = front + place[i]!;
       const z = x < windowLeft - width[i]! ? -900 : rail.z + 0.6 + tile.t / 2 + lift[i]!.x;
@@ -141,62 +161,81 @@ async function build(k: Kit): Promise<Rig> {
     last.x = front + place[0]!;
     push.x = way + end - 12;
   }
-  show();
+
+  /** Moves the pusher and the sentence on by one step in time. */
+  function move(dt: number): void {
+    t += dt * hurry.x;
+    if (doing === 'squeeze') {
+      if (t > ROUND) t -= ROUND;
+      way = front = face + mix(LEAST, GIVE, 1 - ramp(BEAT.held, BEAT.held + BEAT.back, t) + ramp(AGAIN, ROUND, t));
+      open.to = t > BEAT.held * 0.4 && t < AGAIN - 0.2 ? 1 : 0;
+      return;
+    }
+    open.to = 0;
+    if (doing === 'away') {
+      const goal = face - AWAY;
+      const time = lasting(start - goal, RUN, 1);
+      way = mix(start, goal, glide(t, time, 1));
+      // (the spring and its damper are slower than the pusher)
+      front = mix(start, face, ramp(0, time * 0.85, t));
+      if (t < time) return;
+      [doing, start, t] = ['come', goal, 0];
+      return;
+    }
+    const time = lasting(face - start, RUN, 1);
+    way = mix(start, face, glide(t, time, 1)) + GIVE * ramp(time - LAP, time - LAP + BEAT.push, t);
+    docked ||= way >= face;
+    front = docked ? Math.max(way, face) : way;
+    if (t < time - LAP + BEAT.push) return;
+    doing = 'squeeze';
+    t = 0;
+    hurry.to = 1;
+  }
 
   return {
     update(f) {
       if (f.calm) {
-        way = start = face + GIVE;
-        next = stops.length;
+        way = front = face + GIVE;
+        doing = 'squeeze';
         docked = true;
         waiting = false;
+        t = 0;
+        open.set(0);
         for (const v of lift) v.set(0);
         show();
         k.say('The end token has reached the buffer. The sentence is complete.');
         return false;
       }
       // the sentence comes in once the end of the page is in view
-      if (waiting && f.seen < 0.06) return true;
-      waiting = false;
+      if (f.seen >= 0.06) waiting = false;
+      const was = way;
       hurry.step(f.dt);
-      let busy = next < stops.length;
-      if (busy) {
-        const goal = stops[next]!;
-        const far = Math.abs(goal - start);
-        const pressing = far <= GIVE;
-        const [speed, soft] = pressing ? [PRESS, 0.7] : [RUN, 1];
-        const time = lasting(far, speed, soft);
-        t += f.dt * hurry.x;
-        way = start + (goal - start) * glide(t, time, soft);
-        if (t >= time) {
-          docked = true;
-          way = start = goal;
-          t = 0;
-          if (++next === stops.length) hurry.to = 1;
-        }
-      }
+      if (!waiting) move(f.dt);
+      open.step(f.dt);
+      // the thread goes along with a closed nut, and on by itself where that one is slower. After a click it runs backward.
+      idle = ease(idle, doing === 'away' ? 0 : 1, 6, f.dt);
+      const by = IDLE * idle * f.dt;
+      thread += doing === 'away' ? way - was + by : Math.max(way - was, by);
+
       const near = f.pointer.over && Math.abs(f.pointer.y - rail.y) < rail.h / 2;
       for (let i = 0; i < n; i++) {
         const v = lift[i]!;
-        v.to = near && Math.abs(f.pointer.x - Math.max(way, docked ? face : way) - place[i]!) < width[i]! / 2 ? 5 : 0;
+        v.to = near && Math.abs(f.pointer.x - front - place[i]!) < width[i]! / 2 ? 5 : 0;
         v.step(f.dt);
-        if (Math.abs(v.v) > 0.05 || Math.abs(v.to - v.x) > 0.02) busy = true;
       }
       show();
-      if (!docked) k.say('The first sentence of this page comes in, cut into tokens.');
-      else if (stops.length === 2 || next === stops.length) k.say('The end token has reached the buffer. The sentence is complete.');
-      else k.say(next < 2 ? 'The pusher lets go, and the spring moves the sentence back.' : 'The pusher comes again and squeezes the spring.');
-      return busy;
+      if (doing === 'squeeze') k.say('The end token has reached the buffer. The sentence is complete.');
+      else if (doing === 'away') k.say('The pusher lets go, and the spring moves the sentence back.');
+      else k.say(start === face - AWAY ? 'The pusher comes again and squeezes the spring.' : 'The first sentence of this page comes in, cut into tokens.');
+      return true;
     },
     press() {
-      if (next < stops.length) hurry.to = 1.4;
-      else {
-        stops = [face, face - AWAY, face, face + GIVE];
-        next = 0;
-      }
+      if (doing === 'squeeze') {
+        [doing, start, t] = ['away', way, 0];
+      } else hurry.to = 1.4;
       k.wake();
     },
   };
 }
 
-export default { build } satisfies RigModule;
+export default { pace: 1.6, begin: 0.5, build } satisfies RigModule;

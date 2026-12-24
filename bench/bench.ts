@@ -12,13 +12,14 @@
  *   wall   color of the page, hex
  *   live   1 to run in real time
  *
- * window.bench.at(t) runs the rig to second t in fixed steps, draws, and resolves. The line the
- * instrument says and the part under the pointer stand at the bottom of the window.
+ * window.bench.at(t) runs the rig to second t of its own clock in fixed steps, draws, and resolves.
+ * (For whoever looks at it that clock runs `bench.pace` times as fast.) The line the instrument says
+ * and the part under the pointer stand at the bottom of the window.
  */
 import { offer } from '../src/content';
 import { HUE } from '../src/wall/surf';
 import { partAt } from '../src/wall/explain';
-import { Kit, type Frame, type RigModule } from '../src/wall/rig';
+import { Kit, PACE, type Frame, type RigModule } from '../src/wall/rig';
 import { Stage, type Quality } from '../src/wall/stage';
 
 const q = new URLSearchParams(location.search);
@@ -63,6 +64,14 @@ async function main() {
   const t0 = performance.now();
   const rig = await mod.build(kit);
   kit.finish();
+  const planned = performance.now() - t0;
+  // (the page makes it in steps of a few ms: the longest of them is what can hold up a picture)
+  let longest = 0;
+  for (let more = true; more; ) {
+    const from = performance.now();
+    more = !kit.work(from + 4);
+    longest = Math.max(longest, performance.now() - from);
+  }
   const built = performance.now() - t0;
   kit.root.position.set(W / 2, -H / 2, 0);
   kit.root.scale.setScalar(scale);
@@ -88,8 +97,13 @@ async function main() {
     kit,
     rig,
     frame: f,
-    /** ms it took to build */
+    /** ms it took to build, those of them that `build` itself took, and the longest step after that */
     built,
+    planned,
+    longest,
+    /** its clock against that of the visitor, and how far it is when it is first seen */
+    pace: mod.pace ?? PACE,
+    begin: mod.begin ?? 0,
     /** one step in time, without a picture (motion.mjs) */
     step,
     at(t: number) {
@@ -127,7 +141,7 @@ async function main() {
     });
     canvas.addEventListener('click', (e) => rig.press?.((e.offsetX - W / 2) / scale, (H / 2 - e.offsetY) / scale));
     const loop = (now: number) => {
-      step(Math.min(0.05, (now - last) / 1000));
+      step(Math.min(0.05, (now - last) / 1000) * api.pace);
       last = now;
       draw();
       requestAnimationFrame(loop);

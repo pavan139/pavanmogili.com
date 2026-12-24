@@ -15,7 +15,7 @@ import { CROWD, Ear, shapeOf, stuffOf } from '../src/wall/ear.ts';
 import { NAMES, SILENT, askedBy, bedOf, heardAs } from '../src/wall/foley.ts';
 import { Sound } from '../src/wall/sound.ts';
 import { HUE, M } from '../src/wall/surf.ts';
-import { GROUNDS, RATE, THINGS, dice, done, loudness, pitch, take } from '../src/wall/takes.ts';
+import { GROUNDS, LEVEL, PEAK, RATE, THINGS, dice, done, loudness, note, take, unpack } from '../src/wall/takes.ts';
 
 /** A solid as the wall builds it: its corners, its material, and a place and turn for each copy. */
 function solid({ size = [20, 20, 20], ball = false, metal = 0, color = 0xffffff, copies = 1, teeth } = {}) {
@@ -293,36 +293,59 @@ test('every instrument on the page has its own row, and neighbors share neither 
 
 // ---------------------------------------------------------------------- and the sounds
 
-/** Everything there is, set down and dropped, each on another ground and with another of its notes. */
+const { buffer, byteOffset, length } = readFileSync(new URL('../src/generated/recordings.bin', import.meta.url));
+const recordings = buffer.slice(byteOffset, byteOffset + length);
+unpack(recordings);
+
+/** Everything there is, set down and dropped, each on several grounds. (The tongue only comes on one.) */
 function* everything() {
   const beds = Object.keys(GROUNDS);
   let i = 0;
-  for (const [thing, { from, to }] of Object.entries(THINGS)) for (const soft of [true, false]) {
+  for (const thing of Object.keys(THINGS)) for (const soft of [true, false]) for (let k = 0; k < 3; k++) {
     i++;
-    const contact = { thing, bed: beds[i % beds.length], size: 10 + ((i * 17) % 60), soft, firm: soft ? 0.3 : 0.75, step: from + (i % (to - from + 1)) };
+    const usual = { thing, bed: beds[i % beds.length], size: 10 + ((i * 17) % 60), soft, firm: soft ? 0.3 : 0.75, higher: 0 };
+    const contact = thing === 'tongue' ? { ...usual, bed: 'chest', size: 40, higher: note(2 + (i % 9)) } : usual;
     yield [`${thing} on ${contact.bed}, ${soft ? 'set down' : 'dropped'}`, contact];
   }
 }
+const most = (x) => x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+
+test('every recording is used, and all of them are in the file', () => {
+  const used = new Set(Object.values(THINGS).flatMap((t) => [t.of, ...(t.and ? [t.and[0]] : [])]));
+  const index = JSON.parse(read('src/generated/recordings.json'));
+  assert.deepEqual(Object.keys(index).filter((name) => !used.has(name)), []);
+  assert.equal(Object.values(index).flat().reduce((a, b) => a + b), recordings.byteLength);
+});
 
 test('every thing sounds: clean, about as loud as the others, and never twice the same', () => {
   const roll = dice(3);
   for (const [what, contact] of everything()) {
     const [one, two] = [done(take(contact, roll)), done(take(contact, roll))];
     assert.ok(one.every(Number.isFinite), what);
-    assert.ok(Math.abs(loudness(one) / 0.1 - 1) < 0.12, `${what}: ${loudness(one)}`);
-    const top = one.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    assert.ok(top < 0.45, `${what}: a peak of ${top}`);
-    for (const k of [0, one.length - 1]) assert.ok(Math.abs(one[k]) < 0.01, `${what}: a click where it begins or ends`);
-    assert.ok(one.length < RATE * 2.5, `${what}: ${one.length / RATE} s`);
+    // (what is over in a moment has a higher peak for it, and is held back by that)
+    assert.ok(loudness(one) < LEVEL * 1.02 && loudness(one) > LEVEL * 0.4, `${what}: ${loudness(one)}`);
+    assert.ok(most(one) < PEAK * 1.01, `${what}: a peak of ${most(one)}`);
+    for (const k of [0, one.length - 1]) assert.ok(Math.abs(one[k]) < 0.004, `${what}: a click where it begins or ends`);
     assert.ok(one.length !== two.length || one.some((v, k) => v !== two[k]), `${what}: twice the same`);
+  }
+});
+
+test('nothing rings: a touch is over in a moment, however many it takes to come to rest', () => {
+  const roll = dice(5);
+  for (const [what, contact] of everything()) {
+    const { set, fall = set } = THINGS[contact.thing];
+    const touches = (contact.soft ? set : fall) ?? [[0, 1]];
+    const steps = touches.reduce((sum, [ms]) => sum + ms, 0) * 1.12;
+    const ms = (done(take(contact, roll)).length / RATE) * 1000;
+    assert.ok(ms < steps + 260, `${what}: ${ms.toFixed(0)} ms, and the last touch came after ${steps.toFixed(0)}`);
   }
 });
 
 /** How much there is of it between two tones, in Hz. */
 function between(x, low, high) {
   let sum = 0;
-  // (one sine and one cosine for every 20 Hz is close enough for sounds that end in a moment)
-  for (let hz = low; hz < high; hz += 20) {
+  // (one sine and one cosine for every 40 Hz is close enough for sounds that end in a moment)
+  for (let hz = low; hz < high; hz += 40) {
     const c2 = 2 * Math.cos((2 * Math.PI * hz) / RATE);
     let a = 0;
     let b = 0;
@@ -332,40 +355,31 @@ function between(x, low, high) {
   return sum;
 }
 
-test('it is easy on the ear: warm, with hardly anything sharp in it, and loud enough for the speaker of a phone', () => {
+test('it is easy on the ear: warm, with hardly anything sharp in it, and within the reach of a phone', () => {
   const roll = dice(8);
   for (const [what, contact] of everything()) {
-    const x = done(take(contact, roll)).slice(0, RATE * 0.4);
-    const [low, body, sharp] = [between(x, 60, 200), between(x, 200, 2600), between(x, 2600, 9000)];
-    const db = (v) => 10 * Math.log10(v / (low + body + sharp));
-    assert.ok(db(sharp) < -20, `${what}: ${db(sharp).toFixed(0)} dB of it above 2600 Hz`);
-    assert.ok(db(body) > -7, `${what}: only ${db(body).toFixed(0)} dB of it is within the reach of a phone`);
-  }
-});
-
-test('nothing begins at once: it takes a moment to swell', () => {
-  const roll = dice(2);
-  for (const [what, contact] of everything()) {
     const x = done(take(contact, roll));
-    const top = x.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
-    // (from one sample to the next, a 24000th of a second)
-    let jump = 0;
-    for (let i = 1; i < x.length; i++) jump = Math.max(jump, Math.abs(x[i] - x[i - 1]));
-    assert.ok(jump < top * 0.62, `${what}: a jump of ${(jump / top).toFixed(2)}`);
+    const [low, body, sharp] = [between(x, 60, 300), between(x, 300, 5000), between(x, 5000, 11_000)];
+    const db = (v) => 10 * Math.log10(v / (low + body + sharp));
+    assert.ok(db(sharp) < -11, `${what}: ${db(sharp).toFixed(0)} dB of it above 5000 Hz`);
+    // (its small speaker plays next to nothing below 300 Hz)
+    assert.ok(db(body) > -13, `${what}: only ${db(body).toFixed(0)} dB of it above 300 Hz`);
   }
 });
 
-test('all notes are of one scale, in which any two sound well together', () => {
+test('the few notes are of one scale, in which any two sound well together', () => {
   for (let a = -2; a < 15; a++) for (let b = a + 1; b < 15; b++) {
-    const half = (12 * Math.log2(pitch(b) / pitch(a))) % 12;
+    const half = (note(b) - note(a)) % 12;
     // no half tone, and no tritone: these are the ones that rub
-    for (const bad of [1, 6, 11]) assert.ok(Math.abs(half - bad) > 0.01, `steps ${a} and ${b} are ${half.toFixed(2)} half tones apart`);
+    assert.ok(note(b) > note(a) && ![1, 6, 11].includes(half), `steps ${a} and ${b} are ${half} half tones apart`);
   }
 });
 
 test('a note is in tune, and dies away', () => {
+  // (what was recorded has a tone of 345 Hz)
+  const pitch = (step) => 345 * THINGS.tongue.speed * 2 ** (note(step) / 12);
   for (const step of [0, 3, 7, 11]) {
-    const x = done(take({ thing: 'tongue', bed: 'chest', size: 40, soft: false, firm: 0.3, step }, dice(9)));
+    const x = done(take({ thing: 'tongue', bed: 'chest', size: 40, soft: false, firm: 0.3, higher: note(step) }, dice(9)));
     const much = (hz) => {
       let [a, b] = [0, 0];
       for (let i = 0; i < x.length; i++) {
@@ -376,9 +390,8 @@ test('a note is in tune, and dies away', () => {
     };
     const cents = Array.from({ length: 81 }, (_, i) => (i - 40) * 5);
     const best = cents.reduce((p, c) => (much(pitch(step) * 2 ** (c / 1200)) > much(pitch(step) * 2 ** (p / 1200)) ? c : p));
-    assert.ok(Math.abs(best) <= 15, `step ${step} is ${best} cents off`);
-    const level = (from, to) => Math.sqrt(x.slice(from * RATE, to * RATE).reduce((s, v) => s + v * v, 0) / ((to - from) * RATE));
-    assert.ok(level(1, 1.1) < level(0.02, 0.12) * 0.3, `step ${step} rings on: ${(20 * Math.log10(level(1, 1.1) / level(0.02, 0.12))).toFixed(0)} dB after a second`);
+    assert.ok(Math.abs(best) <= 25, `step ${step} is ${best} cents off`);
+    assert.ok(x.length < RATE * 0.4, `step ${step} rings on for ${(x.length / RATE).toFixed(2)} s`);
   }
 });
 
@@ -394,7 +407,7 @@ function loudspeaker() {
     destination: {},
     createBuffer: (_, length) => ({ length, getChannelData: () => new Float32Array(length), copyToChannel() {} }),
   };
-  const node = () => ({ connect: (to) => to, gain: value(), frequency: value(), Q: value(), delayTime: value(), start: (at) => played.push(at) });
+  const node = () => ({ connect: (to) => to, gain: value(), frequency: value(), Q: value(), delayTime: value(), playbackRate: value(), start: (at) => played.push(at) });
   for (const what of ['Gain', 'BiquadFilter', 'WaveShaper', 'Convolver', 'ChannelMerger', 'Delay', 'BufferSource']) ctx[`create${what}`] = node;
   return { ctx, played };
 }
@@ -406,7 +419,7 @@ function visit(seconds, { top = () => 0, name = 'inference' } = {}) {
   s.matrixWorld.elements[13] = -400;
   const near = [{ name, kit: { solids: [s], scale: 1 }, x: 300, y: 200, w: 600, h: 400 }];
   const { ctx, played } = loudspeaker();
-  const sound = new Sound(ctx);
+  const sound = new Sound(ctx, recordings);
   sound.turn(true);
   const from = played.length;
   for (let t = 0; t < seconds; t += FRAME) {
@@ -420,7 +433,7 @@ function visit(seconds, { top = () => 0, name = 'inference' } = {}) {
 test('it stays calm: about one touch a second is heard, however much goes on', () => {
   const played = visit(40);
   assert.ok(played.length > 12, `only ${played.length} in 40 s`);
-  assert.ok(played.length < 60, `${played.length} in 40 s`);
+  assert.ok(played.length < 70, `${played.length} in 40 s`);
   for (const at of played) {
     const close = played.filter((t) => t >= at && t < at + 1).length;
     assert.ok(close <= 5, `${close} within the second from ${at.toFixed(1)} s on`);

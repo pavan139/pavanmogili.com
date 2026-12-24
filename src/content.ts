@@ -619,7 +619,7 @@ export const topics: Topic[] = [
       {
         repo: 'query-forge',
         problem: 'The order in which a query is worked out decides how much work it takes.',
-        shows: 'A query with two joins runs twice, and one join is drawn. The reference plan compares every pair of rows. The optimized plan filters first and joins through hash tables. The counters cover both joins and count work, not time.',
+        shows: 'A query with two joins runs in two plans side by side, and one join is drawn. The reference plan compares every pair of rows. The optimized plan filters first and joins through hash tables. The counters cover both joins and count work, not time.',
         what: 'A small SQL engine with a join optimizer, checked against SQLite.',
       },
       {
@@ -707,9 +707,9 @@ export const contact = {
 /** The sign that is let down over the first window: src/wall/rigs/offer.ts */
 export const offer = {
   title: 'This page has sound',
-  text: 'Soft steel tones, in step with the machines.',
+  text: 'Soft clicks and ticks, in step with the machines.',
   /** the same, broken for a phone */
-  lines: ['Soft steel tones,', 'in step with the machines.'],
+  lines: ['Soft clicks and ticks,', 'in step with the machines.'],
   yes: 'Turn on sound',
   no: 'Not now',
 };

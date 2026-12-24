@@ -228,6 +228,10 @@ input {
 .is-solid [data-band] {
   background: none;
 }
+/* (in 3D these lines are steel rods: src/wall/rails.ts) */
+.is-solid [data-rule] {
+  border-top-color: transparent;
+}
 /* the letters are drawn in 3D; the text stays for reading, finding and selecting */
 .is-solid [data-raise]:not(.is-plain) {
   color: transparent;
@@ -269,9 +273,9 @@ input {
 }
 @media (max-width: 479px) {
   .offer {
-    left: calc(50% - 160px);
+    left: calc(50% - 154px);
     top: max(24px, calc((100svh - var(--bar-h) - 440px) / 2));
-    width: 320px;
+    width: 308px;
     height: 440px;
   }
 }
@@ -568,7 +572,6 @@ input {
 }
 .lede {
   max-width: 30rem;
-  margin-top: 14px;
   font-size: 1.125rem;
   line-height: 1.45;
 }
@@ -601,7 +604,7 @@ input {
 }
 .slot-model {
   position: relative;
-  height: calc((100vw - 2 * var(--m)) * 1.86);
+  height: calc((100vw - 2 * var(--m)) * 1.92);
 }
 .panel {
   display: flex;
@@ -671,39 +674,49 @@ input {
   }
 }
 @media (max-width: 639px) {
-  /* close together, so both keys are in the first window of a phone */
+  /* the name in two lines, and the instrument right after it: it is at work in the first window */
   .hero {
-    padding-top: 18px;
+    gap: 24px;
+    padding-top: 16px;
   }
   .name {
-    font-size: min(22.5vw, 150px);
+    /* ("Pavan Reddy" is 5.76 em wide) */
+    font-size: min(calc((100vw - 2 * var(--m)) / 5.85), 96px);
+  }
+  .name span:nth-child(-n + 2) {
+    display: inline;
   }
   .role {
-    margin-top: 20px;
-  }
-  .lede {
-    margin-top: 10px;
-  }
-  .actions {
-    margin-top: 18px;
+    margin-top: 14px;
   }
 }
 @media (min-width: 640px) and (max-width: 1179px) {
   /* the text beside the name, so the instrument starts in the first window */
-  .hero-copy {
-    display: grid;
-    grid-template: repeat(7, auto) 1fr / auto minmax(0, 1fr);
-    column-gap: clamp(28px, 4vw, 56px);
+  .hero {
+    grid-template: repeat(6, auto) 1fr auto / auto minmax(0, 1fr);
+    gap: 0 clamp(28px, 4vw, 56px);
   }
+  .hero-head,
+  .hero-copy {
+    display: contents;
+  }
+  .hero-head > *,
   .hero-copy > * {
     grid-column: 2;
   }
-  .hero-copy > .name {
-    grid-area: 1 / 1 / -1 / 2;
+  .hero-head > .name {
+    grid-area: 1 / 1 / 8 / 2;
     font-size: 11.5vw;
   }
-  .hero-copy > .role {
+  .hero-head > .role {
     margin-top: 0;
+  }
+  .lede {
+    margin-top: 14px;
+  }
+  .machine {
+    grid-area: 8 / 1 / 9 / -1;
+    margin-top: 36px;
   }
   .slot-model {
     height: calc((100vw - 2 * var(--m)) * 0.885);
@@ -717,7 +730,7 @@ input {
   .hero {
     padding-top: 16px;
   }
-  .hero-copy > .name {
+  .hero-head > .name {
     font-size: min(11.5vw, 21svh);
   }
 }
@@ -725,7 +738,7 @@ input {
   .hero {
     --copy: max(420px, min(30.5vw, 586px));
     --apart: clamp(36px, 3.6vw, 72px);
-    grid-template-columns: var(--copy) minmax(0, 1fr);
+    grid-template: auto 1fr / var(--copy) minmax(0, 1fr);
     gap: 0 var(--apart);
     min-height: min(calc(100svh - var(--bar-h)), 66vw, 1040px);
     padding: 22px var(--m) 20px;
@@ -743,11 +756,16 @@ input {
   .profiles {
     margin-top: 2px;
   }
+  .lede {
+    margin-top: 14px;
+  }
   /* (room for the rail, which runs under the text, and for the caption below it) */
   .hero-copy {
+    grid-area: 2 / 1;
     padding-bottom: 108px;
   }
   .machine {
+    grid-area: 1 / 2 / 3 / 3;
     display: flex;
     flex-direction: column;
     padding-top: 10px;
@@ -891,7 +909,7 @@ input {
   min-height: 3em;
   margin-top: 26px;
   font-weight: 600;
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
 }
 /* (its room is there before the first picture is) */
 .js:not(.is-flat) .says,
@@ -906,7 +924,7 @@ input {
   right: 0;
   left: 0;
   opacity: 0;
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
 }
 .tells.is-on {
   opacity: 1;
@@ -935,7 +953,7 @@ input {
   position: relative;
 }
 figure figcaption {
-  transition: opacity 0.15s;
+  transition: opacity 0.1s;
 }
 .is-told > .says,
 .is-told > figcaption,
@@ -1003,11 +1021,11 @@ figure figcaption {
 /* a small picture of the first instrument, where the 3D takes its time, until it is there itself */
 .still.sketch {
   display: block;
-  animation: sketch 0.7s;
+  animation: sketch 0.4s;
 }
 .is-built > .sketch {
   opacity: 0;
-  animation: sketched 0.8s;
+  animation: sketched 0.5s;
 }
 @keyframes sketch {
   from {
@@ -1041,7 +1059,7 @@ figure figcaption {
   }
   html:not(.js) .slot-model,
   .is-flat .slot-model {
-    aspect-ratio: 360 / 670;
+    aspect-ratio: 360 / 691;
   }
 }
 @media (max-width: 986px) {
@@ -1072,11 +1090,12 @@ figure figcaption {
   }
 }
 
-/* one project: its text beside its instrument */
+/* one project: its text beside its instrument. (In one column the instrument comes right after the
+   title: whoever scrolls past sees one in nearly every window) */
 .station {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 32px var(--gap);
+  gap: 28px var(--gap);
   margin-top: clamp(52px, 6vw, 104px);
 }
 .station + .station {
@@ -1093,20 +1112,15 @@ figure figcaption {
   font-size: clamp(2rem, 3.6vw, 3.25rem);
   line-height: 1.02;
 }
+.station-head,
 .station-copy {
   max-width: 40rem;
 }
-.station-copy .kind {
+.station-head .kind {
   margin-top: 12px;
 }
-.station-copy .kind + p {
-  margin-top: 20px;
-}
-.station-copy p + p:not(.kind) {
+.station-copy p + p {
   margin-top: 14px;
-}
-.station-copy .kind + .lead {
-  margin-top: 20px;
 }
 .points {
   display: grid;
@@ -1123,19 +1137,37 @@ figure figcaption {
   }
 }
 @media (min-width: 1180px) {
+  /* title and text stand together, halfway up the instrument */
   .station {
-    grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-    align-items: center;
+    grid-template: 1fr auto auto 1fr / minmax(0, 5fr) minmax(0, 7fr);
+    row-gap: 0;
+  }
+  .station > .station-head {
+    grid-area: 2 / 1;
+  }
+  .station > .station-copy {
+    grid-area: 3 / 1;
+  }
+  .station > .station-head ~ .station-copy {
+    margin-top: 20px;
+  }
+  .station > .figure {
+    grid-area: 1 / 2 / 5 / 3;
+    align-self: center;
   }
   .station-flip {
     grid-template-columns: minmax(0, 7fr) minmax(0, 5fr);
   }
+  .station-flip > :is(.station-head, .station-copy) {
+    grid-column: 2;
+  }
   .station-flip > .figure {
-    order: -1;
+    grid-column: 1;
   }
   .station > .points,
   .station > .replay {
     grid-column: 1 / -1;
+    margin-top: 32px;
   }
 }
 
@@ -1346,7 +1378,7 @@ html:not(.js) .path li,
   letter-spacing: -0.012em;
   color: var(--letters);
 }
-.part-title + .lead {
+.topic-words > .station-copy {
   margin-top: 20px;
 }
 .topic > .station:first-child {
@@ -1508,7 +1540,7 @@ html:not(.js) .path li,
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 0 40px;
   }
-  .topic-short > .station-copy {
+  .topic-short > .topic-words {
     grid-row: span 4;
     padding-bottom: 56px;
   }

@@ -1,26 +1,27 @@
 /**
  * Plays what takes.ts works out. It keeps a few takes of every voice, gives each one its place
- * left or right in the window, and lets all of it ring out in one large, dark, soft room.
+ * left or right in the window, and puts all of them into one small, soft room.
  *
- * Working out a take costs a few milliseconds. So that is done in the background, a sixteenth of
- * the time between two pictures, beginning with the parts that have just started to move, and
- * nothing at all is worked out before somebody asks for sound.
+ * Working out a take costs a millisecond or so. That is done in the background, a sixteenth of the
+ * time between two pictures, beginning with the parts that have just started to move, and nothing
+ * at all is worked out before somebody asks for sound.
  */
-import { type Contact, RATE, type Samples, type Work, depth, dice, take } from './takes.ts';
+import { type Contact, RATE, type Samples, type Work, depth, dice, take, thingOf } from './takes.ts';
 
-/** takes of each voice, so that no note is heard twice in quite the same way */
-const TAKES = 2;
+/** takes of each voice, so that nothing is heard twice in quite the same way */
+const TAKES = 3;
 /** voices that are kept; the one that was not heard for the longest time goes first */
 const KEPT = 110;
 /** places across the window */
 const ACROSS = 9;
-/** how loud all of it is, and the highest peak there can be (-10.5 dB) */
-const LOUD = 1.5;
-const CEILING = 0.3;
+/** How loud all of it is, and the highest peak there can be (-13 dB). What is right in front comes to
+    about -18 dB: at half the volume of a phone, that is a soft keyboard on the same table. */
+const LOUD = 0.55;
+const CEILING = 0.22;
 /** The room: how loud it is against what is heard at first hand, in dB, how many seconds it takes to
     die away, how many to answer in full, and between which tones it answers, in Hz. The highest go
     first, as they do in any room with a carpet in it. */
-const ROOM = { db: -11, lasts: 1.7, swell: 0.022, from: 180, to: 2800, dark: 700 };
+const ROOM = { db: -17, lasts: 0.4, swell: 0.008, from: 240, to: 3600, dark: 1300 };
 
 /** The share of the time that goes into takes, and the least and the most of it for each picture, in
     ms (a slow machine draws fewer pictures, and does more for each). */
@@ -28,6 +29,9 @@ const SHARE = 0.06;
 const [LEAST, MOST] = [1, 10];
 /** how late a contact may be if its first take was not ready, in seconds */
 const LATE = 0.1;
+/** What is further right is a little higher, and nothing is ever at quite the same height: by so many
+    half tones, at the edge of the window and by chance. */
+const HIGHER = { right: 1.3, chance: 0.8 };
 
 interface Job {
   key: string;
@@ -64,14 +68,13 @@ export class Voice {
       return g;
     };
 
-    // The way out: nothing sharp, and nothing sudden. The last step bends over what would be too
-    // loud, so whatever happens at once, it never gets past CEILING.
+    // The way out. The last step bends over what would be too loud, so whatever happens at once, it
+    // never gets past CEILING.
     this.level = amp(0);
     const bend = ctx.createWaveShaper();
     bend.curve = Float32Array.from({ length: 4097 }, (_, i) => CEILING * Math.tanh((i / 2048 - 1) / CEILING));
     this.level
-      .connect(filter('highpass', 55, 0.6))
-      .connect(filter('highshelf', 3000, 0, -5))
+      .connect(filter('highpass', 90, 0.6))
       .connect(amp(LOUD))
       .connect(bend)
       .connect(ctx.destination);
@@ -188,6 +191,7 @@ export class Voice {
     const play = (one: AudioBuffer, at: number): void => {
       const src = ctx.createBufferSource();
       src.buffer = one;
+      if (!thingOf(c.thing).tuned) src.playbackRate.value = 2 ** ((x * HIGHER.right + (roll() * 2 - 1) * HIGHER.chance) / 12);
       const gain = ctx.createGain();
       gain.gain.value = loud;
       const tone = ctx.createBiquadFilter();
@@ -212,5 +216,5 @@ export class Voice {
 /** Parts that go equally deep share their takes, and so do touches of nearly the same force. */
 function voiceOf(c: Contact): { key: string; firm: number } {
   const firm = c.firm < 0.5 ? 0.3 : 0.75;
-  return { key: [c.thing, c.bed, depth(c.size), c.soft, firm, c.step].join(), firm };
+  return { key: [c.thing, c.bed, depth(c.size), c.soft, firm, c.higher].join(), firm };
 }

@@ -9,7 +9,7 @@
  *    each row is a token, each key in it is how much that token drew on an earlier one, and the
  *    newest row is red. The small pins beside them are the feed-forward units. The larger a
  *    number, the higher its key stands and the lighter it is.
- *  - the column on the right: the likeliest next tokens, the likeliest at the bottom, each on a
+ *  - the column on the right: the likeliest next tokens, the likeliest next to the belt, each on a
  *    drum, and a slide on a scale for the chance it has of being drawn at the temperature set.
  *  - the belt: the text so far. The chosen token is set down on its end and is read next. The more
  *    the newest token draws on an earlier one, the higher that one stands and the redder it is.
@@ -18,6 +18,9 @@
  * quarter, and miter gears turn the shaft of each layer, whose own worms move the wheels of the
  * four heads on by a tenth of a turn (a field shows ten rows). A motor of its own feeds the belt
  * by the width of one token.
+ *
+ * In a tall slot (a phone) the belt runs along the upper edge, where it is in the first window, the
+ * column stands under it, and the layers under that. The text is read below and rises to the belt.
  *
  * Every part says what it is when it is pointed at (explain.ts). Pointing at a key shows on the
  * belt what this one head looks at, and pointing at a token on the belt marks its column in every
@@ -42,7 +45,7 @@ const TOP = 12;
  * it, and how long a finished definition stays. While it writes there is always one thing under
  * way: a tile to the belt, then a wave up the layers while the main shaft makes its turn.
  */
-const PACE = { read: 0.62, think: 0.98, rest: 4.2 };
+const PACE = { read: 0.62, think: 0.98, rest: 1.9 };
 /** the seconds a tile takes to the belt at the least, and its average speed if the way is long */
 const FLY = 0.72;
 const SPEED = 195;
@@ -152,7 +155,9 @@ async function build(k: Kit): Promise<Rig> {
   const W = k.w;
   const top = k.h / 2;
   const railH = 47 * u;
-  const railY = -k.h / 2 + railH / 2 + 2 * u;
+  /** the side of the belt on which everything else stands */
+  const over = small ? -1 : 1;
+  const railY = small ? top - 21 * u - railH / 2 : -top + railH / 2 + 2 * u;
   const label = small ? Math.max(10 * u, 9.5) : Math.max(12 * u, 10.4);
   const plate = 12 * u;
 
@@ -180,17 +185,19 @@ async function build(k: Kit): Promise<Rig> {
   /** a tall slot spreads the consoles out */
   const bandGap = (small ? 8 : 14 + clamp((k.h / u - 668) / 3, 0, 26)) * u;
   const bands: { y: number; z: number; lean: number; sin: number; cos: number; shaft: number }[] = [];
-  for (let l = layers - 1, edge = top; l >= 0; l--) {
+  // (the last layer on top. The first console to be placed is the one at the edge of the slot)
+  for (let n = 0, edge = small ? 6 * u - top : top; n < layers; n++) {
     // each leans back as far as it takes to be seen at the same slant from the middle of the window,
     // about its upper edge, so that the shafts of all layers lie at one height
-    const lean = PITCH - Math.atan((edge - bandH / 2) / 1200);
+    const lean = PITCH - Math.atan((edge - (over * bandH) / 2) / 1200);
     const sin = Math.sin(lean);
     const cos = Math.cos(lean);
-    const y = edge - (bandH / 2) * cos;
-    bands[l] = { y, z: shaftZ + laneY * sin - laneZ * cos, lean, sin, cos, shaft: y + laneY * cos + laneZ * sin };
-    edge = y - (bandH / 2) * cos - bandGap;
+    const y = edge - ((over * bandH) / 2) * cos;
+    bands[small ? n : layers - 1 - n] = { y, z: shaftZ + laneY * sin - laneZ * cos, lean, sin, cos, shaft: y + laneY * cos + laneZ * sin };
+    edge = y - over * ((bandH / 2) * cos + bandGap);
   }
-  const rackBottom = bands[0]!.y - (bandH / 2) * bands[0]!.cos;
+  const [lowest, highest] = [bands[0]!, bands[layers - 1]!];
+  const rackBottom = lowest.y - (bandH / 2) * lowest.cos;
 
   const wires = 12;
   const wire = 2.9 * u;
@@ -207,12 +214,12 @@ async function build(k: Kit): Promise<Rig> {
   /** the face of the column */
   const face = colZ + board;
   const rowsShown = small ? 5 : TOP;
-  const colTop = small ? rackBottom - 12 * u : top;
-  const colBottom = railY + railH / 2 + (small ? 30 * u : 28 * u + comb);
+  const colTop = small ? railY - railH / 2 - 30 * u : top;
+  const colBottom = small ? highest.y + (bandH / 2) * highest.cos + 12 * u : railY + railH / 2 + 28 * u + comb;
   const colH = colTop - colBottom;
   const colHead = (small ? 46 : 54) * u;
   const rowH = (colH - colHead - 7 * u) / rowsShown;
-  const rowY = (r: number) => colBottom + 6 * u + rowH * (r + 0.5);
+  const rowY = (r: number) => colBottom + 6 * u + rowH * (small ? rowsShown - r - 0.5 : r + 0.5);
   /** the main shaft, and the wheel by which its worm turns a drum (it stands in front of the shaft) */
   const mainX = colL + (small ? 10 : 16) * u;
   const wormR = 5.6 * u;
@@ -314,18 +321,18 @@ async function build(k: Kit): Promise<Rig> {
   }
   s.rod([roll.x, railY - railH / 2 + 3 * u, roll.z], [roll.x, railY + railH / 2 - 3 * u, roll.z], 4 * u, M.rod, { segs: 12 });
   s.rod([roll.x, railY - LINK.from + 1 * u, roll.z], [roll.x, railY + LINK.from - 1 * u, roll.z], roll.r, M.rod, { segs: 18 });
-  s.in({ at: [roll.x, railY + railH / 2 + 4 * u, roll.z - 9 * u], rot: [0, 0, -Math.PI / 2], scale: u }, (b) => motor(b, 18, 27, { shaft: 4 }));
+  s.in({ at: [roll.x, railY + over * (railH / 2 + 4 * u), roll.z - 9 * u], rot: [0, 0, (-over * Math.PI) / 2], scale: u }, (b) => motor(b, 18, 27, { shaft: 4 }));
 
   // the sign of the rail stands on its upper edge
   const signW = k.print(copy.sofar, label * 1.05).w * label * 1.05 + 20 * u;
-  const signX = (small ? mainX + 15 * u : rackX - bandW / 2) + signW / 2;
+  const signX = (small ? -W / 2 : rackX - bandW / 2) + signW / 2;
   const signZ = 14 * u;
   s.slab(signW, 24 * u, signZ, M.graphite, { at: [signX, railY + railH / 2 + 8 * u, 0], r: 4 * u, bevel: 1.2 * u });
   s.label(copy.sofar, label * 1.05, { at: [signX, railY + railH / 2 + 11 * u - label * 0.38, signZ], ink: 'light', align: 'center' });
 
   // the reading head over the newest token, and the wires that carry it to every layer
   const readX = endX - 34 * u;
-  const readY = railY + railH / 2 + 5 * u;
+  const readY = railY + over * (railH / 2 + 5 * u);
   const readZ = railZ + tileT + 12 * u;
   s.slab(56 * u, 12 * u, 10 * u, M.white, { at: [readX, readY, readZ - 10 * u], r: 3 * u, bevel: 1.4 * u, back: true });
   for (const d of [-1, 1]) s.box(5 * u, 8 * u, readZ - 8 * u, M.black, { at: [readX + d * 22 * u, readY, readZ / 2 - 4 * u], bevel: 0.7 * u });
@@ -370,10 +377,12 @@ async function build(k: Kit): Promise<Rig> {
     return near > shaft ? -1 : 1;
   });
   const drumLead = ((wheelR * Math.PI * 2) / DRUM.teeth) * DRUM.starts;
-  const mainTop = bands[layers - 1]!.shaft + (sides[layers - 1]! > 0 ? 9 : 6) * u;
-  const feedY = colBottom + 9 * u;
+  // from its motor, on the side of the belt, to the gear of the farthest layer
+  const feedY = small ? colTop - 9 * u : colBottom + 9 * u;
+  const endY = small ? lowest.shaft - (sides[0]! < 0 ? 9 : 6) * u : highest.shaft + (sides[layers - 1]! > 0 ? 9 : 6) * u;
+  const [mainLow, mainTop] = [Math.min(feedY, endY), Math.max(feedY, endY)];
   const main = k.part((b) => {
-    b.rod([0, feedY, 0], [0, mainTop, 0], 2.6 * u, M.rod, { segs: 12 });
+    b.rod([0, mainLow, 0], [0, mainTop, 0], 2.6 * u, M.rod, { segs: 12 });
     for (let r = 0; r < rowsShown; r++) b.in({ at: [0, rowY(r), 0], rot: [-Math.PI / 2, 0, 0] }, (q) => worm(q, wormR, 15 * u, drumLead, DRUM.starts, -Math.PI / 2, M.steel));
     bands.forEach(({ shaft }, l) => b.in({ at: [0, shaft, 0], rot: [(sides[l]! * Math.PI) / 2, 0, 0] }, (q) => miter(q, miterR, 3 * u, M.brass)));
   }, { at: [mainX, 0, shaftZ] });
@@ -385,7 +394,7 @@ async function build(k: Kit): Promise<Rig> {
   for (let r = 0; r + 1 < rowsShown; r++) seat((rowY(r) + rowY(r + 1)) / 2);
   for (const y of seats) s.in({ at: [mainX, y, face], scale: u }, (b) => pillow(b, 0, 0, 0, 2.6, (shaftZ - face) / u, { along: 'y', deep: 7 }));
   if (small) for (let l = 0; l + 1 < layers; l++) s.in({ at: [mainX, (bands[l]!.shaft + bands[l + 1]!.shaft) / 2, 0], scale: u }, (b) => pillow(b, 0, 0, 0, 2.6, shaftZ / u, { along: 'y', deep: 7 }));
-  s.in({ at: [mainX, feedY, shaftZ - 8 * u], rot: [0, 0, Math.PI / 2], scale: u }, (b) => motor(b, 16, 30));
+  s.in({ at: [mainX, feedY, shaftZ - 8 * u], rot: [0, 0, (over * Math.PI) / 2], scale: u }, (b) => motor(b, 16, 30));
 
   // a layer's shaft, from the far end of its console to the gear on the main shaft
   const headLead = ((headR * Math.PI * 2) / HEAD.teeth) * HEAD.starts;
@@ -886,7 +895,7 @@ async function build(k: Kit): Promise<Rig> {
   function rowAt(px: number, py: number): number {
     const q = pointAt(px, py, drumZ, eye);
     if (q.x < drumX - drumW / 2 - 6 * u || q.x > colX + colW / 2) return -1;
-    const r = Math.floor((q.y - rowY(0)) / rowH + 0.5);
+    const r = Math.floor((over * (q.y - rowY(0))) / rowH + 0.5);
     return r >= 0 && r < rowsShown ? r : -1;
   }
   /** The key seen at a point of the page. Keys in front hide the ones behind them. */
@@ -957,7 +966,7 @@ async function build(k: Kit): Promise<Rig> {
   }
   k.tell({ x: readX, y: readY, z: readZ, w: 56 * u, h: 12 * u, ...tells.reader });
   k.tell({
-    x: mainX, y: (mainTop + colBottom) / 2, z: shaftZ, w: 14 * u, h: mainTop - colBottom + 40 * u, name: 'The main shaft',
+    x: mainX, y: (mainTop + mainLow) / 2 - over * 14 * u, z: shaftZ, w: 14 * u, h: mainTop - mainLow + 32 * u, name: 'The main shaft',
     plain: 'One turn for each new piece of text. It drives the four layers and all the drums.', exact: `Worms, ${DRUM.starts} starts on ${DRUM.teeth} teeth: a quarter turn for each drum.`,
   });
   k.tell({
@@ -1079,6 +1088,8 @@ async function build(k: Kit): Promise<Rig> {
   paint();
   begin(subject);
   skip(HEAD_START, 0);
+  // (the next word sets off while the machine still rises from the page)
+  clock = 0.15;
   let first = true;
 
   return {
@@ -1119,7 +1130,7 @@ async function build(k: Kit): Promise<Rig> {
       const r = rowAt(x, y);
       if (mode !== 'write' || still) return;
       // (a press on the main shaft asks for the next piece at once)
-      if (Math.abs(pointAt(x, y, shaftZ, eye).x - mainX) < 9 * u && y < mainTop) return void (hurry = true);
+      if (Math.abs(pointAt(x, y, shaftZ, eye).x - mainX) < 9 * u && y < mainTop && y > mainLow - 20 * u) return void (hurry = true);
       if (r < 0 || pending >= 0) return;
       wanted = rows[r]!.next;
       clock = Math.min(clock, 0.1);
@@ -1131,4 +1142,4 @@ async function build(k: Kit): Promise<Rig> {
   };
 }
 
-export default { build } satisfies RigModule;
+export default { pace: 1.9, build } satisfies RigModule;
