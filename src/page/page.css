@@ -168,6 +168,25 @@ input {
   clip-path: inset(50%);
   white-space: nowrap;
 }
+/* goes through the parts of an instrument: seen once the keyboard has come to it */
+[data-parts] {
+  /* (there is more to see than the button) */
+  scroll-margin-bottom: 60vh;
+}
+[data-parts]:focus-visible {
+  top: 0;
+  left: 0;
+  z-index: 3;
+  width: auto;
+  height: 44px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  clip-path: none;
+  background: var(--ink);
+  color: var(--wall);
+  font: 600 0.9375rem/1 var(--font);
+}
 .skip {
   position: fixed;
   left: 12px;
@@ -241,6 +260,8 @@ input {
 .offer {
   position: absolute;
   z-index: 2;
+  /* (until it hangs there, whatever is under it can be pressed) */
+  pointer-events: none;
   top: max(24px, calc((100svh - var(--bar-h) - 492px) / 2));
   left: calc(50% - 190px);
   width: 380px;
@@ -265,6 +286,10 @@ input {
   background: none;
   color: transparent;
   cursor: pointer;
+}
+/* (nobody gets to a button that is not there yet) */
+.offer:not(.is-built) button {
+  visibility: hidden;
 }
 .offer button:focus-visible {
   outline: 2px solid #f0f1f2;
@@ -417,8 +442,9 @@ input {
   min-width: 2.9rem;
 }
 /* A phone has room for three of the four. The link is also in the text below, so it makes way for
-   the switches where there are some; on the smallest phones the sound does as well. (In em, here and
-   below: with a larger default size of type there is less room.) */
+   the switches where there are some; on the smallest phones the sound does as well, but once
+   something is to be heard it takes the place of the lights. (In em, here and below: with a larger
+   default size of type there is less room.) */
 @media (max-width: 26.8125em) {
   .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-button:not([hidden]) + .bar-link {
     display: none;
@@ -434,7 +460,8 @@ input {
   }
 }
 @media (max-width: 21.9375em) {
-  .bar-sound,
+  :root:not([data-loud]) .bar-sound,
+  :root[data-loud] .bar-lights,
   .bar-link {
     display: none;
   }
@@ -473,7 +500,7 @@ input {
     justify-content: space-between;
     gap: 0 8px;
   }
-  .sections li:nth-child(5) {
+  .sections li:nth-child(4) {
     display: none;
   }
 }
@@ -705,7 +732,7 @@ input {
   }
   /* as large as it can be with the whole instrument in the window, down to its caption */
   .name {
-    font-size: clamp(62px, calc((100svh - 536px) / 3.2), min(8.6vw, 170px));
+    font-size: clamp(60px, calc((100svh - 536px) / 3.2), min(8.6vw, 170px));
   }
   .role {
     margin-top: clamp(10px, calc(4svh - 15px), 30px);
@@ -741,13 +768,29 @@ input {
     width: calc(522 * var(--u));
     height: calc(76 * var(--u));
   }
-  /* (in a small window the slider gives way) */
+  /* (in a small window the slider gives way, and then the keys do: the number ends before the wires) */
   .slot-model .fader {
     flex-wrap: nowrap;
     min-width: 0;
   }
+  @container (max-width: 700px) or (max-height: 560px) {
+    .slot-model .panel {
+      gap: 9px;
+    }
+    .slot-model .panel .key {
+      padding: 0 11px;
+    }
+    .slot-model .panel [data-model-pause] {
+      min-width: 5em;
+    }
+    .slot-model .fader {
+      gap: 8px;
+    }
+  }
   .machine figcaption {
-    /* it runs under the rail, from the left margin on */
+    /* it runs under the rail, from the left margin on. (Two lines of room: the explanation of a
+       part takes its place, and must not cover the rail) */
+    min-height: 3em;
     margin: 14px 0 0 calc(-1 * (var(--copy) + var(--apart)));
   }
   .machine .tells {
@@ -757,10 +800,10 @@ input {
 @media (min-width: 1180px) and (max-height: 719px) {
   /* a low window takes the name in two lines */
   .hero {
-    padding-top: 12px;
+    padding-top: 10px;
   }
   .name {
-    font-size: 66px;
+    font-size: 62px;
   }
   .name span:nth-child(-n + 2) {
     display: inline;
@@ -946,6 +989,11 @@ figure figcaption {
 .is-failed .still {
   display: block;
 }
+/* (a picture has no parts to go through) */
+.is-flat [data-parts],
+.is-failed [data-parts] {
+  display: none;
+}
 /* (not "until the script has run": the browser would fetch pictures that are never shown) */
 @media (scripting: none) {
   .still {
@@ -955,15 +1003,20 @@ figure figcaption {
 /* a small picture of the first instrument, where the 3D takes its time, until it is there itself */
 .still.sketch {
   display: block;
-  animation: sketch 0.7s backwards;
-  transition: opacity 0.8s;
+  animation: sketch 0.7s;
 }
 .is-built > .sketch {
   opacity: 0;
+  animation: sketched 0.8s;
 }
 @keyframes sketch {
   from {
     opacity: 0;
+  }
+}
+@keyframes sketched {
+  from {
+    opacity: 1;
   }
 }
 /* (the width of the window decides which picture it is, and so the shape of the slot) */
@@ -1629,6 +1682,10 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
     grid-template-columns: auto minmax(0, 1fr);
     align-items: center;
   }
+  /* (or its column would be as wide as the picture's file) */
+  .portrait {
+    width: 352px;
+  }
   .closing {
     grid-column: 1 / -1;
     text-align: right;
@@ -1672,11 +1729,24 @@ html:not(.js) :is(.closing, .path-note, .if-solid),
   .skip,
   .closing,
   .ask-form,
-  .ask-examples {
+  .ask-examples,
+  .offer {
     display: none;
+  }
+  /* (what stands there at this moment only makes sense beside the moving picture) */
+  .says,
+  .tells {
+    display: none !important;
+  }
+  .is-told > figcaption {
+    opacity: 1;
   }
   .page {
     background: none !important;
+  }
+  /* (the sign for the sound cuts itself a place out of the words) */
+  .hero {
+    clip-path: none !important;
   }
   :root:root,
   .topic-dark {

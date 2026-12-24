@@ -97,7 +97,7 @@ export class Raised {
         const cy = live ? my : 0;
         for (const g of outlines) {
           const f = (p: readonly [number, number]): [number, number] => [x - cx + p[0] * fs, cy - y + p[1] * fs];
-          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: bevel > 2 ? 3 : bevel > 1.2 ? 2 : 1, crease: 28, back: live, side: M.signSide });
+          b.prism(g.outer.map(f), this.depth, surf, { holes: g.holes.map((h) => h.map(f)), bevel, round: bevel > 2 ? 3 : bevel > 1.2 ? 2 : 1, crease: 28, back: live, side: headingSide });
         }
         if (live) {
           const part = new Part(b.geometry(), stage.solid);
@@ -200,3 +200,5 @@ const cutOf = (el: HTMLElement, box: DOMRect): string => `${el.textContent} ${ge
 /** Cut from thick plate: a brushed face in the page's color, and darker sides. (Low in the window steel
     mirrors the dark end of the room. A little of its white stays, so a heading is read there too.) */
 const headingSurf: Surf = { ...M.steelY, r: 0.36, m: 0.78 };
+/** (this much of the page's color makes them gray under white letters, and black under dark ones) */
+const headingSide: Surf = { c: 0x17181a, r: 0.3, m: 0.8, p: 0.4 };

@@ -19,8 +19,10 @@ JSON-LD. The page is complete at that point. Everything that happens later adds 
 4. When the first picture is ready the page gets the class `is-solid`. The style sheet then stops
    painting the wall, the headings and the keys, because the canvas behind the text draws them.
    The text stays where it was, for reading, selecting, finding and screen readers. On a slow line a
-   small picture stands in for the first instrument until it is there.
-5. A little later a sign offers sound (`rigs/offer.ts`), once in a visit.
+   small picture stands in for the first instrument until it is there. If the first picture has not
+   come after 20 seconds, the page stays flat.
+5. A little later a sign offers sound (`rigs/offer.ts`), once in a visit. It leaves when somebody
+   answers it or goes on with anything else.
 
 The layout belongs to the style sheet alone. The engine measures elements by their attributes
 and draws what stands there:
@@ -136,7 +138,8 @@ An instrument says a line whenever it does something new (`kit.say`), and names 
 `explain.ts` shows the line under the instrument, and in its place the words of a part when it is
 pointed at, tapped, or reached with the keyboard. When that place is outside the window, as on a
 phone, the words stand at the lower edge of the window. For the keyboard and for screen readers each
-instrument has a button that goes from part to part.
+instrument has a button that goes from part to part, seen while it has the focus. Escape sends an
+explanation away.
 
 ### Sound
 
@@ -163,7 +166,7 @@ TypeScript. It keeps what it computed on the way, so the instrument on the first
 from the committed weights.
 
 It knows nothing but those sentences, and the page says so. At a temperature above 0 it draws
-from its probabilities and starts to make things up.
+from its 12 likeliest tokens and starts to make things up.
 
 ## The search (`src/page/search/`)
 

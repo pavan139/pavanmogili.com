@@ -14,8 +14,8 @@
  * (Steel mirrors the wall, but it is not clear: whatever has a color of its own is solid, and
  * mirrors the first of the two walls.)
  *
- * The page's first instrument also gets a small picture, which stands in its place while the 3D is
- * on its way (.sketch in page.css).
+ * The page's first instrument also gets small pictures, one of which stands in its place while the
+ * 3D is on its way (.sketch in page.css).
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -25,15 +25,18 @@ const { chromium } = createRequire(import.meta.url)('playwright-core');
 /** room round the slot for shadows, as a share of its size (.still in page.css has the same) */
 const BLEED = 0.1;
 const WALLS = ['1b1c1f', 'dfe1e3'];
-/** width of the small picture, and how good it is */
-const SMALL = [780, 0.42];
+/** how wide the small picture is, as a share of the large one, and how good it is */
+const SMALL = [0.5, 0.42];
 const QUALITY = 0.62;
+/** the largest a file may get, in KB (tests/budgets.json allows a little more): beyond it, it is
+    encoded again with less */
+const LARGEST = 190;
 const OUT = 'public/stills';
 
 const base = await startServer();
 const html = await fetch(new URL('/', base)).then((r) => r.text());
 // (the page says which pictures it wants, and in which size: slot() in src/page/render.ts)
-const sketches = [...html.matchAll(/data-sketch="\.\/stills\/([\w-]+)-small\.webp"/g)].map((m) => m[1]);
+const sketches = [...html.matchAll(/data-sketch="([\w-]+)"/g)].map((m) => m[1]);
 const all = [...html.matchAll(/\.\/stills\/(([\w-]+?)(-phone)?)\.webp" width="(\d+)" height="(\d+)"/g)].map(([, file, name, phone, w, h]) => ({ file, name, phone: !!phone, w: Number(w), h: Number(h) }));
 const only = process.argv.slice(2);
 const list = only.length ? all.filter((r) => only.includes(r.name)) : all;
@@ -67,7 +70,7 @@ for (const { file, name, phone, w, h } of list) {
     );
   }
   const files = await page.evaluate(
-    async ([[[a, wallA], [b, wallB]], sizes]) => {
+    async ([[[a, wallA], [b, wallB]], sizes, largest]) => {
       const pixels = async (url) => {
         const img = new Image();
         img.src = url;
@@ -98,19 +101,20 @@ for (const { file, name, phone, w, h } of list) {
       const c = new OffscreenCanvas(p.width, p.height);
       c.getContext('2d').putImageData(out, 0, 0);
       const files = [];
-      for (const [width, quality] of sizes) {
-        const d = new OffscreenCanvas(width || c.width, Math.round((c.height * (width || c.width)) / c.width));
+      for (const [share, quality] of sizes) {
+        const d = new OffscreenCanvas(Math.round(c.width * share), Math.round(c.height * share));
         const g = d.getContext('2d');
         g.imageSmoothingQuality = 'high';
         g.drawImage(c, 0, 0, d.width, d.height);
-        const blob = await d.convertToBlob({ type: 'image/webp', quality });
+        let blob = await d.convertToBlob({ type: 'image/webp', quality });
+        for (let q = quality - 0.04; blob.size > largest * 1024 && q > 0.3; q -= 0.04) blob = await d.convertToBlob({ type: 'image/webp', quality: q });
         let s = '';
         for (const x of new Uint8Array(await blob.arrayBuffer())) s += String.fromCharCode(x);
         files.push(btoa(s));
       }
       return files;
     },
-    [shots, [[0, QUALITY], ...(sketches.includes(file) ? [SMALL] : [])]],
+    [shots, [[1, QUALITY], ...(sketches.includes(name) ? [SMALL] : [])], LARGEST],
   );
   files.forEach((f, i) => {
     const data = Buffer.from(f, 'base64');

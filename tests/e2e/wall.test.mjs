@@ -153,12 +153,18 @@ for (const [label, opts, which, atLeast] of [
           const { y, kit } = window.wall.slots.find((s) => s.name === 'lift');
           const carriage = kit.root.children.at(-1).children.find((c) => !c.geometry);
           const top = document.querySelector('main').getBoundingClientRect().top + y + kit.h / 2 - carriage.position.y;
-          return { share: top / innerHeight, page: scrollY };
+          let half = 0;
+          for (const { geometry } of carriage.children) for (let i = 1; i < (geometry?.attributes.position.array.length ?? 0); i += 3) half = Math.max(half, geometry.attributes.position.array[i]);
+          const bars = [...document.querySelectorAll('.bar, .sections')].map((el) => el.getBoundingClientRect().bottom);
+          return { share: top / innerHeight, half, clear: top - half - Math.max(...bars) };
         });
       };
       await undrawn(page, async () => {
         await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'lift').state === 'ready', null, { timeout: SLOW, polling: 60 });
-        const [top, middle, bottom] = [await at(0), await at(0.5), await at(1)].map((q) => q.share);
+        const { half, clear } = await at(0);
+        assert.ok(half > 12 && clear > 4, `the whole of it (${Math.round(2 * half)}px) is in sight at first, ${Math.round(clear)}px below the bar`);
+        // (from where the row of links below the bar has gone up with the page)
+        const [top, middle, bottom] = [await at(0.003), await at(0.5), await at(1)].map((q) => q.share);
         assert.ok(top > 0.05 && top < 0.3 && Math.abs(middle - (top + bottom) / 2) < 0.01 && bottom > 0.8 && bottom < 0.98, `it stands at ${[top, middle, bottom].map((q) => q.toFixed(2))} of the window`);
         await at(0);
         // a mouse can draw it along, and the page with it
@@ -194,6 +200,9 @@ for (const [label, opts, which, atLeast] of [
       }
       assert.deepEqual(failed, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
+      const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-parts]')].map((el) => el.ariaLabel));
+      assert.ok(buttons.length > 9, `${buttons.length} buttons explain parts`);
+      assert.deepEqual(buttons.filter((name, i) => buttons.indexOf(name) < i), [], 'each has a name of its own');
     });
 
     it('raises the names of the career on their plates', async () => {
@@ -307,6 +316,7 @@ describe('the controls', () => {
         [name, words],
         { timeout: SLOW, polling: 100 },
       );
+    const tempo = (name) => page.evaluate((n) => window.wall.slots.find((q) => q.name === n).tempo, name);
     let p = await open({ viewport: { width: 1280, height: 800 } });
     let { page } = p;
     for (const name of ['plandesk', 'request']) {
@@ -318,11 +328,36 @@ describe('the controls', () => {
       await shows(name, true);
       const during = await read(name);
       assert.ok(during.says.startsWith(`${at.name}. `), during.says);
+      assert.ok((await tempo(name)) < 0.9, `${name} slows down for the reader`);
       assert.equal(during.lines, '0', `${name}: the lines have made room`);
       assert.equal(during.page, before.page, `${name}: nothing on the page moves for it`);
-      await page.mouse.move(2, 2);
+      // Escape sends it away while the pointer rests, and a second time does not call it back
+      if (name === 'request') await page.keyboard.press('Escape');
+      else await page.mouse.move(2, 2);
       await shows(name, false);
+      if (name === 'request') {
+        await page.keyboard.press('Escape');
+        const slow = await tempo(name);
+        await frames(page, 6);
+        await shows(name, false);
+        assert.ok((await tempo(name)) > slow, 'and goes on at its own pace');
+      }
     }
+    // whatever passes under the bar is not pointed at
+    await page.mouse.move(640, 20);
+    assert.equal(await page.evaluate(() => window.wall.pointer.over), false, 'the pointer is on the bar');
+    // by keyboard, one part after another
+    const parts = await page.evaluate(() => window.wall.slots.find((q) => q.name === 'request').kit.parts.filter((r) => r.w > 0).map((r) => r.name));
+    const step = page.locator('[data-rig="request"] [data-parts]');
+    await step.focus();
+    for (const part of parts.slice(0, 2)) {
+      await page.keyboard.press('Enter');
+      await page.waitForFunction((n) => document.querySelector('.tells.is-on')?.textContent.startsWith(`${n}. `), part, { timeout: SLOW, polling: 100 });
+    }
+    assert.ok((await step.boundingBox()).height >= 44, 'the button is seen while the keyboard is on it');
+    assert.equal(await step.getAttribute('aria-label'), 'Explain the next part of More projects');
+    await page.keyboard.press('Tab');
+    await shows('request', false);
     await clean(p);
     // an instrument that fills the window of a phone: the words are in the window all the same
     p = await open({ viewport: { width: 390, height: 664 }, mobile: true, dpr: 1 });
@@ -440,8 +475,15 @@ describe('sound', () => {
     const { page } = p;
     await page.goto(`${h.base}?wall=low`, { waitUntil: 'load' });
     await drawn(page);
+    await hurry(page);
     await bring(page, 'model', 2);
     assert.equal(await page.evaluate(() => window.heard.contexts), 0, 'nothing is made before the click');
+    // the line is down just then: the button says so, and the next press asks again
+    const file = /\/sound-[^/]*\.js$/;
+    await page.route(file, (route) => route.abort());
+    await page.getByRole('button', { name: 'Turn sound on' }).click();
+    await page.waitForFunction(() => window.heard.audio?.state === 'closed', null, { timeout: SLOW, polling: 100 });
+    await page.unroute(file);
     await page.getByRole('button', { name: 'Turn sound on' }).click();
     // the press itself is heard first, and then the instrument in the window (about once a second)
     await page.waitForFunction(() => window.heard.struck > 2 && window.heard.audio.state === 'running', null, { timeout: SLOW, polling: 100 });
@@ -449,29 +491,72 @@ describe('sound', () => {
     await page.waitForFunction(() => window.heard.audio.state === 'suspended', null, { timeout: SLOW, polling: 100 });
     const struck = await page.evaluate(() => window.heard.struck);
     await frames(page, 6);
-    assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [1, struck]);
-    await clean(p);
+    assert.deepEqual(await page.evaluate(() => [window.heard.contexts, window.heard.struck]), [2, struck]);
+    const problems = (await p.collect()).filter((s) => !/sound-|the sounds could not be fetched|ERR_FAILED/.test(s));
+    await p.close();
+    assert.deepEqual(problems, []);
   });
 
-  it('is offered by a sign, which leaves right after any answer and does not come back', async () => {
-    for (const [answer, word] of [['yes', 'Mute'], ['no', 'Sound'], ['a press beside it', 'Sound']]) {
-      const p = await openPage(h, { viewport: { width: 700, height: 700 } });
-      const { page } = p;
-      const sign = page.locator('[data-offer]');
-      await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
-      await sign.waitFor({ timeout: SLOW });
-      await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'offer')?.state === 'ready', null, { timeout: SLOW, polling: 60 });
-      await page.evaluate(() => window.wall.skip('offer', 3));
-      // (it swings a little, so it is pressed where it is just now)
-      const at = await page.evaluate((a) => {
-        const r = document.querySelector(`[data-offer-${a}]`)?.getBoundingClientRect();
-        return r ? [r.left + r.width / 2, r.top + r.height / 2] : [4, 420];
-      }, answer.replace(/ .*/, ''));
-      await page.mouse.click(...at);
+  /** Opens the page and waits until the sign hangs there. (It swings a little, so it is pressed where it is just now.) */
+  const signed = async (init) => {
+    const p = await openPage(h, { viewport: { width: 700, height: 700 } });
+    const { page } = p;
+    const sign = page.locator('[data-offer]');
+    await init?.(page);
+    await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
+    await sign.waitFor({ timeout: SLOW });
+    await hurry(page);
+    const gone = async () => {
       // it goes by the clock, however slowly the page is drawn
       await sign.waitFor({ state: 'hidden', timeout: 15_000 });
       await page.waitForFunction(() => !window.wall.slots.some((s) => s.name === 'offer'), null, { timeout: 5000 });
       assert.equal(await page.locator('.hero').evaluate((el) => el.style.clipPath), '', 'the words under it are whole again');
+    };
+    return { p, page, sign, gone };
+  };
+  const hangs = async (page) => {
+    await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'offer')?.state === 'ready', null, { timeout: SLOW, polling: 60 });
+    await page.evaluate(() => window.wall.skip('offer', 3));
+  };
+  /** Is the sign in the way of the first key? */
+  const covers = (page) =>
+    page.evaluate(() => {
+      const r = document.querySelector('.hero .key').getBoundingClientRect();
+      return !!document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)?.closest('[data-offer]');
+    });
+
+  it('is offered by a sign, which leaves right after any answer and does not come back', async () => {
+    for (const [answer, word] of [['yes', 'Mute'], ['no', 'Sound'], ['a press beside it', 'Sound'], ['reading on', 'Sound'], ['the next key', 'Sound']]) {
+      const { p, page, sign, gone } = await signed();
+      if (answer === 'yes') {
+        assert.equal(await covers(page), false, 'on its way down it is not in the way');
+        await page.mouse.click(4, 420);
+        assert.ok(await sign.isVisible(), 'a touch of the page is not an answer yet');
+      }
+      await hangs(page);
+      if (answer === 'yes') {
+        assert.equal(await covers(page), true, 'nothing behind it can be pressed by mistake');
+        await page.emulateMedia({ media: 'print' });
+        assert.deepEqual(await printed(page), []);
+        await page.emulateMedia({ media: 'screen' });
+        await hangs(page);
+      }
+      if (answer === 'reading on') await page.evaluate(() => scrollTo({ top: 2400, behavior: 'instant' }));
+      else if (answer === 'the next key') {
+        // past its two buttons, to what lies behind it
+        await page.locator('[data-offer-no]').focus();
+        await page.keyboard.press('Tab');
+        assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Selected work');
+      } else {
+        const at = await page.evaluate((a) => {
+          const r = document.querySelector(`[data-offer-${a}]`)?.getBoundingClientRect();
+          return r ? [r.left + r.width / 2, r.top + r.height / 2] : [4, 420];
+        }, answer.replace(/ .*/, ''));
+        await page.mouse.click(...at);
+        // (a phone that is turned just then does not call it back)
+        if (answer === 'a press beside it') await page.setViewportSize({ width: 660, height: 700 });
+      }
+      await gone();
       assert.equal(await page.locator('[data-sound]').textContent(), word, `after ${answer}`);
       if (answer === 'no') {
         await page.reload({ waitUntil: 'load' });
@@ -482,21 +567,84 @@ describe('sound', () => {
       await clean(p);
     }
   });
+
+  it('calls the sign back when it is answered before it has come', async () => {
+    let send;
+    const late = new Promise((done) => (send = done));
+    const { p, page, sign, gone } = await signed((page) => page.route(/\/offer-[^/]*\.js$/, (route) => late.then(() => route.continue())));
+    assert.equal(await page.locator('[data-offer-no]').isVisible(), false, 'nobody gets to a button that is not there yet');
+    await page.keyboard.press('Escape');
+    await gone();
+    send();
+    await page.waitForTimeout(600);
+    assert.ok(await sign.isHidden());
+    assert.equal(await page.evaluate(() => window.wall.slots.some((s) => s.name === 'offer')), false);
+    await clean(p);
+  });
+
+  it('keeps the sign away from somebody who is already at a key of the page', async () => {
+    const p = await openPage(h, { viewport: { width: 700, height: 700 } });
+    const { page } = p;
+    await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
+    await page.locator('.hero .key').first().focus();
+    await drawn(page);
+    await page.waitForTimeout(1600);
+    assert.ok(await page.locator('[data-offer]').isHidden());
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('asked')), null, 'it may ask another time');
+    await clean(p);
+  });
+});
+
+describe('while the wall is on its way', () => {
+  it('shows a small picture of the first instrument, in the shape that the window needs', async () => {
+    for (const [width, height, file, comes] of [[390, 844, 'model-phone-small.webp', true], [1280, 800, 'model-small.webp', false]]) {
+      const p = await openPage(h, { viewport: { width, height }, dpr: 1 });
+      const { page } = p;
+      let send;
+      const late = new Promise((done) => (send = done));
+      await page.route(/\/page-[^/]*\.js$/, (route) => late.then(() => (comes ? route.continue() : route.abort())));
+      await page.goto(`${h.base}?wall=low`, { waitUntil: 'domcontentloaded' });
+      const small = page.locator('[data-rig="model"] .sketch');
+      const large = page.locator('[data-rig="model"] .still:not(.sketch)');
+      if (width < 640) {
+        // (on a phone it begins below the first window, so it waits for somebody to go there)
+        await page.waitForTimeout(2000);
+        assert.equal(await small.count(), 0);
+        await page.evaluate(() => scrollTo({ top: 500, behavior: 'instant' }));
+      }
+      await small.waitFor({ timeout: 10_000 });
+      assert.ok((await small.getAttribute('src')).endsWith(`/${file}`), await small.getAttribute('src'));
+      assert.ok(await small.evaluate((el) => el.naturalWidth > 300));
+      assert.equal(await large.isVisible(), false);
+      send();
+      // either the instrument takes its place or, when there will be none, the large picture
+      await small.waitFor({ state: 'detached', timeout: SLOW });
+      assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-flat')), !comes);
+      assert.equal(await large.isVisible(), !comes);
+      const problems = (await p.collect()).filter((s) => comes || !/could not be drawn in 3D|ERR_FAILED/.test(s));
+      await p.close();
+      assert.deepEqual(problems, []);
+    }
+  });
 });
 
 describe('when the graphics fail', () => {
   it('goes back to the flat page, with its words and pictures', async () => {
     const p = await open({ viewport: { width: 1280, height: 800 } });
     const { page } = p;
+    await page.locator('[data-sound]').click();
     await page.evaluate(() => window.wall.stage.gl.gl.getExtension('WEBGL_lose_context').loseContext());
     await page.waitForSelector('html.is-flat', { state: 'attached' });
     const s = await page.evaluate(() => ({
       solid: document.documentElement.classList.contains('is-solid'),
       canvas: document.querySelector('[data-wall]').hidden,
+      loud: document.documentElement.hasAttribute('data-loud'),
       name: getComputedStyle(document.querySelector('#name')).color,
       still: document.querySelector('[data-rig="model"] .still').getBoundingClientRect().width > 100,
+      parts: [...document.querySelectorAll('[data-parts]')].map((el) => el.getClientRects().length),
     }));
-    assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(223, 226, 229)', still: true });
+    assert.ok(s.parts.length > 0, 'an instrument was built');
+    assert.deepEqual(s, { solid: false, canvas: true, loud: false, name: 'rgb(223, 226, 229)', still: true, parts: s.parts.map(() => 0) });
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false, 'nothing is left that could stand still');
     assert.equal(await page.locator('[data-sound]').isVisible(), false, 'or be heard');
     await clean(p);

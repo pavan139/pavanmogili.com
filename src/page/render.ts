@@ -104,7 +104,7 @@ export function renderMeta(): string {
   <meta property="og:title" content="${esc(site.ogTitle)}">
   <meta property="og:description" content="${esc(site.ogDescription)}">
   <meta property="og:image" content="${site.ogImage}">
-  <meta property="og:image:type" content="image/png">
+  <meta property="og:image:type" content="image/jpeg">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta property="og:image:alt" content="${esc(site.ogImageAlt)}">
@@ -143,13 +143,13 @@ const STILL: Record<SlotSize, readonly [w: number, h: number, phone?: { w: numbe
  * Where an instrument stands. `rig` is its file in src/wall/rigs. The still picture is only
  * fetched when the page is not drawn in 3D (it is not displayed otherwise).
  */
-function slot(rig: string, size: SlotSize, says = '', inside = ''): string {
+function slot(rig: string, size: SlotSize, says = '', inside = '', name = ''): string {
   const [w, h, phone] = STILL[size];
   const img = `<img class="still" src="./stills/${rig}.webp" width="${w}" height="${h}" alt="" loading="lazy" decoding="async">`;
   const still = phone ? `<picture><source media="(max-width: ${phone.below - 1}px)" srcset="./stills/${rig}-phone.webp" width="${phone.w}" height="${phone.h}">${img}</picture>` : img;
   // (drawn or photographed, it is the same instrument: its description belongs to the slot)
   // (the first one can be a while in coming: src/main.ts puts a small picture there)
-  return `<div class="slot slot-${size}" data-rig="${rig}"${size === 'model' ? ` data-sketch="./stills/${rig}-small.webp"` : ''}>
+  return `<div class="slot slot-${size}" data-rig="${rig}"${name && ` data-name="${esc(name)}"`}${size === 'model' ? ` data-sketch="${rig}"` : ''}>
       ${still}${says && `<p class="visually-hidden">${esc(says)}</p>`}${inside}
     </div>`;
 }
@@ -158,7 +158,7 @@ function instrument(id: keyof typeof instruments, size: SlotSize, inside = ''): 
   const it: Instrument = instruments[id];
   const fill = (s: string) => s.replace('{passages}', String(corpus.passages.length));
   return `<figure class="figure">
-    ${slot(id, size, fill(it.alt), inside)}
+    ${slot(id, size, fill(it.alt), inside, it.name)}
     <p class="says" aria-hidden="true"></p>
     <figcaption>${esc(fill(it.caption))}</figcaption>
   </figure>`;
@@ -232,7 +232,7 @@ function hero(): string {
 
 /** The sign that asks whether the page may be heard. src/main.ts has it let down once the wall stands. */
 function offerSign(): string {
-  return `<section class="offer" role="dialog" aria-labelledby="offer-title" aria-describedby="offer-text" data-offer hidden>
+  return `<section class="offer" aria-labelledby="offer-title" aria-describedby="offer-text" data-offer hidden>
     <p class="visually-hidden" id="offer-title">${esc(offer.title)}</p>
     <p class="visually-hidden" id="offer-text" data-lines="${esc(offer.lines.join('|'))}">${esc(offer.text)}</p>
     <button type="button" data-offer-yes>${esc(offer.yes)}</button>

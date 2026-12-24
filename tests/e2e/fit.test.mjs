@@ -10,10 +10,10 @@
  *  - One margin. The bar's name, the headline, the section titles, the projects and the footer
  *    all begin on it, to the pixel.
  *  - Type is never small (14px at the least), and everything to tap is 44px high or more, or
- *    has its line to itself.
+ *    has its line to itself. The way to get in touch is always at the upper edge of the window.
  *
  * On a laptop the first window also holds the whole of the first instrument, down to the rail it
- * writes on.
+ * writes on, and has room for an explanation below that.
  *
  * The flat page is measured: the 3D is drawn behind the same text and changes no layout.
  */
@@ -27,9 +27,11 @@ const SIZES = [
   { name: 'a phone', width: 390, height: 844, mobile: true },
   { name: 'a large phone', width: 430, height: 932, mobile: true },
   { name: 'a tablet', width: 768, height: 1024, mobile: true },
+  { name: 'half a desktop', width: 900, height: 1000, mobile: false },
   { name: 'a tablet on its side', width: 1024, height: 768, mobile: true },
   { name: 'a large tablet on its side', width: 1180, height: 820, mobile: true },
   { name: 'a small laptop', width: 1280, height: 720, mobile: false },
+  { name: 'a low window', width: 1366, height: 650, mobile: false },
   { name: 'an old monitor', width: 1280, height: 960, mobile: false },
   { name: 'a laptop', width: 1440, height: 900, mobile: false },
   { name: 'a desktop', width: 1920, height: 1080, mobile: false },
@@ -99,6 +101,12 @@ const measure = (page) =>
       if (!skip(el) && shown(el) && el.getBoundingClientRect().height < 43.5) low.push(`${name(el)} (${Math.round(el.getBoundingClientRect().height)}px)`);
     }
 
+    // the controls of the model come with the 3D: they have to end before its wires begin
+    const panel = document.querySelector('[data-panel]');
+    panel.hidden = false;
+    const past = panel.querySelector('output').getBoundingClientRect().right - panel.getBoundingClientRect().right;
+    panel.hidden = true;
+
     const left = (sel) => [...document.querySelectorAll(sel)].filter(shown).map((el) => [name(el), el.getBoundingClientRect().left]);
     // on a tablet the words of the first window stand beside the name, in a column of their own
     const words = '.role, .job, .lede, .hero .actions, .hero .profiles';
@@ -111,8 +119,10 @@ const measure = (page) =>
       lefts: left(`.bar-name, .name, ${beside ? '' : `${words}, `}.section:not(.contact) > .title, .section > .intro, .station, .path, .tools, .labs-list, .ask-form, .contact > :first-child, .footer p`),
       column: beside ? { from: role.left, name: big.right, lefts: left(words) } : null,
       tools: document.querySelector('.bar-tools').getBoundingClientRect().right,
+      contact: ((el) => shown(el) && el.getBoundingClientRect().right <= innerWidth)(document.querySelector('.sections [href="#contact"]')),
       lines: lines.length,
       touching,
+      past,
       small: [...small],
       cut,
       low,
@@ -127,7 +137,12 @@ describe('fit', () => {
       const p = await openPage(h, { viewport: { width, height }, mobile, dpr: 1 });
       const { page } = p;
       await page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
-      await page.evaluate(() => document.fonts.ready);
+      // (a picture that has not come yet has no width to push anything with)
+      await page.evaluate(async () => {
+        const portrait = document.querySelector('.portrait img');
+        portrait.loading = 'eager';
+        await Promise.all([portrait.decode(), document.fonts.ready]);
+      });
       const m = await measure(page);
       assert.ok(m.lines > 200, `the whole page is measured (${m.lines} lines)`);
       assert.ok(m.scroll <= width + 1, `the page is ${m.scroll}px wide in a window of ${width}px`);
@@ -135,6 +150,7 @@ describe('fit', () => {
       assert.deepEqual(m.touching, [], 'text on text');
       assert.deepEqual(m.small, [], 'type under 14px');
       assert.deepEqual(m.low, [], 'controls under 44px');
+      assert.ok(m.past <= 0.5, `the controls of the model reach ${Math.round(m.past)}px past their place`);
       assert.deepEqual(
         m.lefts.filter(([, x]) => !near(x, m.margin)).map(([what, x]) => `${what} begins at ${x}, not on the margin (${m.margin})`),
         [],
@@ -144,21 +160,25 @@ describe('fit', () => {
         assert.deepEqual(m.column.lefts.filter(([, x]) => !near(x, m.column.from)), [], 'not in the column beside the name');
       }
       assert.ok(near(m.tools, width - m.margin), `the bar ends at ${m.tools}, not on the margin`);
+      assert.ok(m.contact, 'the link to the contact is not among the sections');
       assert.deepEqual(await p.collect(), []);
       await p.close();
     });
   }
 
   // the sizes are what a browser leaves of common laptop and desktop screens
-  for (const [width, height] of [[1280, 720], [1440, 789], [1512, 830], [1536, 730], [1728, 960], [1920, 950]]) {
+  for (const [width, height] of [[1366, 650], [1280, 720], [1440, 789], [1512, 830], [1536, 730], [1728, 960], [1920, 950]]) {
     it(`the first instrument is in the window whole (${width} x ${height})`, async () => {
       const p = await openPage(h, { viewport: { width, height }, dpr: 1 });
       await p.page.goto(`${h.base}?wall=off`, { waitUntil: 'load' });
       await p.page.evaluate(() => document.fonts.ready);
-      const bottom = (sel) => p.page.locator(sel).evaluate((el) => el.getBoundingClientRect().bottom);
-      const slot = await bottom('.slot-model');
+      const box = (sel) => p.page.locator(sel).evaluate((el) => el.getBoundingClientRect().toJSON());
+      const slot = (await box('.slot-model')).bottom;
       assert.ok(slot <= height + 3, `it ends ${Math.round(slot - height)}px below the window`);
-      assert.ok((await bottom('.hero .profiles')) < slot - 40, 'the rail runs under the text');
+      assert.ok((await box('.hero .profiles')).bottom < slot - 40, 'the rail runs under the text');
+      // the explanation of a part is up to two lines long and takes the place of the caption
+      const room = height - (await box('.machine figcaption')).top;
+      assert.ok(room >= 45, `there are ${Math.round(room)}px for the words under the rail`);
       await p.close();
     });
   }

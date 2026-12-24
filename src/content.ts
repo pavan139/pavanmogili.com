@@ -42,7 +42,7 @@ export const site = {
   ogTitle: 'Pavan Reddy Mogili – Applied AI Engineer',
   ogDescription:
     'Projects by Pavan Reddy Mogili on retrieval, LLM evaluation, and AI agents, most with public code.',
-  ogImage: 'https://pavanmogili.com/og.png',
+  ogImage: 'https://pavanmogili.com/og.jpg',
   ogImageAlt:
     'Pavan Reddy Mogili, Applied AI Engineer. The name in solid letters beside a machine that shows a small language model at work.',
   updated: '2026-12-23',
@@ -111,14 +111,15 @@ export const model = {
     next: {
       name: 'What comes next',
       plain: 'The model scores every piece of text it knows. The likeliest ones are shown here, and a press on one of them makes the model say it.',
-      exact: 'A softmax over {vocab} tokens.',
+      exact: 'A softmax over {vocab} tokens, with the {top} likeliest on show.',
     },
     head: {
       name: 'Layer {layer}, attention head {head}',
-      plain: 'Each row is a word, and each key in it is an earlier word. The taller the key, the more the word draws on it.',
+      plain: 'Each row is a word. The keys in it are the words before it and, at the end, the word itself. The taller the key, the more the word draws on it.',
       exact: 'Here {newest} looks most at {other}, with {share} of its attention.',
+      own: 'Here {newest} looks most at itself, with {share} of its attention.',
     },
-    key: { name: '{one} looks at {other}', plain: 'It gives that word {share} of its attention.', exact: 'Layer {layer}, attention head {head}.' },
+    key: { name: '{one} looks at {other}', own: '{one} looks at itself', plain: 'It gives that word {share} of its attention.', exact: 'Layer {layer}, attention head {head}.' },
     units: {
       name: 'Layer {layer}, feed-forward',
       plain: 'After looking back, the layer works on the newest word by itself. The pins that rise are the units that respond to it.',
@@ -127,7 +128,9 @@ export const model = {
     candidate: {
       plain: 'The model gives it a chance of {share} to come next. A press makes the model say it.',
       only: 'The model gives it a chance of {share} to come next.',
-      exact: 'Rank {rank} of {vocab} tokens, at temperature {heat}.',
+      /** at temperature 0 nothing is left to chance; above it, the shares are the odds of the draw */
+      exact: 'Rank {rank} of {vocab} tokens. The chance is the one at temperature 1. At 0, the likeliest is always taken.',
+      drawn: 'Rank {rank} of {vocab} tokens. At temperature {heat}, the next one is drawn from the {top} likeliest.',
     },
     token: {
       newest: 'This is the newest piece of the text. The earlier ones it draws on most stand up in red.',
@@ -153,6 +156,8 @@ export const model = {
 export interface Instrument {
   alt: string;
   caption: string;
+  /** what it is called, where the heading above it names another one */
+  name?: string;
 }
 
 export const instruments = {
@@ -191,6 +196,7 @@ export const instruments = {
   product: {
     alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
     caption: 'One standard plug fits every app. The connection carries no requests until a person closes the switch.',
+    name: 'MCP',
   },
   passages: {
     alt: 'A wall of {passages} tiles, one for each passage the search reads. Matching passages stand out in red.',
@@ -441,7 +447,7 @@ export interface Topic {
 export const more = {
   title: 'More projects',
   text: 'I built these smaller projects to work through one problem at a time. They follow a request through an LLM application, which finds sources, runs the model, calls tools, and checks the result. The last group is about the data and the servers underneath.',
-  note: 'The projects use synthetic data and fixed scenarios, and each number comes from the test described with it.',
+  note: 'The projects use synthetic data and fixed scenarios, and each result comes from the test described with it.',
   /** added when the page is drawn in 3D */
   solid: 'Point at any part of a machine, or tap it, and the line below says what it is.',
   /** the fold with the definitions of a topic */
@@ -484,7 +490,7 @@ export const topics: Topic[] = [
       {
         repo: 'speculative-decoding',
         problem: 'A large model is slow because it runs once for every token.',
-        shows: 'Each token has two probabilities: q from the draft model and p from the target model. A draft is accepted with probability min(1, p/q). After a rejection, a token is drawn from where p is larger than q.',
+        shows: 'Each token has two probabilities: q from the draft model and p from the target model. A draft is accepted with probability min(1, p/q). After a rejection, a token is drawn from where p is larger than q. The five tokens and their odds are an example.',
         what: 'Draft-and-verify sampling, checked against the exact target distribution by listing every possible outcome.',
         result: 'In one CPU test with tiny untrained models, it was about 1.9 times as fast as ordinary cached decoding. Timing varies by machine.',
       },
@@ -613,7 +619,7 @@ export const topics: Topic[] = [
       {
         repo: 'query-forge',
         problem: 'The order in which a query is worked out decides how much work it takes.',
-        shows: 'The same query runs twice. The reference plan compares every pair of rows. The optimized plan filters first and joins through a hash table. The counters count work, not time.',
+        shows: 'A query with two joins runs twice, and one join is drawn. The reference plan compares every pair of rows. The optimized plan filters first and joins through hash tables. The counters cover both joins and count work, not time.',
         what: 'A small SQL engine with a join optimizer, checked against SQLite.',
       },
       {
@@ -701,9 +707,9 @@ export const contact = {
 /** The sign that is let down over the first window: src/wall/rigs/offer.ts */
 export const offer = {
   title: 'This page has sound',
-  text: 'Soft steel tones, in step with each part that moves.',
+  text: 'Soft steel tones, in step with the machines.',
   /** the same, broken for a phone */
-  lines: ['Soft steel tones, in step', 'with each part that moves.'],
+  lines: ['Soft steel tones,', 'in step with the machines.'],
   yes: 'Turn on sound',
   no: 'Not now',
 };

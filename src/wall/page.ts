@@ -7,7 +7,7 @@
  *   [data-rig]    a slot for an instrument, named after its file in src/wall/rigs
  *   [data-key]    a link or button drawn as a key, and [data-fader], a slider (keys.ts)
  */
-import { Explainer, partAt, reword } from './explain';
+import { Explainer, partAt, reword, wordsOf } from './explain';
 import { Keys } from './keys';
 import { Pace } from './pace';
 import { Kit, type Frame, type Region, type Rig, type RigModule, Spring, clamp, dip, ease, eyeDistance, type Wave } from './rig';
@@ -62,6 +62,8 @@ export interface WallOptions {
   adapt: boolean;
   /** called when this machine cannot draw the page: it is too slow, or the first picture went wrong */
   giveUp(why: string): void;
+  /** called when the sounds could not be fetched, so nothing is to be heard after all */
+  silent?(): void;
 }
 
 /** CSS colors the browser hands back are always rgb(): turn one into a number. */
@@ -94,6 +96,10 @@ export class Wall {
   private readonly explainer: Explainer;
   /** the part that was tapped or reached with the keyboard, and until when it is explained */
   private held: { slot: Slot; part: Region; until: number } | null = null;
+  /** the part whose explanation was sent away with Escape, as long as it is pointed at */
+  private hushed: Region | null = null;
+  /** (Escape was pressed since the last picture) */
+  private hush = false;
   private readonly eyeX = new Spring(0, 0, 16);
   private readonly eyeY = new Spring(0, 0, 16);
   private pointer = { x: -1e4, y: -1e4, over: false, down: false };
@@ -217,17 +223,19 @@ export class Wall {
   }
 
   private listen(): void {
+    // (whoever is on the bar does not point at what passes under it)
+    const onWall = (e: PointerEvent) => this.o.root.contains(e.target as Node);
     const onMove = (e: PointerEvent) => {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
-      this.pointer.over = e.pointerType !== 'touch';
+      this.pointer.over = e.pointerType !== 'touch' && onWall(e);
       this.visited();
     };
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerdown', (e) => {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
-      this.pointer.down = true;
+      this.pointer.down = onWall(e);
       this.visited();
     }, { passive: true });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {
@@ -240,6 +248,11 @@ export class Wall {
       this.wake();
     });
     for (const n of ['scroll', 'keydown', 'focus']) addEventListener(n, () => this.visited(), { passive: true });
+    addEventListener('keydown', (e) => {
+      if (e.key !== 'Escape') return;
+      this.held = null;
+      this.hush = true;
+    });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.stop();
       else this.visited();
@@ -284,7 +297,15 @@ export class Wall {
           // the first thing to be heard, so nobody has to wait to find out whether it works
           this.sound.touch('down', 0.5);
         },
-        (err) => console.warn('[wall] the sounds could not be fetched', err),
+        (err) => {
+          console.warn('[wall] the sounds could not be fetched', err);
+          if (this.ended) return;
+          // (the next press asks for them again)
+          void audio.close();
+          this.audio = null;
+          this.loud = false;
+          this.o.silent?.();
+        },
       );
     }
     this.sound?.turn(on);
@@ -443,9 +464,10 @@ export class Wall {
     }
     this.lastScroll = -1;
   }
-  /** What an instrument is built for: its size, and how far it is to the edges of the window, where some rails end. */
+  /** What an instrument is built for: its size, how far it is to the edges of the window, where some rails
+      end, and for one that has to stay clear of the lift roughly the distance of the eye. */
   private sizeKey(s: Slot): string {
-    return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w].map(Math.round).join(' ');
+    return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w, s.mod?.reach ? eyeDistance(this.height) / 80 : 0].map(Math.round).join(' ');
   }
   private putAt(s: Slot): void {
     const { w, h, scale, root } = s.kit!;
@@ -533,7 +555,8 @@ export class Wall {
       const rig = await mod.build(kit);
       kit.finish();
       if (kit.parts.length) this.stepper(s);
-      if (this.ended || key !== this.sizeKey(s)) {
+      // (it was taken away meanwhile, or its place has another size)
+      if (this.ended || !this.slots.includes(s) || key !== this.sizeKey(s)) {
         rig.dispose?.();
         kit.dispose();
         s.state = 'loaded';
@@ -560,7 +583,7 @@ export class Wall {
     this.wake();
   }
 
-  /** A button for the keyboard, seen by nobody: it goes through the parts of an instrument. */
+  /** A button for the keyboard, seen only when it has the focus: it goes through the parts of an instrument. */
   private stepper(s: Slot): void {
     if (s.el.querySelector('[data-parts]')) return;
     const button = document.createElement('button');
@@ -568,28 +591,31 @@ export class Wall {
     button.className = 'visually-hidden';
     button.dataset.parts = '';
     button.textContent = 'Explain the next part';
+    const what = s.el.dataset.name ?? s.el.closest('li, article, section')?.querySelector('h2, h3, h4')?.textContent ?? 'the language model';
+    button.ariaLabel = `${button.textContent} of ${what}`;
     const status = document.createElement('span');
     status.className = 'visually-hidden';
     status.role = 'status';
     s.el.append(button, status);
+    let next = 0;
     button.addEventListener('click', () => {
       const parts = s.kit?.parts.filter((p) => p.w > 0) ?? [];
-      const was = this.held?.slot === s ? parts.indexOf(this.held.part) : -1;
-      const part = parts[(was + 1) % parts.length];
+      const part = parts[next++ % parts.length];
       if (!part) return;
       this.held = { slot: s, part, until: Infinity };
-      const text = [`${part.name}.`, part.plain, part.exact].map((t) => (typeof t === 'function' ? t() : (t ?? '')));
-      status.textContent = text.join(' ');
+      status.textContent = wordsOf(part);
       this.visited();
     });
     button.addEventListener('blur', () => {
+      next = 0;
       if (this.held?.slot === s) this.held = null;
       this.wake();
     });
   }
 
   private click(e: MouseEvent): void {
-    if (this.touch) this.held = null;
+    // (the button for the keyboard has just chosen a part)
+    if (this.touch && !(e.target as HTMLElement).closest('[data-parts]')) this.held = null;
     if ((e.target as HTMLElement).closest('a, button, input, select, summary, label')) return;
     const box = this.o.root.getBoundingClientRect();
     const x = e.clientX - box.left;
@@ -602,7 +628,8 @@ export class Wall {
       const [rx, ry] = [(x - s.cx) / k, (s.cy - y) / k];
       // a finger cannot point without pressing, so what it touched is explained for a while
       const part = this.touch ? partAt(s.kit!, rx, ry, s.frame.eye) : null;
-      if (part) this.held = { slot: s, part, until: performance.now() + 8000 };
+      // (as long as it takes to read)
+      if (part) this.held = { slot: s, part, until: performance.now() + 3000 + 60 * wordsOf(part).length };
       s.rig.press?.(rx, ry);
       s.resting = false;
       this.wake();
@@ -735,7 +762,7 @@ export class Wall {
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
-      s.tempo = ease(s.tempo, asked === s && part ? kit.tempo : 1, 3, dt);
+      s.tempo = ease(s.tempo, asked === s && part && part !== this.hushed ? kit.tempo : 1, 3, dt);
       // (its story waits for the visitor, so nobody comes in the middle of the first round)
       if (!s.met && Math.min(s.y + s.h, scroll + vh) - Math.max(s.y, scroll) > Math.min(s.h, vh) * 0.3) {
         s.met = true;
@@ -753,6 +780,14 @@ export class Wall {
       if (!s.resting && !still) busy = true;
     }
 
+    // (nothing is explained that is out of sight, or that was sent away)
+    if (this.held && !this.near.includes(this.held.slot as Near & Slot)) {
+      if (this.held.until < Infinity) this.held = null;
+      part = null;
+    }
+    if (this.hush) [this.hush, this.hushed] = [false, part];
+    if (part !== this.hushed || this.held) this.hushed = null;
+    else part = null;
     if (this.explainer.update(dt, asked?.kit ?? null, part, asked?.figure ?? null, !!this.held)) busy = true;
     if (this.held && this.held.until < Infinity) busy = true;
 

@@ -172,8 +172,8 @@ function build(k: Kit): Rig {
   s.slab(272, 29, 8, M.black, { at: [0, -101, BASE], r: 2 });
   const signs = new Flips(k, 2, { w: 66, h: 20, px: 13.5, pad: 4.5 });
   signs.at(0, -23.5, -101, 21).at(1, 91.5, -101, 21);
-  s.label('posted total', 11, { at: [-64, -104.6, BASE + 8], ink: 'light', align: 'right' });
-  s.label('event', 11, { at: [53, -104.6, BASE + 8], ink: 'light', align: 'right' });
+  s.label('posted total', 11, { at: [-69, -104.6, BASE + 8], ink: 'light', align: 'right' });
+  s.label('event', 11, { at: [48, -104.6, BASE + 8], ink: 'light', align: 'right' });
 
   // ------------------------------------------------------------------ every part at second c
   /** The turn of the tumbler when the sum stands at `n` and it points this way from there. */

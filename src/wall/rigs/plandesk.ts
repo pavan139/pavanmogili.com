@@ -468,7 +468,7 @@ function build(k: Kit): Rig {
   k.tell({ x: mid, y: rowY[0], z: front, w: x1 - x0, h: key.h, name: 'Quoted text', plain: 'What the model claims the publication says, one letter on each block.', exact: `Shown ${cols} characters at a time` });
   k.tell({ x: mid, y: rowY[1], z: front, w: x1 - x0, h: key.h, name: 'Page text', plain: 'What the publication says, letter by letter.', exact: 'Text taken from the PDF of the edition' });
   k.tell(frame);
-  k.tell({ x: outs[0]!.x, y: outs[0]!.y, z: outZ + drumH / 2, w: outs[0]!.w, h: drumH, name: 'PlanDesk', plain: 'How the answer that had to quote a page was scored.', exact: '34 of 35 answerable questions correct, 7 of 7 others declined' });
+  k.tell({ x: outs[0]!.x, y: outs[0]!.y, z: outZ + drumH / 2, w: outs[0]!.w, h: drumH, name: 'PlanDesk', plain: 'How PlanDesk’s answer was scored. It had to quote a page.', exact: '34 of 35 answerable questions correct, 7 of 7 others declined' });
   k.tell({ x: outs[1]!.x, y: outs[1]!.y, z: outZ + drumH / 2, w: outs[1]!.w, h: drumH, name: 'Closed book', plain: 'The same model without any publications. It has no source to show.', exact: '33 of 35 correct, and 3 of 7 out-of-scope questions answered' });
 
   // ------------------------------------------------------------------ playing a case
