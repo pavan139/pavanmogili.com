@@ -849,15 +849,15 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   // ------------------------------------------------------------------ what its parts say
-  const light = k.tell({ x: parkX, y: table + tile.h + hopper.h / 2, z: carryZ + tile.t / 2, w: hopper.w, h: hopper.h + fit(24, 16), name: 'Small model', plain: 'A quick, simple model that guesses the next few tokens. A tap changes how many.', exact: () => `Bigram table, ${pairs.size} token pairs. Drafts up to ${wish.drafts} at a time.` });
-  k.tell({ x: pressX, y: crownY + (crownTop - crownY) / 2, z: front, w: half * 2, h: crownTop - crownY, name: 'Larger model', plain: 'The model from the first screen. One turn of the crank is one check of all drafts.', exact: `${params.toLocaleString('en-US')} weights. One pass scores every drafted position.` });
-  const windows = k.tell({ x: pressX, y: 0, z: front, w: bay, h: pane, name: 'Its own choices', plain: 'What the larger model would write at each place, right above the draft.', exact: 'Greedy decoding: the highest logit at each position' });
-  k.tell({ x: pressX, y: nestY, z: mid + tile.t / 2, w: bay, h: tile.h, name: 'Drafted tokens', plain: 'Guesses wait here for the check. All up to the first wrong one are kept.', exact: 'Everything after the first mismatch is thrown away.' });
-  k.tell({ x: (left + right) / 2, y: tapeY, z: front - 4, w: k.w - fit(24, 16), h: tile.h, name: 'The text', plain: 'What has been written so far. A tap here begins another text.', exact: 'Same text as the larger model alone, in fewer passes' });
+  const light = k.tell({ x: parkX, y: table + tile.h + hopper.h / 2, z: carryZ + tile.t / 2, w: hopper.w, h: hopper.h + fit(24, 16), name: 'Small model', plain: 'A small, fast model that guesses the next few tokens. Tap to change how many.', exact: () => `Bigram table, ${pairs.size} token pairs. Drafts up to ${wish.drafts} at a time.` });
+  k.tell({ x: pressX, y: crownY + (crownTop - crownY) / 2, z: front, w: half * 2, h: crownTop - crownY, name: 'Larger model', plain: 'The model from the first screen. One turn of the crank is one forward pass.', exact: `${params.toLocaleString('en-US')} weights. One pass scores every drafted position.` });
+  const windows = k.tell({ x: pressX, y: 0, z: front, w: bay, h: pane, name: 'Its own choices', plain: 'What the larger model would write at each position.', exact: 'Greedy decoding: the highest logit at each position' });
+  k.tell({ x: pressX, y: nestY, z: mid + tile.t / 2, w: bay, h: tile.h, name: 'Drafted tokens', plain: 'Drafted tokens, waiting for the check. Everything before the first mismatch is kept.', exact: 'Everything after the first mismatch is thrown away.' });
+  k.tell({ x: (left + right) / 2, y: tapeY, z: front - 4, w: k.w - fit(24, 16), h: tile.h, name: 'The text', plain: 'The text so far. Tap to start a new one.', exact: 'Same text as the larger model alone, in fewer passes' });
   const counts = [
-    ['Accepted', 'How many of the drafted tokens the larger model kept.', 'Length of the longest matching prefix'],
-    ['Tokens', 'How many tokens of this text have been written.', 'Accepted drafts, and one token of its own per pass'],
-    ['Passes', 'How many times the larger model had to run for them.', () => `${((written + passed()) / Math.max(1, strokes + (clock >= LOWEST ? 1 : 0))).toFixed(1)} tokens per pass so far. Without drafts: 1.0`],
+    ['Accepted', 'Drafted tokens the larger model accepted.', 'Length of the longest matching prefix'],
+    ['Tokens', 'Tokens written so far in this text.', 'Accepted drafts, and one token of its own per pass'],
+    ['Passes', 'Forward passes of the larger model for these tokens.', () => `${((written + passed()) / Math.max(1, strokes + (clock >= LOWEST ? 1 : 0))).toFixed(1)} tokens per pass so far. Without drafts: 1.0`],
   ] as const;
   counts.forEach(([name, plain, exact], i) => k.tell({ x: boardX, y: barY(i), z: fit(20, 12), w: boardW - fit(16, 8), h: bar.h + fit(12, 8), name, plain, exact }));
 
@@ -869,10 +869,9 @@ async function build(k: Kit): Promise<Rig> {
     part = now;
     const n = step.drafted.length;
     const kept = step.accepted;
-    if (now === 'draft') return k.say(`The small model drafts ${COUNT[n]} ${n === 1 ? 'token' : 'tokens, one after the other'}.`);
-    if (now === 'check') return k.say(n === 1 ? 'The larger model checks the draft in one pass.' : `The larger model checks ${n === 2 ? 'both' : `all ${COUNT[n]}`} in one pass.`);
-    const which = kept === 0 ? (n === 1 ? 'does not keep it' : 'keeps none of them') : `keeps ${kept < n ? `the first ${kept === 1 ? 'one' : COUNT[kept]}` : n === 1 ? 'it' : n === 2 ? 'both' : `all ${COUNT[n]}`}`;
-    k.say(`The larger model ${which}${own < 0 ? '. The text is done.' : ` ${kept === 0 ? 'but' : 'and'} adds its own token, in red.`}`);
+    if (now === 'draft') return k.say(`The small model drafts ${COUNT[n]} ${n === 1 ? 'token' : 'tokens'}.`);
+    if (now === 'check') return k.say(`The larger model scores ${n === 1 ? 'it' : n === 2 ? 'both' : `all ${COUNT[n]}`} in one forward pass.`);
+    k.say(`Accepted ${kept} of ${n}. ${own < 0 ? 'The text is complete.' : 'The larger model adds the next token, in red.'}`);
   }
 
   function advance(dt: number): void {
@@ -936,14 +935,14 @@ async function build(k: Kit): Promise<Rig> {
       const p = pointAt(x, y, light.z, eye);
       if (Math.abs(p.x - light.x) < light.w / 2 && Math.abs(p.y - light.y) < light.h / 2) {
         wish.drafts = (wish.drafts % DRAFTS) + 1;
-        k.say(`The small model will draft ${wish.drafts === 1 ? 'one token' : `up to ${COUNT[wish.drafts]} tokens`} at a time.`);
+        k.say(`Draft length set to ${wish.drafts}.`);
       } else if (y < bedY) {
         if (!ahead?.term) {
           wish.next = true;
           // (once the tape has moved on, the next step is settled)
           if (!cleared) ahead = null;
         }
-        k.say(`Another text begins after ${ahead && !ahead.term ? 'the next' : 'this'} step.`);
+        k.say(`A new text starts after ${ahead && !ahead.term ? 'the next' : 'this'} pass.`);
       }
       hurry = true;
     },

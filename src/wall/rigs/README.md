@@ -36,6 +36,9 @@ export default { ...SIZE.m, pace: 1.8, begin: 0.6, build } satisfies RigModule;
 And the kit itself has `k.say(text)`, the line under the instrument, and `k.tell({ x, y, z, w, h, name,
 plain, exact })`, which explains a part.
 
+Write both the way an engineer would annotate a demo: name the operation and give the number ("Two
+probes find 4.6 of five"), and leave out what the metal does. The moving parts show that already.
+
 `slab`, `prism`, `letters`, `cyl`, `gear` and `lathe` stand on z = 0 of where they are put; `box` and
 `ball` are centered on their middle. A `cyl` points out of the page until it is turned with `rot`.
 
@@ -44,9 +47,10 @@ Things to know:
 - **The view.** The eye is in front of the middle of the window, about 1,200 px away, so a point at
   height z is seen shifted away from the middle of the window by its distance times z / 1200. At the
   edge of a wide window something 50 px high shifts by about 30 px, and it covers what lies beside
-  it. Leave room next to tall parts, and never put small print right beside or under one. In the last
-  column of a wide window the lift runs beside the instrument. If something tall stands at the right
-  end, export its place as `reach: [x, z]`, and the page draws the instrument a little smaller there.
+  it. Leave room next to tall parts, and never put small print right beside or under one. The first
+  column of a wide window ends at the edge of it, and beside the last one runs the lift. If something
+  tall stands at either end, export its place as `reach: [x, z]`, and the page draws the instrument a
+  little smaller there and moves it in.
 - **The pointer** is given on the plane of the page. Anything that stands above it is hit where it is
   seen: `pointAt(f.pointer.x, f.pointer.y, height, f.eye)` is the point at that height under the
   pointer.

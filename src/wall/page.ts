@@ -55,6 +55,8 @@ interface Slot {
   tempo: number;
   /** it runs down the whole page, whatever the height of that is */
   tall: boolean;
+  /** px it stands farther to the right than its place, see `fit` */
+  aside: number;
 }
 
 export interface WallOptions {
@@ -207,6 +209,7 @@ export class Wall {
       next: '',
       tempo: 1,
       tall: name === 'lift',
+      aside: 0,
     });
     if (this.able) this.relayout();
   }
@@ -515,24 +518,33 @@ export class Wall {
   }
   private putAt(s: Slot): void {
     const { w, h, scale, root } = s.kit!;
-    // (one that is drawn smaller than its slot keeps the upper left corner)
+    // (one that is drawn smaller than its slot stays at the top left, or as far aside as it has to)
     const full = s.tall ? 1 : Math.min(s.w / w, s.h / h);
-    s.cx = s.x + s.w / 2 - (w * (full - scale)) / 2;
+    s.cx = s.x + s.w / 2 - (w * (full - scale)) / 2 + s.aside;
     s.cy = s.y + (s.tall ? h : s.h) / 2 - (s.tall ? 0 : (h * (full - scale)) / 2);
     root.position.set(s.cx, -s.cy, 0);
   }
   /**
-   * How much smaller an instrument has to be so that it stays clear of the lift. What stands out
-   * of the wall is seen farther from the middle of the window than it is, so in the last column
-   * the parts at the right end lean over the margin, where the lift runs.
+   * How large an instrument `w` wide can be, up to `full`, and how far aside it has to stand for it to
+   * stay in the window and clear of the lift. What stands out of the wall is seen farther from the
+   * middle of the window than it is, so the parts at both ends lean over the margins.
    */
-  private fit(s: Slot, scale: number, [x, z]: readonly [number, number]): number {
-    const lift = this.slots.find((q) => q.tall)?.w ?? 0;
+  private fit(s: Slot, w: number, full: number, [x, z]: readonly [number, number]): [scale: number, aside: number] {
+    const margin = this.slots.find((q) => q.tall)?.w ?? 0;
     const far = eyeDistance(this.height);
     const mid = this.width / 2;
-    // (the lift begins after a fifth of the margin)
-    const room = this.width - lift * 0.8;
-    return clamp((far * (room - s.x)) / (far * (s.w / 2 + x * scale) + (room - mid) * z * scale), 0.9, 1);
+    // (a quarter of the left margin stays free. On the right the lift begins after a fifth of it)
+    const [left, right] = [margin / 4, this.width - margin * 0.8];
+    for (let scale = full; ; scale *= 0.995) {
+      const spare = w * (full - scale);
+      const at = s.x + (s.w - spare) / 2;
+      // between these two its middle has to be, for its ends to be seen between those
+      const out = 1 - (z * scale) / far;
+      const from = mid - (mid - left) * out + x * scale;
+      const to = mid + (right - mid) * out - x * scale;
+      const aside = clamp(from - at, 0, spare);
+      if (scale < full * 0.9 || (at + aside >= from && at + aside <= to)) return [scale, aside];
+    }
   }
   private drop(s: Slot): void {
     if (s.kit) this.explainer.leave(s.kit);
@@ -580,10 +592,11 @@ export class Wall {
       // a rig without a size of its own is laid out in the slot's own pixels
       const [w0, h0] = size ?? [s.w, s.h];
       const full = size ? Math.min(s.w / w0, s.h / h0) : 1;
-      const scale = mod.reach && !small ? full * this.fit(s, full, mod.reach) : full;
+      const [scale, aside] = mod.reach && !small ? this.fit(s, w0, full, mod.reach) : [full, 0];
+      s.aside = aside;
       const kit = (made = new Kit(this.stage, w0, h0, small, scale, s.el));
-      kit.left = s.x / scale;
-      kit.right = (this.width - s.x) / scale - w0;
+      kit.left = (s.x + aside) / scale;
+      kit.right = (this.width - s.x - aside) / scale - w0;
       kit.wake = () => {
         s.resting = false;
         this.wake();

@@ -29,8 +29,8 @@ import { Grain, M, type Surf } from '../surf';
 
 /** The three groups in the order they are sorted into: how many balls, and what is said of them (on a phone, less). */
 const GROUPS = [
-  { n: 332, name: '332 in one family', short: '332 in one family', surf: M.red, tell: { name: 'Largest family', plain: 'One of the 332 entries that all come from the same family of models.', exact: '332 of 1,151 entries: 29% of the leaderboard' } },
-  { n: 632, name: '632 in 126 other families', short: '632 in 126 others', surf: M.white, tell: { name: 'Another family', plain: 'One of the 632 entries that belong to the 126 other families.', exact: '127 families in all; by size as concentrated as 10 equal ones' } },
+  { n: 332, name: '332 in one family', short: '332 in one family', surf: M.red, tell: { name: 'Largest family', plain: 'One of 332 entries that share the same base-model family.', exact: '332 of 1,151 entries: 29% of the leaderboard' } },
+  { n: 632, name: '632 in 126 other families', short: '632 in 126 others', surf: M.white, tell: { name: 'Another family', plain: 'One of 632 entries spread over the 126 other families.', exact: '127 families in all; by size as concentrated as 10 equal ones' } },
   { n: 187, name: '187 with no family label', short: '187 unlabeled', surf: { ...M.gray, c: 0x565a60 }, tell: { name: 'No family label', plain: 'One of the 187 entries whose base model could not be identified.', exact: '84% of the entries have a base-model family' } },
 ] as const;
 /** The standard error with families, as a multiple of the one without: from, to. */
@@ -245,10 +245,10 @@ function caliper(k: Kit, top: number, h: number): (open: number, dt: number, all
   const band = k.part((b) => void b.box(4, tape, 1, M.red, { bevel: 0.3 }));
 
   const moving = { y, z: front, h: tall };
-  k.tell({ x: (left + right) / 2, y, z: face, w: right - left, h: beamH, name: 'Scale', plain: 'How many times as large the uncertainty gets once families are counted.', exact: '1.0 is the model-level standard error' });
+  k.tell({ x: (left + right) / 2, y, z: face, w: right - left, h: beamH, name: 'Scale', plain: 'Ratio of the family-level to the model-level standard error.', exact: '1.0 is the model-level standard error' });
   const tells = [
     k.tell({ ...moving, x: 0, w: wide[0], name: 'Lower end', plain: 'The smallest increase that was measured.', exact: 'Family-level standard error: 1.4 times the model-level one' }),
-    k.tell({ ...moving, x: 0, w: wide[1], name: 'Upper end', plain: 'The largest increase: twice the uncertainty.', exact: '16 to 52% of the flagged items lose significance' }),
+    k.tell({ ...moving, x: 0, w: wide[1], name: 'Upper end', plain: 'The largest increase that was measured.', exact: '16 to 52% of the flagged items lose significance' }),
   ] as const;
 
   let apart = false;
@@ -602,16 +602,16 @@ function build(k: Kit): Rig {
 
   function speak(): void {
     if (going < 0) {
-      if (now < SHUTS) k.say('Mixed again: every entry counts as if it stood on its own.');
-    } else if (now >= two.down) k.say('Counted by family, the uncertainty is 1.4 to 2.0 times as large.');
-    else if (now >= two.up) k.say('187 entries have no family label. They roll to the right.');
-    else if (now >= one.close) k.say('332 of the 1,151 entries belong to one family. They roll to the left.');
+      if (now < SHUTS) k.say('Model-level view: all 1,151 entries treated as independent.');
+    } else if (now >= two.down) k.say('Clustered by family, the standard errors are 1.4 to 2.0 times as large.');
+    else if (now >= two.up) k.say('187 entries have no known base model.');
+    else if (now >= one.close) k.say('332 of the 1,151 entries come from one model family.');
   }
 
   // ------------------------------------------------------------------ what the parts are
-  const combTell = k.tell({ x: 0, y: midY, z: spineZ + thick, w: spine * 2 + 4, h: railY - lowY, name: 'Comb', plain: 'Rolls the raised balls over the others to the end where their group lies.', exact: 'Driven by a pinion on the rack along the upper edge' });
-  k.tell({ x: 0, y: rackY, z: body + mesh, w: W, h: bar * 2, name: 'Rack', plain: 'The comb climbs along these teeth, one after another.', exact: `Pinion with ${teeth} teeth: one turn moves the comb ${teeth} teeth` });
-  for (const e of [-1, 1]) k.tell({ x: (e * (inner + outer)) / 2, y: midY, z: wires, w: outer - inner + barW + 2, h: fieldH, name: 'Wire frames', plain: 'Close under the raised balls and carry them until the comb is done.', exact: 'One pinion between two racks moves both frames, in opposite directions' });
+  const combTell = k.tell({ x: 0, y: midY, z: spineZ + thick, w: spine * 2 + 4, h: railY - lowY, name: 'Comb', plain: 'Sorts the raised balls into their group.', exact: 'Driven by a pinion on the rack along the upper edge' });
+  k.tell({ x: 0, y: rackY, z: body + mesh, w: W, h: bar * 2, name: 'Rack', plain: 'The comb travels along this rack.', exact: `Pinion with ${teeth} teeth: one turn moves the comb ${teeth} teeth` });
+  for (const e of [-1, 1]) k.tell({ x: (e * (inner + outer)) / 2, y: midY, z: wires, w: outer - inner + barW + 2, h: fieldH, name: 'Wire frames', plain: 'Hold the raised balls until the comb is done.', exact: 'One pinion between two racks moves both frames, in opposite directions' });
   const found = GROUPS.map((g): Region => ({ x: 0, y: 0, z: rest + r, w: r * 2, h: r * 2, ...g.tell }));
   k.at = (px, py, eye) => {
     const p = pointAt(px, py, rest + r * 0.6, eye);

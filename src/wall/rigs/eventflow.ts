@@ -297,22 +297,22 @@ function build(k: Kit): Rig {
     signs.show(1, reset ? '' : c > late ? 'too late' : c > GO[LAST] ? '' : c > met ? 'seen before' : c > COUNTED[1] || (c > COUNTED[0] && c < GO[RED] + 1) ? 'counted' : '');
     k.say(
       c > END - 0.4 || c < POST
-        ? 'The window adds up what happened from 0 to 10. A 4 arrives.'
+        ? 'A 4 arrives and is added to the window from 0 to 10.'
         : c < COUNTED[1] + 0.6
-          ? `A 5 comes late. It happened at 4, so the posted ${POSTED[0]} becomes ${POSTED[1]}.`
+          ? `A 5 arrives late with event time 4, so the result is corrected from ${POSTED[0]} to ${POSTED[1]}.`
           : c < GO[LAST]
-            ? 'The same event comes a second time. It is not added again.'
-            : 'An event for this window comes too late. It is turned away.',
+            ? 'Duplicate: same partition and offset, so it is dropped.'
+            : 'This event is past the allowed lateness, so it is dropped.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: CLOCK[0], y: CLOCK[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Time', plain: 'How far the stream is complete. The bright rim is the window, from 0 to 10.', exact: 'watermark = slowest partition - 2; window [0, 10)' });
-  k.tell({ x: SUM[0], y: SUM[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Sum', plain: 'A bar with five teeth moves this hand on by five.', exact: '1 tooth = 1 unit; 3 + 4 = 7, + 5 = 12' });
-  k.tell({ x: CLOCK[0], y: RACK + 12, z: 24, w: 28, h: 30, name: 'Shutter', plain: 'It comes down at 15. After that, nothing more gets into this window.', exact: 'closes at end + allowed lateness = 10 + 5' });
-  k.tell({ x: BOLTS, y: RACK + 22, z: 34, w: 32, h: 34, name: 'Seen', plain: 'A bolt falls for every event that was counted, so the same one cannot count twice.', exact: 'dedup by (partition, offset) and a payload fingerprint' });
-  k.tell({ x: 0, y: CHAIN.y + 14, z: 30, w: 236, h: 40, name: 'Events', plain: 'Each bar is one event. The number on it is what it adds.', exact: 'order of arrival, not of event time' });
-  k.tell({ x: 0, y: -101, z: 30, w: 272, h: 29, name: 'Posted total', plain: 'The result the window gives out. A late event corrects it.', exact: 'retract 7, then upsert 12' });
+  k.tell({ x: CLOCK[0], y: CLOCK[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Time', plain: 'Event time up to which the stream is complete. The bright rim is the window, 0 to 10.', exact: 'watermark = slowest partition - 2; window [0, 10)' });
+  k.tell({ x: SUM[0], y: SUM[1], z: FACE, w: RING * 2, h: RING * 2, name: 'Sum', plain: 'An event with value 5 has five teeth and turns the sum by 5.', exact: '1 tooth = 1 unit; 3 + 4 = 7, + 5 = 12' });
+  k.tell({ x: CLOCK[0], y: RACK + 12, z: 24, w: 28, h: 30, name: 'Shutter', plain: 'Closes at 15. After that the window accepts no more events.', exact: 'closes at end + allowed lateness = 10 + 5' });
+  k.tell({ x: BOLTS, y: RACK + 22, z: 34, w: 32, h: 34, name: 'Seen', plain: 'Records every counted event, so a duplicate cannot count twice.', exact: 'dedup by (partition, offset) and a payload fingerprint' });
+  k.tell({ x: 0, y: CHAIN.y + 14, z: 30, w: 236, h: 40, name: 'Events', plain: 'One bar per event, labeled with its value.', exact: 'order of arrival, not of event time' });
+  k.tell({ x: 0, y: -101, z: 30, w: 272, h: 29, name: 'Posted total', plain: 'The emitted result. A late event within the limit corrects it.', exact: 'retract 7, then upsert 12' });
 
   let settled = false;
   return {

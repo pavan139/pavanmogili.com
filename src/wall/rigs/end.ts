@@ -115,15 +115,15 @@ async function build(k: Kit): Promise<Rig> {
   const lift = ids.map(() => new Spring(0, 0, 90));
 
   // ------------------------------------------------------------------ what its parts say
-  const tokens: Region = { x: 0, y: rail.y, z: rail.z + tile.t, w: -end, h: tile.h, name: 'Sentence', plain: 'The first sentence of this page, cut into the pieces its language model reads.', exact: `${n - 1} tokens from a vocabulary of ${lm.config.vocab}` };
-  const last: Region = { x: 0, y: rail.y, z: rail.z + tile.t + 1, w: width[0]!, h: tile.h, name: 'End token', plain: 'A model writes this token when its text is complete, and then it stops.', exact: `Token ${lm.config.end} of the page's own model` };
-  const push: Region = { x: 0, y: (rail.y + screw.y) / 2, z: rail.z + tile.t + 4, w: 24, h: 66, name: 'Pusher', plain: 'It stands behind the first word and moves the whole sentence along the rail.', exact: 'Its brass nut closes on the screw to go, and opens to let go' };
-  k.tell({ x: (windowLeft + stem) / 2, y: screw.y, z: screw.z, w: stem - windowLeft, h: 14, name: 'Drive screw', plain: 'It turns in place all the time. A nut that closes on it travels to the right.', exact: `One turn moves the nut by ${LEAD} px` });
+  const tokens: Region = { x: 0, y: rail.y, z: rail.z + tile.t, w: -end, h: tile.h, name: 'Sentence', plain: 'The first sentence of this page, tokenized for its language model.', exact: `${n - 1} tokens from a vocabulary of ${lm.config.vocab}` };
+  const last: Region = { x: 0, y: rail.y, z: rail.z + tile.t + 1, w: width[0]!, h: tile.h, name: 'End token', plain: 'The model emits this token when its text is complete, and generation stops.', exact: `Token ${lm.config.end} of the page's own model` };
+  const push: Region = { x: 0, y: (rail.y + screw.y) / 2, z: rail.z + tile.t + 4, w: 24, h: 66, name: 'Pusher', plain: 'Pushes the whole sentence along the rail.', exact: 'Its brass nut closes on the screw to go, and opens to let go' };
+  k.tell({ x: (windowLeft + stem) / 2, y: screw.y, z: screw.z, w: stem - windowLeft, h: 14, name: 'Drive screw', plain: 'A screw that turns continuously. A nut clamped to it travels to the right.', exact: `One turn moves the nut by ${LEAD} px` });
   k.tell(tokens);
   k.tell(last);
   k.tell(push);
-  k.tell({ x: (face + to) / 2, y: rail.y, z: axis + 8, w: to - face, h: 34, name: 'Buffer', plain: 'A spring with a damper. It stops the sentence without a knock.', exact: `The spring gives way by ${GIVE} px` });
-  k.tell({ x: to - 28, y: screw.y, z: 22, w: 36, h: 24, name: 'Motor', plain: 'It turns the screw, fast while the sentence comes in, and slowly after that.', exact: 'Coupled to the screw, one turn for one turn' });
+  k.tell({ x: (face + to) / 2, y: rail.y, z: axis + 8, w: to - face, h: 34, name: 'Buffer', plain: 'A spring with a damper that stops the sentence softly.', exact: `The spring gives way by ${GIVE} px` });
+  k.tell({ x: to - 28, y: screw.y, z: 22, w: 36, h: 24, name: 'Motor', plain: 'Drives the screw: fast while the sentence comes in, slowly afterward.', exact: 'Coupled to the screw, one turn for one turn' });
 
   // ------------------------------------------------------------------ how it moves
   /** where the front of the sentence is, and where it is when the pusher stands behind it. (Some of it is on the rail from the start.) */
@@ -203,7 +203,7 @@ async function build(k: Kit): Promise<Rig> {
         open.set(0);
         for (const v of lift) v.set(0);
         show();
-        k.say('The end token has reached the buffer. The sentence is complete.');
+        k.say('End token reached. The sentence is complete.');
         return false;
       }
       // the sentence comes in once the end of the page is in view
@@ -224,9 +224,9 @@ async function build(k: Kit): Promise<Rig> {
         v.step(f.dt);
       }
       show();
-      if (doing === 'squeeze') k.say('The end token has reached the buffer. The sentence is complete.');
-      else if (doing === 'away') k.say('The pusher lets go, and the spring moves the sentence back.');
-      else k.say(start === face - AWAY ? 'The pusher comes again and squeezes the spring.' : 'The first sentence of this page comes in, cut into tokens.');
+      if (doing === 'squeeze') k.say('End token reached. The sentence is complete.');
+      else if (doing === 'away') k.say('Generation has stopped until the next run.');
+      else k.say(start === face - AWAY ? 'The same sentence runs in again.' : 'The first sentence of this page, as the model’s tokens.');
       return true;
     },
     press() {

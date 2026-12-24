@@ -299,22 +299,22 @@ function build(k: Kit): Rig {
     const spent = again ? 0 : used;
     const [a, h] = [GRANTS[0].uses - spent, GRANTS[1].uses - spent];
     k.say(
-      canceled && h ? `The helper has ${h} ${h > 1 ? 'uses' : 'use'} left, but the agent’s permission is gone.`
-      : canceled ? 'The agent’s permission is gone, and the helper’s uses are too.'
-      : !h ? `The helper’s uses are gone, though the agent still has ${a}.`
-      : (round + Number(again)) % 2 && spent <= Number(through) ? `The agent may write ${GRANTS[0].uses} times, and its helper ${GRANTS[1].uses} times.`
-      : 'Each line the helper writes takes one use from both counters.',
+      canceled && h ? `The agent’s permission was revoked, so the helper’s ${h > 1 ? `${h} remaining uses are` : 'last use is'} blocked too.`
+      : canceled ? 'The agent’s permission was revoked, and the helper’s quota is used up.'
+      : !h ? `The helper’s quota is used up. The agent still has ${a} left.`
+      : (round + Number(again)) % 2 && spent <= Number(through) ? `Quota: ${GRANTS[0].uses} writes for the agent, ${GRANTS[1].uses} for its helper.`
+      : 'Each write by the helper is charged to both quotas.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are, for whoever points at them
-  k.tell({ x: (barEnd[0] + barEnd[1]) / 2, y: BAR.y, z: BAR.z + 4, w: barEnd[1] - barEnd[0], h: 22, name: 'The request', plain: 'One bar turns both counters and writes. It does all of it or nothing.', exact: 'Nonce, quotas and effect share one transaction' });
-  k.tell({ x: GRANTS[0].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The agent’s permission', plain: 'A signed permission. Each write takes one use away from it.', exact: 'A capability: HMAC-SHA256 claims, quota kept by the host' });
-  k.tell({ x: GRANTS[1].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The helper’s permission', plain: 'A smaller one, made from the agent’s. Its uses are taken from both.', exact: 'attenuate(): a child narrows, and charges every ancestor' });
-  k.tell({ x: far - 2, y: Y + 4, z: boltZ, w: 34, h: 40, name: 'Cancel', plain: 'It holds the agent’s counter, and so the helper stops as well.', exact: 'Revocation: a child works while all its ancestors are active' });
-  k.tell({ x: -72, y: NOTE.y, z: NOTE.z, w: 196, h: NOTE.h, name: 'The note', plain: 'What the permission is for. A refused request leaves no trace in it.', exact: 'A storage failure rolls back the whole call' });
-  k.tell({ x: MOTOR.x - 1, y: MOTOR.y, z: COG.z + COG.t, w: 66, h: 72, name: 'The motor’s wheel', plain: 'It turns all the time, and the wheel beside it goes with it.', exact: `${COG.teeth} teeth each, so one turn is one request` });
-  k.tell({ x: CAM.x, y: CAM.y, z: camZ + CAM.t, w: 72, h: 72, name: 'The cam', plain: 'Once round is one request. It only lets the bar go; it never forces it.', exact: 'A spring drives, the cam returns' });
+  k.tell({ x: (barEnd[0] + barEnd[1]) / 2, y: BAR.y, z: BAR.z + 4, w: barEnd[1] - barEnd[0], h: 22, name: 'The request', plain: 'Updates both quotas and writes the line in one step, or does nothing.', exact: 'Nonce, quotas and effect share one transaction' });
+  k.tell({ x: GRANTS[0].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The agent’s permission', plain: 'A signed permission, where each write costs one use.', exact: 'A capability: HMAC-SHA256 claims, quota kept by the host' });
+  k.tell({ x: GRANTS[1].x, y: Y, z: wheelZ + 10, w: R * 1.8, h: R * 1.8, name: 'The helper’s permission', plain: 'A narrower permission derived from the agent’s. Its uses are charged to both.', exact: 'attenuate(): a child narrows, and charges every ancestor' });
+  k.tell({ x: far - 2, y: Y + 4, z: boltZ, w: 34, h: 40, name: 'Cancel', plain: 'Revokes the agent’s permission, which also stops the helper.', exact: 'Revocation: a child works while all its ancestors are active' });
+  k.tell({ x: -72, y: NOTE.y, z: NOTE.z, w: 196, h: NOTE.h, name: 'The note', plain: 'The resource being written. A denied request changes nothing in it.', exact: 'A storage failure rolls back the whole call' });
+  k.tell({ x: MOTOR.x - 1, y: MOTOR.y, z: COG.z + COG.t, w: 66, h: 72, name: 'The motor’s wheel', plain: 'Runs continuously and drives the wheel beside it.', exact: `${COG.teeth} teeth each, so one turn is one request` });
+  k.tell({ x: CAM.x, y: CAM.y, z: camZ + CAM.t, w: 72, h: 72, name: 'The cam', plain: 'One turn per request. It releases the bar but never pushes it.', exact: 'A spring drives, the cam returns' });
 
   let first = true;
   return {

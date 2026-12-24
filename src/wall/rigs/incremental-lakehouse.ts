@@ -300,22 +300,22 @@ function build(k: Kit): Rig {
     version.step(dt, all);
     k.say(
       t < starts[0]! || t > OVER[0]
-        ? 'The whole batch goes in with one move. Readers never see half of it.'
+        ? 'The batch is published in one transaction, so readers never see a partial load.'
         : t < starts[BATCH.indexOf(false)]! + 0.6
-          ? 'New rows are staged, then checked against the schema one by one.'
-          : 'This row breaks the schema, so it is set aside.',
+          ? 'New rows are staged and validated against the schema.'
+          : 'This row fails the schema check and goes to quarantine.',
     );
     batch.x = X.staged + over * STROKE;
     batch.y = platform.position.y + under;
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: X.staged, y: TEETH - 17, z: rowTop + 16, w: 2 * half + 12, h: 30, name: 'Schema gauge', plain: 'Lets a row through only if every cell has the right shape.', exact: 'Schema contracts: added fields must be nullable or have a default' });
-  k.tell({ x: X.aside, y: rackY[1] - 10, z: rowTop, w: 108, h: 78, name: 'Set aside', plain: 'Rows that broke the schema are kept here, not lost.', exact: 'Quarantine: such a row still consumes its offset' });
-  k.tell({ x: X.table, y: 41, z: rowTop, w: 104, h: 4 * ROW.pitch, name: 'Published table', plain: 'What everybody reads. It changes only when a whole batch goes in.', exact: 'Readers keep the previous committed snapshot' });
-  k.tell({ x: X.table + 1, y: 97, z: 32, w: 118, h: 43, name: 'Version', plain: 'Changes once, when all new rows are in.', exact: 'Offsets, rows, views, and checkpoint move in one transaction' });
-  k.tell({ x: (BELT.from + BELT.to) / 2, y: LOW, z: BELT.z + BELT.r, w: BELT.to - BELT.from + 17, h: 20, name: 'Belt', plain: 'It never stops. The lift takes hold of it to carry the checked rows over to the table.', exact: 'publish(batch_id): the whole batch, or none of it' });
-  k.tell({ x: X.staged, y: 109, z: 32, w: 112, h: 20, name: 'Staged rows', plain: 'New rows are stored here first, where readers cannot see them.', exact: 'stage(batch_id, changes): durable, not yet visible' });
+  k.tell({ x: X.staged, y: TEETH - 17, z: rowTop + 16, w: 2 * half + 12, h: 30, name: 'Schema gauge', plain: 'Passes a row only if every column matches the schema.', exact: 'Schema contracts: added fields must be nullable or have a default' });
+  k.tell({ x: X.aside, y: rackY[1] - 10, z: rowTop, w: 108, h: 78, name: 'Set aside', plain: 'Rows that failed validation are kept here, not dropped.', exact: 'Quarantine: such a row still consumes its offset' });
+  k.tell({ x: X.table, y: 41, z: rowTop, w: 104, h: 4 * ROW.pitch, name: 'Published table', plain: 'The table that readers query. It changes only when a full batch is published.', exact: 'Readers keep the previous committed snapshot' });
+  k.tell({ x: X.table + 1, y: 97, z: 32, w: 118, h: 43, name: 'Version', plain: 'Goes up once per published batch.', exact: 'Offsets, rows, views, and checkpoint move in one transaction' });
+  k.tell({ x: (BELT.from + BELT.to) / 2, y: LOW, z: BELT.z + BELT.r, w: BELT.to - BELT.from + 17, h: 20, name: 'Belt', plain: 'Drives the lift that moves the checked rows to the table.', exact: 'publish(batch_id): the whole batch, or none of it' });
+  k.tell({ x: X.staged, y: 109, z: 32, w: 112, h: 20, name: 'Staged rows', plain: 'New rows land here first. Readers cannot see them yet.', exact: 'stage(batch_id, changes): durable, not yet visible' });
   const batch = k.tell({ x: X.staged, y: 0, z: rowTop, w: 124, h: 14, name: 'Lift', plain: 'Holds the checked rows until the batch is complete.', exact: 'A failed publish leaves the staged input for a retry' });
 
   let fresh = true;

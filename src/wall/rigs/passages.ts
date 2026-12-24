@@ -348,8 +348,8 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   // ------------------------------------------------------------------ what the parts are
-  const ring = k.tell({ x: 0, y: 0, z: beamZ + 5 * u, w: 44 * u, h: 44 * u, name: 'Reading ring', plain: 'Travels to the passages that match the question best.', exact: 'BM25 ranking, at most two from one README; two screws move the ring' });
-  k.tell({ x: 0, y: railY[0], z: screwZ, w: k.w - 20 * u, h: 14 * u, name: 'Long screw', plain: 'Turns, and its brass nut takes the bridge along to the left or right.', exact: 'A screw with a long lead, driven by the motor at its end' });
+  const ring = k.tell({ x: 0, y: 0, z: beamZ + 5 * u, w: 44 * u, h: 44 * u, name: 'Reading ring', plain: 'Moves to the top-ranked passages for the question.', exact: 'BM25 ranking, at most two from one README; two screws move the ring' });
+  k.tell({ x: 0, y: railY[0], z: screwZ, w: k.w - 20 * u, h: 14 * u, name: 'Long screw', plain: 'Moves the bridge left and right.', exact: 'A screw with a long lead, driven by the motor at its end' });
   const found: Region = { x: 0, y: 0, z: 0, w: tile.w, h: tile.h, name: '', plain: '' };
   k.at = (px, py, from) => {
     if (Math.hypot(px - seenAt(ring.x, ring.y, ring.z, from).x, py - seenAt(ring.x, ring.y, ring.z, from).y) < 26 * u) return null;
@@ -359,7 +359,7 @@ async function build(k: Kit): Promise<Rig> {
     found.y = y[i]!;
     found.z = goal[i]!;
     found.name = 'One passage';
-    found.plain = `A sentence from the README of ${passages[i]!.repo} that the search can quote.`;
+    found.plain = `A passage from the README of ${passages[i]!.repo} that the search can quote.`;
     found.exact = now.scores ? `BM25 score for this question: ${now.scores[i]!.toFixed(1)}` : 'Ranked with BM25, in the browser';
     return found;
   };
@@ -495,12 +495,12 @@ async function build(k: Kit): Promise<Rig> {
   }
 
   function spoken(): string {
-    if (picked >= 0) return 'The ring marks the tapped tile. The bars name its README and section.';
-    if (!now.scores) return 'Each tile is one passage. The longer ones stand higher.';
-    if (now.answered && best < 0) return 'No passage matches well enough, so nothing is quoted.';
-    if (now.answered && now.quoted.length === 1) return 'The answer quotes the red one, the best match. The ring marks it.';
-    if (now.answered) return settled ? 'The answer quotes the red ones. The ring marks the best match.' : 'The answer quotes the red ones, and the ring visits each.';
-    return best < 0 ? 'No passage shares a word with this yet.' : 'The better a passage matches, the higher its tile rises.';
+    if (picked >= 0) return 'Selected passage, with its README and section.';
+    if (!now.scores) return 'One tile per passage, with height by length.';
+    if (now.answered && best < 0) return 'No passage scores high enough, so nothing is quoted.';
+    if (now.answered && now.quoted.length === 1) return 'The answer quotes the top-ranked passage, in red.';
+    if (now.answered) return settled ? 'Quoted passages are red. The ring marks the top hit.' : 'Quoted passages are red. The ring steps through them.';
+    return best < 0 ? 'No keyword match yet.' : 'Tile height shows the BM25 score.';
   }
 
   function headline(named: number): string {

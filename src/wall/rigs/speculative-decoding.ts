@@ -457,7 +457,7 @@ function build(k: Kit): Rig {
   /** a draft that was tapped in, and the eye that saw it */
   let wish: Pick<Draw, 'draft' | 'height'> | null = null;
   let eye: Eye = { x: 0, y: 0, z: 1200 };
-  const HOW = 'The small model drafts, and the large model decides what to keep.';
+  const HOW = 'The small model drafts a token, and the large model accepts or rejects it.';
   const tellAt = (at: number, text: string): void => once(at, () => k.say(text));
   /** Plan the next draw. It begins as the last one ends, with the saddle under the end of the rail. */
   function next(): void {
@@ -481,20 +481,20 @@ function build(k: Kit): Rig {
     // (clear of the names below, and of the bar above)
     at = reach(at, d.draft, clamp(d.height * SCALE, 6, q * SCALE - BAR - BALL / 2 - 1)) - 0.12;
     if (d.accepted) {
-      tellAt(at, `The ball meets the block, so the draft “${name}” is kept.`);
+      tellAt(at, `“${name}” is accepted: the random draw is under p/q.`);
       at = tip(at, TOUCH);
     } else {
-      tellAt(at, `The block does not reach that high: “${name}” is rejected.`);
+      tellAt(at, `“${name}” is rejected: the random draw is above p/q.`);
       at = lose(at, d.draft);
       once(at, () => void bars.show(1, 'rejected'));
       move(at + 0.5, 0.8, (t) => (lifted = ramp(0, 1, t)));
       at = load(back(at), true) - 0.2;
-      tellAt(at, `The red parts are left. From them comes “${TOKENS[d.token]!.name}”.`);
+      tellAt(at, `“${TOKENS[d.token]!.name}” is drawn instead, from where p is larger than q.`);
       at = tip(reach(at, d.token, LIFT + d.second * SCALE) - 0.12, TOUCH);
     }
     once(at - 0.1, () => void bars.show(1, d.accepted ? 'accepted' : 'redrawn'));
     const laid = lay(at + 0.25, d.token, !d.accepted);
-    if (!d.accepted) tellAt(laid + 0.4, 'The rows of balls grow like the blocks, not like the frames.');
+    if (!d.accepted) tellAt(laid + 0.4, 'Over many draws, the results follow p, not q.');
     over = done = back(laid);
   }
   /** Brings every move to this second of the story, and drops those that are over. */
@@ -548,7 +548,7 @@ function build(k: Kit): Rig {
   }
 
   // ------------------------------------------------------------------ what its parts say
-  k.tell({ x: -5, y: railY(-5), z: BEAM, w: 290, h: 15, name: 'Supply', plain: 'Every ball is one token drawn at random.', exact: 'Repeatable random numbers, one seed' });
+  k.tell({ x: -5, y: railY(-5), z: BEAM, w: 290, h: 15, name: 'Supply', plain: 'Each ball is one random draw.', exact: 'Repeatable random numbers, one seed' });
   TOKENS.forEach(({ name, p, q }, i) =>
     k.tell({
       x: columnX(i),
@@ -557,13 +557,13 @@ function build(k: Kit): Rig {
       w: outer * 2,
       h: tall(Math.max(p, q)) + LIFT - NAME_Y + 9,
       name: `“${name}”`,
-      plain: 'Block: how likely the large model writes it. Frame: the small one. Balls: results so far.',
+      plain: 'Block: p from the large model. Frame: q from the small one. Balls: results so far.',
       exact: () => `p ${p.toFixed(2)}, q ${q.toFixed(2)}, kept with min(1, p/q) = ${chance[i]!.toFixed(2)}. Results: ${tally[i]}`,
     }),
   );
-  k.tell({ x: SIGN.x[0], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Chance to keep', plain: 'How often a draft of this token is kept: block height over frame height.', exact: 'min(1, p/q)' });
-  k.tell({ x: SIGN.x[1], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Verdict', plain: 'Kept if there is block behind the ball. If not, a new token is drawn.', exact: 'After a rejection: normalized max(p - q, 0)' });
-  const draft = k.tell({ x: HOME.x, y: HOME.y, z: BEAM + 6, w: 28, h: 30, name: 'The draft', plain: 'One guess of the small model, held at a random height inside its frame.', exact: 'Token from q, height u times q with u uniform in 0 to 1' });
+  k.tell({ x: SIGN.x[0], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Chance to keep', plain: 'Acceptance rate of this token: block height over frame height.', exact: 'min(1, p/q)' });
+  k.tell({ x: SIGN.x[1], y: SIGN_Y, z: 28, w: SIGN.w, h: SIGN.h, name: 'Verdict', plain: 'Accepted if the ball is inside the block. If not, a new token is drawn.', exact: 'After a rejection: normalized max(p - q, 0)' });
+  const draft = k.tell({ x: HOME.x, y: HOME.y, z: BEAM + 6, w: 28, h: 30, name: 'The draft', plain: 'One drafted token, at a random height inside its frame.', exact: 'Token from q, height u times q with u uniform in 0 to 1' });
 
   balls.shown = STOCK;
   let last!: Draw;
@@ -604,11 +604,11 @@ function build(k: Kit): Rig {
       const i = TOKENS.findIndex(({ q }, i) => Math.abs(at.x - columnX(i)) < outer + 3 && at.y > FOOT && at.y < tall(q) + 4);
       if (i >= 0) {
         wish = { draft: i, height: clamp((at.y - FOOT) / SCALE, 0, TOKENS[i]!.q * 0.999) };
-        k.say(`The next draft will be “${TOKENS[i]!.name}”, at the height of the tap.`);
+        k.say(`Next draft: “${TOKENS[i]!.name}”, at the height of the tap.`);
       }
       hurry = true;
     },
   };
 }
 
-export default { ...SIZE.s, pace: 2.1, build } satisfies RigModule;
+export default { ...SIZE.s, pace: 2.1, reach: [176, 61], build } satisfies RigModule;

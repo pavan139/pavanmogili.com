@@ -228,24 +228,24 @@ function build(k: Kit): Rig {
     signs.show(2, c > RESET + 0.4 || c < TOUCHES - 0.8 ? '' : c < AGAIN + ENDS[1] - 1 ? 'new' : 'seen');
     k.say(
       c < REPLY1 + 0.5 || c > END - 0.3
-        ? 'A message adds a credit of 7. It pushes the slide, and the balance turns.'
+        ? 'The message is delivered and adds a credit of 7.'
         : c < AGAIN + 2.4
-          ? 'Its receipt is lost, so the outbox sends the same message again.'
+          ? 'The receipt is lost, so the outbox retries.'
           : c < REPLY2 + 1.2
-            ? 'The slide has moved already. The balance stays at 7.'
-            : 'This receipt gets home. Delivered twice, counted once.',
+            ? 'Same idempotency key, so the balance stays at 7.'
+            : 'This time the receipt arrives, and the outbox is done.',
     );
   }
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: FROM, y: BLOCK.foot + 12, z: 34, w: 50, h: 30, name: 'Kept message', plain: 'The outbox keeps the original until a receipt has come back.', exact: 'Transactional outbox: intent stored with the action' });
-  k.tell({ x: -PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Outbox', plain: 'It sends a copy, and sends it again if no receipt comes.', exact: 'Sent until a receipt comes: five attempts at the most, then a dead letter' });
-  k.tell({ x: 0, y: WHEEL.y, z: Z, w: 200, h: 70, name: 'Chain', plain: 'The brass wheel drives it. Messages go out above, receipts come back below.', exact: 'Two databases, no transaction across them' });
-  k.tell({ x: 26, y: WHEEL.y, z: 31, w: 52, h: 30, name: 'New or seen', plain: 'The inbox looks up every message: is it new, or was it here before.', exact: 'Same key, same payload: a duplicate receipt, no new credit' });
-  k.tell({ x: 118, y: SLIDE.y - 8, z: 20, w: 90, h: 28, name: 'Slide', plain: 'The first copy pushes it to the end. A second copy has nothing left to push.', exact: 'Inbox key + payload check: an idempotent effect' });
-  k.tell({ x: DIAL.x, y: DIAL.y, z: FACE, w: 54, h: 54, name: 'Balance', plain: 'It turns with the slide, so it moves once.', exact: '7 fictional units, in one transaction with the inbox key' });
-  k.tell({ x: PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Inbox', plain: 'It remembers what it has received, and answers a repeat with a receipt only.', exact: 'Duplicate receipt; 12 of 12 defined failure cases pass' });
-  k.tell({ x: 0, y: TRAY - 8, z: 30, w: 66, h: 40, name: 'Lost receipt', plain: 'The credit was made, but the outbox cannot know that.', exact: 'Crash between the commit and its acknowledgment' });
+  k.tell({ x: FROM, y: BLOCK.foot + 12, z: 34, w: 50, h: 30, name: 'Kept message', plain: 'Keeps the message until its receipt arrives.', exact: 'Transactional outbox: intent stored with the action' });
+  k.tell({ x: -PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Outbox', plain: 'Sends a copy, and retries if no receipt arrives.', exact: 'Sent until a receipt comes: five attempts at the most, then a dead letter' });
+  k.tell({ x: 0, y: WHEEL.y, z: Z, w: 200, h: 70, name: 'Chain', plain: 'Messages go out on top, receipts come back below.', exact: 'Two databases, no transaction across them' });
+  k.tell({ x: 26, y: WHEEL.y, z: 31, w: 52, h: 30, name: 'New or seen', plain: 'The inbox checks whether it has seen this message before.', exact: 'Same key, same payload: a duplicate receipt, no new credit' });
+  k.tell({ x: 118, y: SLIDE.y - 8, z: 20, w: 90, h: 28, name: 'Slide', plain: 'Only the first copy moves it. A second copy has no effect.', exact: 'Inbox key + payload check: an idempotent effect' });
+  k.tell({ x: DIAL.x, y: DIAL.y, z: FACE, w: 54, h: 54, name: 'Balance', plain: 'Moves with the slide, so it changes only once.', exact: '7 fictional units, in one transaction with the inbox key' });
+  k.tell({ x: PANEL.x, y: -40, z: 34, w: PANEL.w, h: 142, name: 'Inbox', plain: 'Stores what it has received, and answers a duplicate with a receipt only.', exact: 'Duplicate receipt; 12 of 12 defined failure cases pass' });
+  k.tell({ x: 0, y: TRAY - 8, z: 30, w: 66, h: 40, name: 'Lost receipt', plain: 'The credit went through, but the outbox has no confirmation.', exact: 'Crash between the commit and its acknowledgment' });
 
   pose(0);
   signs.step(0, true);

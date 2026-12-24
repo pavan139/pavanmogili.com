@@ -197,17 +197,17 @@ function build(k: Kit): Rig {
   let found = -1;
 
   const about = {
-    stylus: k.tell({ x: ASKED, y: MIDDLE, z: 50, w: 32, h: 32, name: 'Stylus', plain: 'It touches whichever record lies on top where the two dates cross.', exact: 'The newest visible record at the as_of date' }),
+    stylus: k.tell({ x: ASKED, y: MIDDLE, z: 50, w: 32, h: 32, name: 'Stylus', plain: 'Reads the top record where the two dates cross.', exact: 'The newest visible record at the as_of date' }),
   };
   // (on the scale and on the sign alike)
   for (const at of [{ x: scale.x, y: (top + bottom) / 2, z: scale.z, w: 40, h: top - bottom }, { x: panel, y: rows[0]!.y, z: 32, w: 84, h: 28 }])
-    k.tell({ ...at, name: 'Known on', plain: 'What had been written down by this date. Later corrections are not seen.', exact: 'known_at: the recording time cutoff, inclusive' });
+    k.tell({ ...at, name: 'Known on', plain: 'Only records written by this date are visible. Later corrections are not.', exact: 'known_at: the recording time cutoff, inclusive' });
   k.tell({ x: (left + right) / 2, y: scale.y, z: scale.z, w: right - left, h: 17, name: 'Applied on', plain: 'The day the question is about. It is the same in both lookups.', exact: 'as_of: the effective time cutoff, inclusive' });
   key.forEach((q, i) =>
-    k.tell({ x: q.x, y: q.y, z: topOf(i) + 6, w: 58, h: 24, name: i ? 'Correction' : 'First record', plain: i ? 'It came in later and names Cora. It lies on the old record and does not replace it.' : 'The record that was there first. It names Ben, and nobody rewrites it.', exact: i ? 'Event a3, same entity, attribute and boundary' : 'Event a2, immutable once it is appended' }),
+    k.tell({ x: q.x, y: q.y, z: topOf(i) + 6, w: 58, h: 24, name: i ? 'Correction' : 'First record', plain: i ? 'Added later, it names Cora. The old record stays underneath.' : 'The first record, which names Ben. It is never rewritten.', exact: i ? 'Event a3, same entity, attribute and boundary' : 'Event a2, immutable once it is appended' }),
   );
-  k.tell({ x: wheel.x, y: wheel.y, z: 30, w: 80, h: 80, name: 'Wheel', plain: 'It never stops. Its pin slides in the slot and takes the level rod to both dates of knowledge.', exact: 'Scotch yoke: one turn makes both lookups' });
-  k.tell({ x: panel, y: rows[1]!.y, z: 32, w: 84, h: 28, name: 'Answer', plain: 'The answer and the record it was taken from, so it can be looked up.', exact: 'Ben cites a2, Cora cites a3' });
+  k.tell({ x: wheel.x, y: wheel.y, z: 30, w: 80, h: 80, name: 'Wheel', plain: 'Its pin moves the level rod between the two cutoff dates.', exact: 'Scotch yoke: one turn makes both lookups' });
+  k.tell({ x: panel, y: rows[1]!.y, z: 32, w: 84, h: 28, name: 'Answer', plain: 'The answer, with the ID of the record it came from.', exact: 'Ben cites a2, Cora cites a3' });
 
   /** how far the wheel is from where this lookup is made, from 0 to half a turn */
   const off = (lookup: number): number => Math.abs(((((turn - LOOKUPS[lookup]!.turn) % TAU) + TAU + Math.PI) % TAU) - Math.PI);
@@ -252,7 +252,7 @@ function build(k: Kit): Rig {
     const record = RECORDS[found];
     flips.show(1, record ? `${record.owner}, ${record.id}` : '');
     flips.step(dt, all);
-    k.say(which ? 'By March 15 a correction had come in. The answer is Cora.' : 'Going by what was known on February 15, the answer is Ben.');
+    k.say(which ? 'Known on March 15: the correction is in, so the answer is Cora.' : 'Known on February 15: no correction yet, so the answer is Ben.');
   }
 
   /** the first picture has nothing on its way but the wheel */

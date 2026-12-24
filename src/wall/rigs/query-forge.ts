@@ -248,11 +248,11 @@ function build(k: Kit): Rig {
   }));
 
   // ------------------------------------------------------------------ what the parts are
-  k.tell({ x: -86, y: -2, z: 20, w: 160, h: 150, name: 'Every pair', plain: 'Each pin is a pair of rows. The head tries them all, and the red ones match.', exact: `nested loops: ${PAIRS.toLocaleString('en-US')} pairs over both joins of the query` });
-  k.tell({ x: half.right, y: SHAFT.y, z: 30, w: half.w, h: 20, name: 'Winches', plain: 'One for each bucket. It lets a lookup down and pulls it up again.', exact: 'bucket = key mod 8, a stand-in for the hash' });
-  k.tell({ x: half.right, y: -8, z: 22, w: half.w, h: 152, name: 'Buckets', plain: 'A row can only be in the bucket of its key, so the other seven are left alone.', exact: 'hash join: build the smaller side, probe with the other' });
-  k.tell({ x: half.left, y: -102, z: 34, w: half.w, h: 35, name: 'Pairs compared', plain: 'How many pairs of rows the first plan looked at.', exact: 'saved run, reference executor, both joins: nested_pairs' });
-  k.tell({ x: half.right, y: -102, z: 34, w: half.w, h: 35, name: 'Rows and probes', plain: 'Rows that were sorted, and lookups that were made.', exact: 'saved run, both joins: hash_build_rows, hash_probes; work, not time' });
+  k.tell({ x: -86, y: -2, z: 20, w: 160, h: 150, name: 'Every pair', plain: 'Each pin is a pair of rows. The scan checks all of them, and the red ones match.', exact: `nested loops: ${PAIRS.toLocaleString('en-US')} pairs over both joins of the query` });
+  k.tell({ x: half.right, y: SHAFT.y, z: 30, w: half.w, h: 20, name: 'Winches', plain: 'One per bucket. It lowers a lookup into the bucket and pulls it back.', exact: 'bucket = key mod 8, a stand-in for the hash' });
+  k.tell({ x: half.right, y: -8, z: 22, w: half.w, h: 152, name: 'Buckets', plain: 'A key maps to one bucket, so the other seven are skipped.', exact: 'hash join: build the smaller side, probe with the other' });
+  k.tell({ x: half.left, y: -102, z: 34, w: half.w, h: 35, name: 'Pairs compared', plain: 'Row pairs compared by the nested loops.', exact: 'saved run, reference executor, both joins: nested_pairs' });
+  k.tell({ x: half.right, y: -102, z: 34, w: half.w, h: 35, name: 'Rows and probes', plain: 'Rows hashed into buckets, and lookups made.', exact: 'saved run, both joins: hash_build_rows, hash_probes; work, not time' });
 
   // ------------------------------------------------------------------ playing it
   const round = new Round(CYCLE);
@@ -336,10 +336,10 @@ function build(k: Kit): Rig {
     digits.step(f.dt, all);
     k.say(
       t < KEPT || t > SCANNED - 0.5
-        ? 'Both plans find the same rows. The right one looks in fewer places.'
+        ? 'Both plans return the same rows. The hash join on the right does less work.'
         : t < LOOK + 0.8
-          ? 'On the left, every row is held against every row of the other side.'
-          : 'On the right, each lookup goes straight to the one bucket it can be in.',
+          ? 'Nested loop on the left: it compares every pair of rows.'
+          : 'Hash join on the right: each key is looked up in one bucket.',
     );
   }
 

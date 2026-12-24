@@ -327,7 +327,7 @@ function build(k: Kit): Rig {
       // the release goes back, the gate opens, and the next version is tested
       if (since > BACK && !back) {
         back = true;
-        line = end === 'fault' ? `The release goes back, and version ${++made} is tested.` : `Version ${++made} is next, and it starts at the first case.`;
+        line = end === 'fault' ? `Now testing version ${++made}, again from case 1.` : `Next up: version ${++made}, from case 1.`;
         at.sled.to = SLED.from;
         passed = 0;
       }
@@ -358,11 +358,11 @@ function build(k: Kit): Rig {
     if (end === 'fault') at.gate.to = 0;
     else at.sled.to = end ? SLED.out : SLED.from + SLED.step * passed;
     line =
-      end === 'fault' ? `The model answered ${c.got}, not ${known(c)}. The gate shuts.`
-      : end ? `All ${RUN} cases passed, so version ${made} goes through the gate.`
+      end === 'fault' ? `Expected ${known(c)}, got ${c.got}. The release is blocked.`
+      : end ? `${RUN} of ${RUN} passed. Version ${made} is released.`
       : pass(c);
   }
-  const pass = (c: Case): string => `Case ${passed} of ${RUN} passes: the model answered ${c.got}, as expected.`;
+  const pass = (c: Case): string => `Case ${passed} of ${RUN} passed: expected ${known(c)}, got ${c.got}.`;
   line = pass(load[judged % CASES]!);
 
   function draw(f: Frame, now: boolean): void {
@@ -436,16 +436,16 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what each part is
   const tell = (x: number, y: number, z: number, w: number, h: number, name: string, plain: Region['plain'], exact: Region['exact']) => k.tell({ x: x * u, y: y * u, z: z * u, w: w * u, h: h * u, name, plain, exact });
-  tell(STAR.x, STAR.y + 14, 25, 184, 150, 'Step wheel', 'It moves the line on by one case and holds it still while the answers are compared.', 'Geneva wheel, 6 slots: moves for 1/3 of a turn, rests for 2/3');
-  tell(FLYING.x, FLYING.y, 20, 96, 96, 'Flywheel', 'Its weight keeps the shaft turning evenly while the line starts and stops.', 'Geared 1 : 3 to the motor; four turns for every three cases');
-  tell(MAIN.x + 4, MAIN.y + 22, 30, 116, 116, 'Main shaft', 'One turn is one test case. Everything else takes its time from it.', 'One shaft carries the drive pin and the cam of the balance');
-  tell(-144, TOP + 4, 58, 210, 66, 'Waiting cases', 'Each one has a question and its known answer. A tap on one plants a wrong answer.', 'A labeled case: input, expected output, output of the model');
-  tell(0, 16, 44, 116, 128, 'Balance', 'It rests on both bars. Level means the answers are the same; a tilt is a fault.', () => `Scored by exact match: expected ${known(load[judged % CASES]!)}, got ${load[judged % CASES]!.got}`);
-  tell(0, -197, 70, 296, 78, 'Next cases', 'The set of questions stays the same for every version, so results can be compared.', 'A fixed, versioned suite, kept apart from the training data');
-  tell(134, ROW, 40, 86, 78, 'Passed cases', 'How many cases in a row this version has passed.', `Release rule: ${RUN} of ${RUN}, a single failure ends the run`);
-  tell(255, ROW, 40, 86, 78, 'State of the gate', 'It says whether the release may go out.', 'In CI this is the exit code: 0 passes, 1 blocks');
-  const gateIs = tell(GATE.x, 14, 43, 20, 94, 'Gate', 'One wrong answer shuts it. It opens again for the next version.', 'A blocking check: no failed case is averaged away');
-  const sledIs = tell(SLED.from, 0, 42, 60, 50, 'The release', 'The new version of the system. Every passed case moves it closer to the gate.', 'It ships only when the whole suite passes');
+  tell(STAR.x, STAR.y + 14, 25, 184, 150, 'Step wheel', 'Advances the line by one case, then holds it while the answers are compared.', 'Geneva wheel, 6 slots: moves for 1/3 of a turn, rests for 2/3');
+  tell(FLYING.x, FLYING.y, 20, 96, 96, 'Flywheel', 'Evens out the shaft speed while the line starts and stops.', 'Geared 1 : 3 to the motor; four turns for every three cases');
+  tell(MAIN.x + 4, MAIN.y + 22, 30, 116, 116, 'Main shaft', 'One turn per test case. It sets the timing for everything else.', 'One shaft carries the drive pin and the cam of the balance');
+  tell(-144, TOP + 4, 58, 210, 66, 'Waiting cases', 'A question with a known answer. Tap one to inject a wrong output.', 'A labeled case: input, expected output, output of the model');
+  tell(0, 16, 44, 116, 128, 'Balance', 'Compares expected and actual output. Level is a match, a tilt is a mismatch.', () => `Scored by exact match: expected ${known(load[judged % CASES]!)}, got ${load[judged % CASES]!.got}`);
+  tell(0, -197, 70, 296, 78, 'Next cases', 'Every version runs the same questions, so results are comparable.', 'A fixed, versioned suite, kept apart from the training data');
+  tell(134, ROW, 40, 86, 78, 'Passed cases', 'Cases this version has passed so far.', `Release rule: ${RUN} of ${RUN}, a single failure ends the run`);
+  tell(255, ROW, 40, 86, 78, 'State of the gate', 'Shows whether the release can ship.', 'In CI this is the exit code: 0 passes, 1 blocks');
+  const gateIs = tell(GATE.x, 14, 43, 20, 94, 'Gate', 'One wrong answer shuts it. It resets for the next version.', 'A blocking check: no failed case is averaged away');
+  const sledIs = tell(SLED.from, 0, 42, 60, 50, 'The release', 'The version under test. Each passed case moves it toward the gate.', 'It ships only when the whole suite passes');
 
   return {
     update(f) {

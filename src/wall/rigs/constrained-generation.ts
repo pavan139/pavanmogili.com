@@ -508,7 +508,7 @@ function build(k: Kit): Rig {
       // (the machine is faster than most can read: it speaks at every second token, and always when the steps are next)
       if (!byHand && open !== 'steps' && (++ago < 2 || script[0] === 'STOP')) return;
       ago = 0;
-      k.say(open === ';' ? 'Now only “;” can follow. It ends the command.' : `Next comes ${ASKED[open]}. The board allows ${may.length ? `${may.join(', ')} or` : 'only'} ${last}.`);
+      k.say(open === ';' ? 'Next token: only “;” is valid here.' : `Next token: ${ASKED[open]}. Valid now: ${may.length ? `${may.join(', ')} or` : 'only'} ${last}.`);
     });
     ready = at + 0.6;
     due = at + (byHand ? PATIENCE : 0);
@@ -550,7 +550,7 @@ function build(k: Kit): Rig {
     if (act) perform(clock, act);
     if (writer.part) return unlock(clock);
     ago = -1;
-    k.say('The program is finished, and the robot can carry it out.');
+    k.say('The program is complete, and every token in it was valid.');
     // it goes back to the start, and the next program begins on its way
     let home = clock + 0.3;
     while (back.length) home = back.pop()!(home) - 0.2;
@@ -633,12 +633,12 @@ function build(k: Kit): Rig {
 
   /** Why a key is locked now. */
   function why(token: string): string {
-    if (!open) return 'every key is locked while one is printed.';
-    if (!TOKENS[open].includes(token)) return `${ASKED[open]} has to come next.`;
-    if (token === 'PICK') return 'no free item lies under the robot.';
-    if (token === 'DROP') return 'the robot holds no item.';
-    if (open === 'item') return 'it is not where the robot could take it.';
-    return 'that leads off the board, or takes too many moves.';
+    if (!open) return 'a token is being written.';
+    if (!TOKENS[open].includes(token)) return `the grammar expects ${ASKED[open]} here.`;
+    if (token === 'PICK') return 'there is no item to pick up here.';
+    if (token === 'DROP') return 'the robot is not holding an item.';
+    if (open === 'item') return 'that item is not available here.';
+    return 'that move leaves the board or exceeds the budget.';
   }
 
   // ------------------------------------------------------------------ what its parts say
@@ -648,14 +648,14 @@ function build(k: Kit): Rig {
     k.tell({ x: (a.x + b.x) / 2, y: a.y - 6, z: a.top + 10, w: b.x - a.x + a.w, h: KEY + 14, name, plain, exact });
   };
   group('command', 'Command', 'What the robot does next: move, pick up, put down or stop.', 'command := MOVE direction steps; | PICK item; | DROP item;');
-  group('direction', 'Direction', 'Which way to move. A way that leads off the board stays locked.', 'direction := N | E | S | W');
-  group(';', 'End sign', 'Every command ends with this sign, so it is the only choice then.', 'program := command{0,8} STOP');
-  group('steps', 'Steps', 'How far to move. Numbers that lead off the board stay locked.', 'steps := 1 | 2 | 3');
+  group('direction', 'Direction', 'Direction of the move. Ones that leave the board stay locked.', 'direction := N | E | S | W');
+  group(';', 'End sign', 'Ends a command, so at that point it is the only valid token.', 'program := command{0,8} STOP');
+  group('steps', 'Steps', 'Length of the move. Values that leave the board stay locked.', 'steps := 1 | 2 | 3');
   group('item', 'Item', 'Which item to pick up or put down.', 'item := a | b | c');
-  k.tell({ x: BOARD[0], y: BOARD[1], z: GROUND, w: 126, h: 126, name: 'Board', plain: 'Where the robot would be by now. Bright cells can be reached next.', exact: '5 by 5 cells. The state decides which tokens are masked.' });
-  k.tell({ x: BOARD[0], y: PURSE.y, z: PURSE.z, w: 126, h: 32, name: 'Moves left', plain: 'How many more cells the robot may move in this program.', exact: `Budget: ${BUDGET} cells in one program` });
-  k.tell({ x: -14, y: TAPE.y, z: TAPE.z, w: 228, h: 34, name: 'Program', plain: 'What has been written so far. It can always be carried out.', exact: 'Legal is not the same as right: the task is checked separately.' });
-  k.tell({ x: 139, y: TAPE.y, z: CRANK.z, w: 74, h: 58, name: 'Printer', plain: 'One turn of the crank prints the chosen token on the tape.', exact: 'Tokens are masked before the choice, not repaired after it.' });
+  k.tell({ x: BOARD[0], y: BOARD[1], z: GROUND, w: 126, h: 126, name: 'Board', plain: 'Position of the robot after the program so far. Bright cells are reachable next.', exact: '5 by 5 cells. The state decides which tokens are masked.' });
+  k.tell({ x: BOARD[0], y: PURSE.y, z: PURSE.z, w: 126, h: 32, name: 'Moves left', plain: 'Cells left in the move budget of this program.', exact: `Budget: ${BUDGET} cells in one program` });
+  k.tell({ x: -14, y: TAPE.y, z: TAPE.z, w: 228, h: 34, name: 'Program', plain: 'The program so far. It is valid at every step.', exact: 'Valid does not mean correct. The task is checked separately.' });
+  k.tell({ x: 139, y: TAPE.y, z: CRANK.z, w: 74, h: 58, name: 'Printer', plain: 'Each turn of the crank writes one token.', exact: 'Tokens are masked before the choice, not repaired after it.' });
 
   // ------------------------------------------------------------------ drawing it
   const target = cells.map(() => 0);
@@ -779,7 +779,7 @@ function build(k: Kit): Rig {
       } else if (i >= 0) {
         give[i] = 1;
         // (once a token is printed, the keys are free again before this line has been read)
-        if (!free[i] || !open) k.say(`“${KEYS[i]!.token}” ${open ? 'is' : 'was'} locked: ${why(KEYS[i]!.token)}`);
+        if (!free[i] || !open) k.say(`“${KEYS[i]!.token}” ${open ? 'is' : 'was'} masked: ${why(KEYS[i]!.token)}`);
       }
       // beside the keys: the next token at once
       else if (waiting < 0 && clock >= ready) choose(next(), true);

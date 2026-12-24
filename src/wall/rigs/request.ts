@@ -382,16 +382,16 @@ async function build(k: Kit): Promise<Rig> {
   const mid = (zone + top) / 2;
   const tall = zone - top - 8 * u;
   const tell = (place: number, name: string, plain: string, exact: string) => k.tell({ x: X(place), y: mid, z: 24 * u, w: 90 * u, h: tall, name, plain, exact });
-  tell(0, 'New requests', 'A new request comes in here with every turn of the main shaft.', 'A cam and a lever move the platform');
-  tell(1, 'Sources', 'Pages that help with the request are found and laid on it.', 'Retrieval: three pages of twelve in this picture');
-  tell(2, 'Model', 'The language model reads the request and its pages, and writes.', `${layers} layers; the pins are feed-forward units of a small model`);
-  tell(3, 'Tools', 'What the model cannot do alone, a tool does: look up, calculate, search.', 'Tool calling: a structured request in, a result back');
-  tell(4, 'Check', 'Nothing goes out before it has been checked.', 'Validation of the output before it is returned');
-  tell(5, 'Answers', 'What arrives here is the answer: the request with all it was given.', 'The bar in front is turned over from Request to Answer');
-  k.tell({ x: (X(0) + X(OUT)) / 2, y: camY, z: 20 * u, w: X(OUT) - X(0) + 80 * u, h: 54 * u, name: 'Cams', plain: 'Six shaped wheels turn together. Four push the tools down, and two move the platforms at the ends.', exact: `11 gears of ${TEETH} teeth; ${((BEAT * PUSH) / PACE).toFixed(1)} s down, ${((BEAT * PUSH) / PACE).toFixed(1)} s up` });
-  k.tell({ x: (X(0) + X(OUT)) / 2, y: barrel.y, z: barrel.z + barrel.r, w: X(OUT) - X(0) + 40 * u, h: barrel.r * 2, name: 'Barrel', plain: 'It turns evenly, and its groove moves all carriers on by one place at a time.', exact: `Barrel cam: one place per turn, still for ${Math.round((1 - MOVE) * 100)}% of it` });
-  k.tell({ x: shaftX, y: motorY, z: shaftZ + 12 * u, w: 28 * u, h: 66 * u, name: 'Motor', plain: 'One motor drives everything here, so nothing can get out of step.', exact: 'One shaft to the cams and to the barrel' });
-  const followed = k.tell({ x: 0, y: 0, z: 60 * u, w: 88 * u, h: 30 * u, name: 'Request', plain: 'The red one is the one to follow. A tap on another one follows that.', exact: 'One request, and the context it collects' });
+  tell(0, 'New requests', 'One new request per turn of the main shaft.', 'A cam and a lever move the platform');
+  tell(1, 'Sources', 'Finds relevant pages and adds them to the request.', 'Retrieval: three pages of twelve in this picture');
+  tell(2, 'Model', 'Reads the request with its pages and generates text.', `${layers} layers; the pins are feed-forward units of a small model`);
+  tell(3, 'Tools', 'Runs what the model cannot do alone, such as a lookup or a calculation.', 'Tool calling: a structured request in, a result back');
+  tell(4, 'Check', 'Last check before the answer goes out.', 'Validation of the output before it is returned');
+  tell(5, 'Answers', 'The finished answer, with everything collected on the way.', 'The bar in front is turned over from Request to Answer');
+  k.tell({ x: (X(0) + X(OUT)) / 2, y: camY, z: 20 * u, w: X(OUT) - X(0) + 80 * u, h: 54 * u, name: 'Cams', plain: 'Six cams that turn together. Four press the tools down, and two move the end platforms.', exact: `11 gears of ${TEETH} teeth; ${((BEAT * PUSH) / PACE).toFixed(1)} s down, ${((BEAT * PUSH) / PACE).toFixed(1)} s up` });
+  k.tell({ x: (X(0) + X(OUT)) / 2, y: barrel.y, z: barrel.z + barrel.r, w: X(OUT) - X(0) + 40 * u, h: barrel.r * 2, name: 'Barrel', plain: 'Its groove moves all carriers forward by one station per turn.', exact: `Barrel cam: one place per turn, still for ${Math.round((1 - MOVE) * 100)}% of it` });
+  k.tell({ x: shaftX, y: motorY, z: shaftZ + 12 * u, w: 28 * u, h: 66 * u, name: 'Motor', plain: 'One motor for everything, so all stations stay in sync.', exact: 'One shaft to the cams and to the barrel' });
+  const followed = k.tell({ x: 0, y: 0, z: 60 * u, w: 88 * u, h: 30 * u, name: 'Request', plain: 'The red one is highlighted. Tap another to follow that one.', exact: 'One request, and the context it collects' });
 
   /** Which numbers a carrier is given when it comes in. */
   function enter(c: number): void {
@@ -541,12 +541,12 @@ async function build(k: Kit): Promise<Rig> {
   }
   set(PLACES + start);
   const LINES = [
-    'A request comes in at the left. Follow the red one.',
-    'Pages from the sources are laid on the request.',
-    'The model reads them and writes its first words.',
-    'A tool adds its result.',
-    'A check holds everything together before it goes out.',
-    'The request goes out as an answer.',
+    'New request from the left, marked in red.',
+    'Retrieval adds source pages to the context.',
+    'The model reads the context and starts generating.',
+    'A tool call returns its result.',
+    'The output is validated before it is returned.',
+    'The answer is returned.',
   ];
   /** seconds that a line stands at least, so that the first one can be read too */
   const STAND = 2.3;

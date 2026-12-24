@@ -302,14 +302,14 @@ function build(k: Kit): Rig {
 
   // ------------------------------------------------------------------ what its parts say
   const rowsH = rowTop(0) - rowTop(ROWS - 1);
-  k.tell({ x: sheet.x, y: sheet.y, z: face + sheet.t, w: sheet.w, h: sheet.h, name: 'Phone request', plain: 'An assistant asks for access, and a partner decides with this switch.', exact: 'Each assistant connects through OAuth' });
-  k.tell({ x: small ? phone.x - 64 : wireX, y: (start + end) / 2, z: 22, w: small ? 30 : 26, h: small ? 24 : end - start, name: 'Cable', plain: 'It carries the approval from the phone to the panel. It turns red as the signal passes.', exact: 'A wire in a sleeve (a Bowden cable)' });
-  k.tell({ x: crank.x, y: (rowTop(0) + rowTop(ROWS - 1)) / 2 + gateY, z: bed + 12, w: small ? 14 : 24, h: rowsH + (small ? 20 : 36), name: 'Tie rod', plain: 'The crank at its top moves it sideways, and all four gates move with it.', exact: 'One approval opens the way for all 32 tools' });
-  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + gateY, z: frontZ, w: bedW, h: row.gate + (small ? 6 : 8), name: 'Gate', plain: 'A steel bar with gaps. Closed, it stands between the plugs and their sockets.', exact: 'No tool answers before the connection is approved' });
-  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + restY + row.lift / 2 - row.h / 2, z: frontZ, w: bedW, h: row.h + row.lift, name: 'Plugs', plain: 'Each plug is one tool that the assistant can use once it is connected.', exact: '32 tools on a Model Context Protocol (MCP) server' });
-  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + camY, z: barZ, w: bedW, h: row.disk * 2 + 4, name: 'Cams and rods', plain: 'The rods never stand still. A clutch joins each cam to them for half a turn, and the cam lifts its plug.', exact: 'Cranks in parallel, each with a half-turn clutch that slips at a shut gate' });
-  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'It turns one crank all the time, and the rods turn the others.', exact: 'One motor and 36 cranks' });
-  k.tell({ x: right - (small ? 51 : 79), y: headY, z: bed + 26, w: small ? 62 : 84, h: small ? 18 : 24, name: 'Counter', plain: 'How many of the tools are connected now.', exact: 'One approval covers all 32' });
+  k.tell({ x: sheet.x, y: sheet.y, z: face + sheet.t, w: sheet.w, h: sheet.h, name: 'Phone request', plain: 'An assistant requests access, and a partner approves or declines here.', exact: 'Each assistant connects through OAuth' });
+  k.tell({ x: small ? phone.x - 64 : wireX, y: (start + end) / 2, z: 22, w: small ? 30 : 26, h: small ? 24 : end - start, name: 'Cable', plain: 'Carries the approval from the phone to the panel. It turns red as the signal passes.', exact: 'A wire in a sleeve (a Bowden cable)' });
+  k.tell({ x: crank.x, y: (rowTop(0) + rowTop(ROWS - 1)) / 2 + gateY, z: bed + 12, w: small ? 14 : 24, h: rowsH + (small ? 20 : 36), name: 'Tie rod', plain: 'Moves sideways and opens all four gates together.', exact: 'One approval opens the way for all 32 tools' });
+  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + gateY, z: frontZ, w: bedW, h: row.gate + (small ? 6 : 8), name: 'Gate', plain: 'A steel bar that blocks the sockets until access is approved.', exact: 'No tool answers before the connection is approved' });
+  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + restY + row.lift / 2 - row.h / 2, z: frontZ, w: bedW, h: row.h + row.lift, name: 'Plugs', plain: 'One plug per tool. The assistant can use it once it is connected.', exact: '32 tools on a Model Context Protocol (MCP) server' });
+  for (let r = 0; r < ROWS; r++) k.tell({ x: bedX, y: rowTop(r) + camY, z: barZ, w: bedW, h: row.disk * 2 + 4, name: 'Cams and rods', plain: 'The rods run continuously. A clutch couples each cam for half a turn to lift its plug.', exact: 'Cranks in parallel, each with a half-turn clutch that slips at a shut gate' });
+  k.tell({ x: lastX, y: motor.y, z: barZ, w: motor.w, h: motor.w, name: 'Motor', plain: 'Drives one crank, and the rods drive the others.', exact: 'One motor and 36 cranks' });
+  k.tell({ x: right - (small ? 51 : 79), y: headY, z: bed + 26, w: small ? 62 : 84, h: small ? 18 : 24, name: 'Counter', plain: 'Number of tools connected right now.', exact: 'One approval covers all 32' });
 
   // ------------------------------------------------------------------ its state
   let on = false;
@@ -433,9 +433,9 @@ function build(k: Kit): Rig {
     }
     count.show(0, CONNECTED[connected]!).step(dt, all);
 
-    if (on) k.say(connected === TOOLS ? 'All 32 tools are connected, because a partner said yes.' : 'A partner allows it on the phone. The gates open, and the tools connect.');
-    else if (lever.to || open > 0.3) k.say('The switch is off again. The plugs come out, and the gates shut.');
-    else k.say(all ? 'An assistant asks for access. The gates are shut.' : 'Without approval, the plugs stop at the gates.');
+    if (on) k.say(connected === TOOLS ? 'Approved: all 32 tools are connected.' : 'A partner approves on the phone, and the tools connect.');
+    else if (lever.to || open > 0.3) k.say('Access is revoked, and the tools disconnect.');
+    else k.say(all ? 'An assistant requests access. No tool is connected yet.' : 'Not approved yet, so no tool can connect.');
   }
 
   let first = true;
