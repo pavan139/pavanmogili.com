@@ -1,11 +1,13 @@
 /**
- * Every word, number and link on the site lives in this file, except the text of the tour's
- * stops, which is in src/tour.ts (it is only needed once the tabletop is open, so it is kept
- * out of what every visitor downloads first).
+ * Most of the words, numbers and links on the site.
  *
- * Edit text here and run `npm run build`. The build renders this file into the static
- * HTML (so crawlers and no-JS visitors see everything), and the tabletop's placards and
- * cards read the same values at runtime.
+ * Edit text here and run `npm run build`. The build renders this file into the static HTML, so
+ * search engines and visitors without JavaScript see everything. The 3D instruments read their
+ * numbers and names from here too, or from the files the projects published.
+ *
+ * What is not here: headings and the PlanDesk cases are in src/page/render.ts, the messages of
+ * the search in src/page/search/ui.ts, the words printed on an instrument in its own file in
+ * src/wall/rigs/, and the page that compares the PlanDesk runs in public/plandesk/.
  *
  * Rules the copy follows (keep them when editing; tests/lint checks most of them):
  *  - Every number keeps its denominator and the caveat that came with it.
@@ -13,7 +15,7 @@
  *  - One Fidelity job title: Senior Data Scientist. "Applied AI Engineer" is the headline.
  *  - No phone number, no home city.
  *  - Use Pavan's voice to describe his work and plain language to explain the systems.
- *    Recorded examples and example queries are quoted as they are.
+ *    Saved answers and example queries are quoted as they are.
  *  - American spelling.
  */
 
@@ -42,10 +44,11 @@ export const site = {
     'Projects by Pavan Reddy Mogili on retrieval, LLM evaluation, and AI agents, most with public code.',
   ogImage: 'https://pavanmogili.com/og.png',
   ogImageAlt:
-    'Pavan Reddy Mogili, Applied AI Engineer. A tabletop drawing of an LLM system.',
-  updated: '2026-12-09',
-  updatedLabel: 'December 9, 2026',
-  themeColor: '#f3f3f3',
+    'Pavan Reddy Mogili, Applied AI Engineer. The name in solid letters beside a machine that shows a small language model at work.',
+  updated: '2026-12-23',
+  updatedLabel: 'December 23, 2026',
+  /** The browser's own bar: the wall (--wall in page.css). */
+  themeColor: '#1b1c1f',
 };
 
 export const person = {
@@ -55,7 +58,7 @@ export const person = {
   role: 'Applied AI Engineer',
   jobTitle: 'Senior Data Scientist',
   employer: 'Fidelity Investments',
-  /** The head of the one-page view: one short statement, and what it covers. */
+  /** The text beside the name on the first screen: one short statement, and what it covers. */
   summary: 'I build and test applications that use language models.',
   lede: 'I work on retrieval, LLM evaluation, and what happens when an agent’s tool call fails.',
   openTo: 'I’m open to roles in applied AI, LLM platforms, and ML infrastructure.',
@@ -64,9 +67,9 @@ export const person = {
     github: 'https://github.com/pavan139',
     linkedin: 'https://www.linkedin.com/in/pavan-reddy-mogili/',
   },
-  /** Public GitHub avatar, copied into public/ at build time. */
-  photo: 'pavan-reddy-mogili.jpg',
-  photoAlt: 'Portrait of Pavan Reddy Mogili',
+  /** In public/, as .png and as .webp: the profile picture on GitHub. After a change, run scripts/portrait.py. */
+  photo: 'pavan-reddy-mogili.png',
+  photoAlt: 'Pixel-art portrait of Pavan Reddy Mogili, smiling, in a dark hoodie, with headphones around the neck',
   knowsAbout: [
     'Large language models',
     'Retrieval-augmented generation',
@@ -79,42 +82,140 @@ export const person = {
 };
 
 // ---------------------------------------------------------------------------------------
-// The first screen. It is read in a few seconds by someone deciding whether to keep reading,
-// so it says who, what the work is, and where he works now, before anything about the table.
+// The first screen's instrument: a small language model, running in the page (src/lm)
 // ---------------------------------------------------------------------------------------
 
-export const pitch = {
-  line: 'I build and test the parts of an LLM app around the model: search, answer checks, and limits on tool use.',
-  now: 'Senior Data Scientist at Fidelity Investments. M.S. in Data Science, Northeastern University.',
-  enter: 'Start the tour',
-  pageView: 'One page',
-};
-
-/** The tabletop illustration and optional tour on the one-page view. */
-export const plate = {
-  alt: 'A tabletop model of an LLM system, with a track that runs past retrieval, inference, tool permissions, and evaluation.',
-  caption: 'The tabletop follows one question through an LLM system, from finding sources to checking the answer.',
-  open: 'Open the 3D tour',
+export const model = {
+  alt: 'A language model built as a machine. Four consoles of keys, one for each layer, show its attention, a column of drums shows the likeliest next tokens, and a belt carries the text it writes.',
+  /** {params} and {terms} are filled in from the trained model and the list below */
+  caption:
+    'This language model has {params} weights and runs in the browser. It guesses each next word from the words before it. Above temperature 0 it makes things up.',
+  /** what is printed on the instrument */
+  attention: 'attention: which earlier words matter',
+  forward: 'feed-forward',
+  comes: 'What comes next',
+  sofar: 'The text so far',
+  point: 'point at any part',
+  tap: 'tap any part',
+  /**
+   * What each part says when somebody points at it: its name, what it does in words anybody
+   * knows, and then the terms and numbers. The braces are filled in from the running model.
+   */
+  tells: {
+    wires: {
+      name: 'The wires',
+      plain: 'They carry the newest word up from layer to layer. Each layer reads them and adds what it found.',
+      exact: 'The residual stream, {dim} numbers wide.',
+    },
+    reader: { name: 'The reading head', plain: 'Each new word is read here and sent up the wires to the four layers.', exact: '' },
+    next: {
+      name: 'What comes next',
+      plain: 'The model scores every piece of text it knows. The likeliest ones are shown here, and a press on one of them makes the model say it.',
+      exact: 'A softmax over {vocab} tokens.',
+    },
+    head: {
+      name: 'Layer {layer}, attention head {head}',
+      plain: 'Each row is a word, and each key in it is an earlier word. The taller the key, the more the word draws on it.',
+      exact: 'Here {newest} looks most at {other}, with {share} of its attention.',
+    },
+    key: { name: '{one} looks at {other}', plain: 'It gives that word {share} of its attention.', exact: 'Layer {layer}, attention head {head}.' },
+    units: {
+      name: 'Layer {layer}, feed-forward',
+      plain: 'After looking back, the layer works on the newest word by itself. The pins that rise are the units that respond to it.',
+      exact: '{ff} units in each layer.',
+    },
+    candidate: {
+      plain: 'The model gives it a chance of {share} to come next. A press makes the model say it.',
+      only: 'The model gives it a chance of {share} to come next.',
+      exact: 'Rank {rank} of {vocab} tokens, at temperature {heat}.',
+    },
+    token: {
+      newest: 'This is the newest piece of the text. The earlier ones it draws on most stand up in red.',
+      given: 'This piece was given to the model. The keys in its color show where later words looked back at it.',
+      own: 'The model wrote this piece itself. The ones it draws on most stand up in red.',
+      exact: 'Token {place} of the text.',
+    },
+  },
+  pause: 'Pause',
+  resume: 'Resume',
+  next: 'Next term',
+  temperature: 'Temperature',
+  /** said to screen readers when the key above was pressed */
+  now: 'The model is writing the definition of {term}.',
 };
 
 // ---------------------------------------------------------------------------------------
-// What a visitor learns. One concept per stop of the tour: the term an engineer would use,
-// and one sentence anyone can follow. The tour shows them at their stops (by id), and the
-// one-page view lists them all. Keep each plain line free of jargon the line does not explain.
+// The other instruments (src/wall/rigs). `alt` says what stands there, for anyone who cannot
+// see it; `caption` says how to read it, not what the text beside it says already. Each lab has
+// its own line under `shows`. {passages} is filled in from the search index.
+// ---------------------------------------------------------------------------------------
+
+export interface Instrument {
+  alt: string;
+  caption: string;
+}
+
+export const instruments = {
+  plandesk: {
+    alt: 'Three IRS publications on a rack, each in its 2024 and 2025 edition. The cited page stands out of its book, and a row of letter keys compares the quote with the page.',
+    caption: 'The rack replays the test cases listed below. The year in the question lifts the matching editions, or all six when no year is named. A fetcher pulls out each cited page, and the quote is checked against it letter by letter.',
+  },
+  lineages: {
+    alt: 'A tray holding 1,151 balls, one for each leaderboard entry, with 332 of them in red. A caliper under it opens from 1.4 to 2.0.',
+    caption: 'Each ball is one leaderboard entry: red for the largest family, bright steel for the other 126, and gunmetal for entries with no family label. The caliper shows how many times as large the standard errors of item-rest correlations are once entries are grouped by family.',
+  },
+  turtledove: {
+    alt: 'A phone next to a panel with 32 sockets. The panel stays locked until the approval switch on the phone is thrown.',
+    caption: 'Steel gates keep the 32 sockets closed until the request on the phone is allowed. Then a motor turns the cams, and the plugs go in one after another.',
+  },
+  request: {
+    alt: 'A line of carriers under a row of cams. It takes one request past the sources, the model, the tools, and the final check.',
+    caption: 'The red carrier is one request. Each stop adds something to it, and what it carries at the end is the answer.',
+  },
+  retrieval: {
+    alt: 'Small spheres on steel stems, one for each passage, with rods joining a red question to the passages nearest to it.',
+    caption: 'Each sphere is a passage from the project READMEs, placed by its embedding. The less similar it is to the question, the darker it goes, and rods join the question to the five nearest.',
+  },
+  inference: {
+    alt: 'A press that checks four drafted word tiles at once and lets the accepted ones through to a tape.',
+    caption: 'The press is the language model from the first screen. It checks four drafted tokens in one stroke, keeps the ones it would have written, and replaces the first one it would not.',
+  },
+  agents: {
+    alt: 'Two pin tumbler locks, cut open, and a key with a red bow. The key opens the lock it was cut for, a fixed number of times.',
+    caption: 'The cuts on the key fit the lock of note a and no other. A counter shows the uses left, and a raised tab marks each request number that has been used.',
+  },
+  evaluation: {
+    alt: 'Test cases passing under a balance, with a gate that drops when an answer is wrong.',
+    caption: 'Each tile is a test case with a known answer. One wrong answer drops the gate and sends the release back, and the next version starts again at the first case.',
+  },
+  product: {
+    alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
+    caption: 'One standard plug fits every app. The connection carries no requests until a person closes the switch.',
+  },
+  passages: {
+    alt: 'A wall of {passages} tiles, one for each passage the search reads. Matching passages stand out in red.',
+    caption: 'Each tile is one of the {passages} passages the search reads. The better a passage matches, the higher its tile rises, and the quoted ones turn red.',
+  },
+} satisfies Record<string, Instrument>;
+
+/** The rail under the contact section. It is only there when the page is drawn in 3D. */
+export const closing: Instrument = {
+  alt: 'The first sentence of this page on a rail, cut into the tokens its language model reads. An end token stops against a buffer.',
+  caption: 'A language model writes an end token when its text is complete.',
+};
+
+// ---------------------------------------------------------------------------------------
+// What a visitor learns: the term an engineer would use, and one or two sentences anyone can
+// follow. Keep each plain line free of jargon the line does not explain. The language model on
+// the first screen is trained on these lines: after changing one, run scripts/site_lm/train.py.
 // ---------------------------------------------------------------------------------------
 
 export interface Concept {
-  /** the stop that teaches it (src/run/beats.ts) */
   id: string;
   part: string;
   term: string;
   plain: string;
 }
-
-export const conceptsIntro = {
-  title: 'How LLM applications work',
-  text: 'Short explanations of retrieval, inference, tool use, and evaluation, in the order they appear in the tour.',
-};
 
 export const concepts: Concept[] = [
   {
@@ -187,7 +288,7 @@ export const concepts: Concept[] = [
     id: 'spec-bonus',
     part: 'Inference',
     term: 'Exact sampling',
-    plain: 'The method preserves the larger model’s distribution over possible outputs while reducing how many passes it needs.',
+    plain: 'Exact sampling accepts and replaces drafts by a rule that leaves every possible text as likely as if the larger model had written it alone.',
   },
   {
     id: 'cap-issue',
@@ -199,7 +300,7 @@ export const concepts: Concept[] = [
     id: 'cap-door',
     part: 'Agents and tools',
     term: 'Capability tokens (least privilege)',
-    plain: 'In this demo, a signed token lets an agent use one resource a limited number of times. The tool rejects a replayed request and any request for a different resource.',
+    plain: 'A capability token is a signed permission to use one resource a limited number of times. The tool rejects a replayed request and any request for a different resource.',
   },
   {
     id: 'agent-loop',
@@ -252,94 +353,6 @@ export const concepts: Concept[] = [
 ];
 
 // ---------------------------------------------------------------------------------------
-// The layers of the system, which group the labs
-// ---------------------------------------------------------------------------------------
-
-export type LayerId = 'retrieval' | 'guardrails' | 'runtime' | 'serving' | 'data' | 'evals';
-
-export interface Layer {
-  id: LayerId;
-  name: string;
-  /** what the layer is for */
-  job: string;
-}
-
-export const layers: Layer[] = [
-  { id: 'retrieval', name: 'Retrieval', job: 'Finds the sources the model reads.' },
-  { id: 'guardrails', name: 'Guardrails', job: 'Checks tool permissions and verifies quotations.' },
-  { id: 'runtime', name: 'Runtime', job: 'Recovers after a crash without repeating work.' },
-  { id: 'serving', name: 'Serving', job: 'Queues requests and sends them to the model in batches.' },
-  { id: 'data', name: 'Data', job: 'Tracks when events happened and when the system learned about them.' },
-  { id: 'evals', name: 'Evals', job: 'Tests whether changes break expected behavior.' },
-];
-
-// ---------------------------------------------------------------------------------------
-// Failures, each handled by one layer (listed with that layer's labs)
-// ---------------------------------------------------------------------------------------
-
-export interface Failure {
-  name: string;
-  layer: LayerId;
-  /** what the layer does with it */
-  caught: string;
-}
-
-export const failures: Failure[] = [
-  {
-    name: 'Prompt injection',
-    layer: 'guardrails',
-    caught: 'Text the agent reads tells it to write to private notes. The tool denies the write because the agent has no permission for those notes.',
-  },
-  {
-    name: 'Fabricated quote',
-    layer: 'guardrails',
-    caught: 'PlanDesk checks each quotation against the cited passage and declines to answer if none match.',
-  },
-  {
-    name: 'Stale fact',
-    layer: 'retrieval',
-    caught: 'For a question about February 15, the lookup uses the record as it was known that day. A later correction stays in the history.',
-  },
-  {
-    name: 'Out-of-scope question',
-    layer: 'retrieval',
-    caught: 'PlanDesk declines a question about 2030 because the 2024 and 2025 publications do not give that year’s limit.',
-  },
-  {
-    name: 'Lost acknowledgment',
-    layer: 'runtime',
-    caught: 'The receiver matches the retried message to the credit it already recorded and skips the duplicate.',
-  },
-  {
-    name: 'Traffic spike',
-    layer: 'serving',
-    caught: 'The gateway accounts for deadlines and gives clients a fair turn as it groups requests into batches. In the saved run, 128 requests took 16 backend calls.',
-  },
-  {
-    name: 'Network partition',
-    layer: 'serving',
-    caught: 'A write that only reaches a minority of nodes never becomes a committed entry.',
-  },
-  {
-    name: 'Future data leak',
-    layer: 'data',
-    caught:
-      'The feature store leaves out a purchase that was recorded after the decision it would feed. Its cutoff accounts for when the event happened, when it was observed, and which import contained it.',
-  },
-  {
-    name: 'Bad release',
-    layer: 'evals',
-    caught: 'The release check exits with status 1. A failed or missing case blocks the release.',
-  },
-  {
-    name: 'Related leaderboard models',
-    layer: 'evals',
-    caught:
-      'Grouping related models by family made the standard errors of item-rest correlations 1.4 to 2.0 times as large as treating each model as independent.',
-  },
-];
-
-// ---------------------------------------------------------------------------------------
 // Selected work
 // ---------------------------------------------------------------------------------------
 
@@ -351,11 +364,11 @@ export const plandesk = {
     'I built PlanDesk to answer questions about U.S. retirement-plan rules. It looks up archived IRS publications for the year in the question and checks each quote against the original text.',
   points: [
     'PlanDesk searches the relevant editions of IRS Publications 590-A, 590-B, and 560. It ranks the passages by combining BM25 keyword search and embeddings with reciprocal rank fusion.',
-    'PlanDesk checks each quotation word for word against the cited passage. It declines to answer if none match.',
+    'A quote has to match the cited passage word for word, or it is thrown out. When no quote is left, PlanDesk declines to answer.',
     'The evaluation uses 42 questions written by hand during development, with no held-out test set. Code scores the answers using fixed rules.',
   ],
   result:
-    'With GPT-5.4-mini, PlanDesk answered 34 of the 35 answerable questions correctly and declined all 7 questions the publications don’t cover.',
+    'In a test of 42 questions with GPT-5.4-mini, PlanDesk answered 34 of the 35 answerable ones correctly and declined all 7 that the publications don’t cover.',
   contrast:
     'A simpler RAG setup without the year filter or the quote check scored the same on this set. Without any IRS sources, the same model answered 33 of 35 correctly, but it also answered 3 of the 7 out-of-scope questions with no source to check.',
   replayReport: 'https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md',
@@ -370,14 +383,14 @@ export const lineages = {
   notebook: 'https://colab.research.google.com/github/pavan139/count-lineages/blob/main/notebooks/figure2-coverage.ipynb',
   release: 'https://github.com/pavan139/count-lineages/releases/tag/modelkin-v0.1.0',
   summary:
-    'Many entries on an LLM leaderboard share a base model. I studied how that changes estimates of question difficulty and built modelkin to account for model families.',
-  panelCaption: 'In that archive, 332 of the 1,151 entries (29%) came from one model family.',
+    'Many entries on an LLM leaderboard share a base model. I studied how that changes estimates of question difficulty and built modelkin, a Python tool that accounts for model families.',
+  archive: 'In an archive of the Open LLM Leaderboard, 332 of the 1,151 entries (29%) came from one model family.',
   findings: [
-    'In a simulation based on an archive of 1,151 Open LLM Leaderboard entries, 95% confidence intervals for question difficulty contained the true value only 28 to 37% of the time when every model was treated as independent.',
-    'Accounting for model families made the standard errors of item-rest correlations 1.4 to 2.0 times as large as treating each model as independent.',
+    'In a simulation based on the same archive, 95% confidence intervals for question difficulty contained the true value only 28 to 37% of the time when every model was treated as independent.',
+    'Item-rest correlations are a common check for flawed questions. With models grouped by family, their standard errors are 1.4 to 2.0 times as large as when every model counts on its own.',
     'Accounting for model families did not improve the ranking of flawed benchmark questions compared with the usual screening method.',
   ],
-  status: 'The research draft, code, and data are public. The draft has not been peer reviewed.',
+  status: 'The paper, code, and data are public. The paper has not been peer reviewed.',
 };
 
 export const turtledove = {
@@ -395,166 +408,236 @@ export const turtledove = {
 };
 
 // ---------------------------------------------------------------------------------------
-// The labs, grouped by layer (and one group on the model itself)
+// More projects: one topic after another, in the order in which an LLM application handles a
+// request. A topic has a large instrument that shows its idea, the terms that belong to it (from
+// `concepts` above), and the labs, each with an instrument of its own.
 // ---------------------------------------------------------------------------------------
 
 export interface Lab {
   repo: string;
+  /** what goes wrong without it, in words anybody knows */
+  problem: string;
   what: string;
+  /** what the lab's instrument shows, as a caption */
+  shows: string;
   /** A verified result, with its caveat. Empty when there is no number worth quoting. */
   result?: string;
 }
 
-export interface LabGroup {
-  layer: LayerId | 'model';
+export interface Topic {
+  id: string;
   title: string;
-  note: string;
+  /** what the topic is about, for somebody who has never heard of it */
+  lead: string;
+  /** the instruments that show its idea, each with what is said beside it (the first has the lead) */
+  shows: readonly { rig: keyof typeof instruments; text?: string }[];
+  /** the parts of `concepts` that are explained here */
+  parts: readonly string[];
+  /** the selected work that is built this way: what the link says, where it goes, and the rest of the sentence */
+  used?: readonly [says: string, to: string, rest: string];
   labs: Lab[];
 }
 
-export const labsIntro = {
-  title: 'Labs',
-  text: 'I built these smaller projects to work through one problem at a time, such as a search that returns outdated facts or a tool action that runs twice. A few are about infrastructure, including data pipelines, Raft, and a SQL engine. They use synthetic data and fixed scenarios, and each number comes from the test described with it.',
+export const more = {
+  title: 'More projects',
+  text: 'I built these smaller projects to work through one problem at a time. They follow a request through an LLM application, which finds sources, runs the model, calls tools, and checks the result. The last group is about the data and the servers underneath.',
+  note: 'The projects use synthetic data and fixed scenarios, and each number comes from the test described with it.',
+  /** added when the page is drawn in 3D */
+  solid: 'Point at any part of a machine, or tap it, and the line below says what it is.',
+  /** the fold with the definitions of a topic */
+  terms: 'Terms in plain words',
 };
 
-export const labGroups: LabGroup[] = [
+export const topics: Topic[] = [
   {
-    layer: 'retrieval',
+    id: 'retrieval',
     title: 'Retrieval',
-    note: 'Finds the sources the model reads.',
+    lead: 'A language model has not read private documents or anything written after its training. Retrieval finds the passages that matter and hands them to the model with the question.',
+    shows: [{ rig: 'retrieval' }],
+    parts: ['Retrieval'],
+    used: ['PlanDesk', '#plandesk-title', 'answers questions this way.'],
     labs: [
       {
         repo: 'temporal-rag',
-        what: 'It searches facts by when they applied and when they were recorded, cites the matching records, and can decline to return a result.',
+        problem: 'Facts get corrected, and some questions are about what was known on a past date.',
+        shows: 'The same question is asked twice, as known in February and as known in March. The correction lies on top of the record it corrects.',
+        what: 'A retriever that finds what applied on one date as it was known on another, and cites the records it used. When records conflict, it declines to answer.',
         result: 'It found the exact sources in 19 of 19 tests on synthetic facts. Keyword search that favored recent results found 11 of 19.',
       },
       {
         repo: 'hard-negative-retrieval',
-        what: 'It trains embeddings against plausible but irrelevant matches, then compares a MaxSim-based index with exhaustive search.',
+        problem: 'The wrong document can look almost like the right one.',
+        shows: 'The 96 documents lie in 8 clusters. Each probe opens one more cluster to the search.',
+        what: 'Embeddings trained against plausible but irrelevant matches, and a MaxSim index measured against exhaustive search.',
         result:
-          'On a 96-document test corpus, recall@5 against exhaustive search rose from 0.74 with one probe to 1.00 with eight probes, which search every cluster. Exhaustive search itself ranked the right document first for 74 of 128 queries.',
+          'On a 96-document test corpus, recall@5 against exhaustive search rose from 0.74 with one probe and 16 candidates to 1.00 with eight probes and 96 candidates, which search every cluster. Exhaustive search itself ranked the right document first for 74 of 128 queries.',
       },
     ],
   },
   {
-    layer: 'guardrails',
-    title: 'Guardrails',
-    note: 'Checks what an agent is allowed to do.',
-    labs: [
-      {
-        repo: 'capability-guard',
-        what: 'It uses HMAC-signed tokens to limit what an agent’s tool calls can do. Permissions can be narrowed or revoked, and tokens have quotas and replay protection.',
-        result: 'It passed all 17 of its adversarial tests.',
-      },
-    ],
-  },
-  {
-    layer: 'runtime',
-    title: 'Runtime',
-    note: 'Handles failures partway through an operation.',
-    labs: [
-      {
-        repo: 'resilient-agent-runtime',
-        what: 'It uses a transactional outbox and inbox to recover after a crash, and it checks message contents before ignoring a retry.',
-        result: 'It passed 12 of 12 defined failure cases, including one where the process exits right after the receiver commits.',
-      },
-      {
-        repo: 'agent-arena',
-        what: 'It tests planning agents that use typed tools and update a route with D* Lite, with repeated breadth-first search as the reference.',
-      },
-    ],
-  },
-  {
-    layer: 'serving',
-    title: 'Serving',
-    note: 'Manages traffic on its way to the model.',
-    labs: [
-      {
-        repo: 'servegate',
-        what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
-        result: 'In the saved run, batching cut backend calls from 128 to 16.',
-      },
-      {
-        repo: 'quorum-lab',
-        what: 'It tests Raft during network splits and restarts and checks the committed entries for consistency.',
-      },
-      {
-        repo: 'model-ledger',
-        what: 'A model registry that tracks each artifact by its contents, records lineage, and supports compare-and-swap promotions and rollback.',
-      },
-    ],
-  },
-  {
-    layer: 'data',
-    title: 'Data',
-    note: 'Keeps training and serving data consistent over time.',
-    labs: [
-      { repo: 'chronofeature', what: 'A point-in-time feature store that uses only data available at the training cutoff.' },
-      { repo: 'incremental-lakehouse', what: 'It captures database changes, sets aside records that break the schema, and publishes updates atomically.' },
-      { repo: 'eventflow', what: 'It processes events by when they happened, handles late corrections, and skips duplicates during replay.' },
-      { repo: 'query-forge', what: 'A small SQL engine with a join optimizer, checked against SQLite.' },
-    ],
-  },
-  {
-    layer: 'evals',
-    title: 'Evals',
-    note: 'Checks agent behavior before a release.',
-    labs: [
-      {
-        repo: 'agent-regression',
-        what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
-        result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
-      },
-      { repo: 'drift-sentinel', what: 'It tracks drift as new data arrives, handles delayed labels, and manages alerts as conditions change.' },
-      {
-        repo: 'tool-calling-lab',
-        what: 'It scores tool calls by running them, then uses the results to prepare data for LoRA supervised fine-tuning and direct preference optimization (DPO).',
-      },
-    ],
-  },
-  {
-    layer: 'model',
-    title: 'Model behavior',
-    note: 'How the model samples, what it is allowed to output, and which model answers.',
+    id: 'inference',
+    title: 'Inference',
+    lead: 'Inference means running a trained model. It writes one token at a time, a token being a word or a piece of one, so the work is about speed, about what it may write next, and about which model to run.',
+    shows: [{ rig: 'inference' }],
+    parts: ['Inference'],
     labs: [
       {
         repo: 'speculative-decoding',
-        what: 'It checks that draft-and-verify sampling preserves the target distribution by listing every possible outcome.',
+        problem: 'A large model is slow because it runs once for every token.',
+        shows: 'Each token has two probabilities: q from the draft model and p from the target model. A draft is accepted with probability min(1, p/q). After a rejection, a token is drawn from where p is larger than q.',
+        what: 'Draft-and-verify sampling, checked against the exact target distribution by listing every possible outcome.',
         result: 'In one CPU test with tiny untrained models, it was about 1.9 times as fast as ordinary cached decoding. Timing varies by machine.',
       },
       {
         repo: 'constrained-generation',
-        what: 'It restricts which tokens can come next based on a grammar and the current state, and it checks syntax and meaning separately.',
+        problem: 'A model can write a program that breaks the grammar or the rules of the board.',
+        shows: 'A program for a robot is written one token at a time. The grammar and the robot’s place on the board decide which keys may come next, and the others stay locked.',
+        what: 'A decoder that allows only the tokens that the grammar and the current state permit. Syntax and meaning are checked separately, because a valid program can still do the wrong thing.',
       },
       {
         repo: 'model-router',
-        what: 'It learns when to choose a cheaper or stronger model under a budget and calibrates that choice on held-out data.',
-        result: 'On 36 test cases with simulated responses and costs, at a budget of 180 units it solved 25 (24 to 27 across five arrival orders), and always using the large model solved 23. At a budget of 40 it solved 5 to 8, and always using the small model solved 8 to 12.',
+        problem: 'A large model costs more, and many questions do not need it.',
+        shows: 'Each question goes to the small or the large model, and the cost comes out of a budget of 180 units. The trays compare the router with always using one of the two. The order and the split are an example.',
+        what: 'A router that learns when the small model is good enough and when to pay for the large one, within a budget. Its threshold is set on held-out data.',
+        result: 'On 36 test cases with simulated responses and costs, it solved 25 with a budget of 180 units, and always using the large model solved 23. Over five arrival orders it solved 24 to 27. With only 40 units it did worse than always using the small model: 5 to 8 solved against 8 to 12.',
+      },
+      {
+        repo: 'servegate',
+        problem: 'Many requests arrive at the same moment.',
+        shows: 'Each pair of tubes is one tenant. The shaft takes their requests in turn and sends eight at a time to the model, as one call.',
+        what: 'A model gateway that batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
+        result: 'In the saved run, batches of eight cut backend calls from 128 to 16. The test counts calls only. The batched version took longer in that run, and the order can flip between runs.',
       },
       {
         repo: 'pixel-to-program',
+        problem: 'An image does not say how it was drawn.',
+        shows: 'A program is read back one instruction at a time and redraws the 32 by 32 image.',
         what: 'An encoder-decoder reads an image and writes a program to recreate it. Running the program shows how well it matched.',
+      },
+    ],
+  },
+  {
+    id: 'agents',
+    title: 'Agents and tools',
+    lead: 'An agent is a model that can act: it asks an application to search, send, or change something. Each request needs a limit, because text the model reads can mislead it.',
+    shows: [
+      { rig: 'agents' },
+      { rig: 'product', text: 'Model Context Protocol (MCP) gives an assistant one standard way to find and call the tools of an app, and a person approves the connection first.' },
+    ],
+    parts: ['Agents and tools', 'Product'],
+    used: ['Turtledove', '#turtledove-title', 'connects assistants this way.'],
+    labs: [
+      {
+        repo: 'capability-guard',
+        problem: 'Text that an agent reads can tell it to do what nobody asked for.',
+        shows: 'The helper’s permission was made from the agent’s. Each write is charged to both, and when either one is used up or canceled, nothing moves.',
+        what: 'A permission check for an agent’s tool calls, built on HMAC-signed tokens. Each token has a quota and can be narrowed or revoked, and a replayed request is refused.',
+        result: 'It passed all 17 of its adversarial tests.',
+      },
+      {
+        repo: 'resilient-agent-runtime',
+        problem: 'A program can crash after a payment and before it has noted that it paid.',
+        shows: 'A credit of 7 pushes the slide and turns the balance. Its receipt is lost, so it is sent again. The slide has already moved, and the balance stays at 7.',
+        what: 'A transactional outbox and inbox for agent actions. After a crash the same message is sent again, and the receiver checks its contents before it ignores the retry.',
+        result: 'It passed 12 of 12 defined failure cases, including one where the process exits right after the receiver commits.',
+      },
+      {
+        repo: 'agent-arena',
+        problem: 'The map changes while an agent is on its way.',
+        shows: 'The route is replanned around a new wall. D* Lite repairs the part that changed, and breadth-first search starts over. The counters add up the cells each one expands on this map.',
+        what: 'Planning agents that work through typed tools, where every move is checked against a schema, its permissions, and a budget. A second experiment repairs routes with D* Lite when the map changes and compares each one with a fresh breadth-first search.',
+        result: 'Across 156 map snapshots, D* Lite expanded 5,108 cells and breadth-first search expanded 13,193. D* Lite inspected more edges, 102,522 against 52,268.',
+      },
+      {
+        repo: 'tool-calling-lab',
+        problem: 'A tool call can look correct and still do the wrong thing.',
+        shows: 'Each proposed tool call is run, and the result decides whether it is kept as a chosen or a rejected example.',
+        what: 'A scorer that runs each tool call instead of only parsing it. The results become training data for supervised fine-tuning with LoRA and for direct preference optimization (DPO).',
+      },
+    ],
+  },
+  {
+    id: 'evaluation',
+    title: 'Evaluation',
+    lead: 'An AI system can be wrong without raising an error. An evaluation runs it on cases with known answers, and a failed case blocks the release.',
+    shows: [{ rig: 'evaluation' }],
+    parts: ['Evaluation'],
+    used: ['The leaderboard research', '#lineages-title', 'is about how far such results can be trusted.'],
+    labs: [
+      {
+        repo: 'agent-regression',
+        problem: 'A small change can break an agent without anybody noticing.',
+        shows: 'Faults are planted one type at a time to test the check, and it catches all 128. The fields are equally large because the README gives only the total.',
+        what: 'A release check for agents that scores their answers and tool traces against independently generated expected results.',
+        result: 'It caught 128 of 128 injected faults across 8 fault types in a deterministic arithmetic agent that makes no model calls.',
+      },
+      {
+        repo: 'drift-sentinel',
+        problem: 'Incoming data can slowly stop looking like the data a model was built for.',
+        shows: 'Incoming data shifts away from its reference. An alert opens once several looks in a row show the shift, and closes when it is gone.',
+        what: 'A monitor for incoming data. It joins predictions with labels that arrive late, and it opens an alert only after a shift has lasted.',
+      },
+      {
+        repo: 'model-ledger',
+        problem: 'Two jobs can try to release a model at the same time.',
+        shows: 'Two jobs try to promote a model from the same revision. One wins, and the other has to read again.',
+        what: 'A model registry that identifies each artifact by its contents and records its lineage. Promotions use compare-and-swap, so a job that read an outdated revision is refused.',
+      },
+    ],
+  },
+  {
+    id: 'data',
+    title: 'Data and servers',
+    lead: 'Models and agents stand on ordinary data systems. These projects deal with events that arrive late, rows that break the schema, queries that do too much work, and servers that lose contact.',
+    shows: [],
+    parts: [],
+    labs: [
+      {
+        repo: 'chronofeature',
+        problem: 'Training data must not contain what was only learned later.',
+        shows: 'A purchase made at 10 was seen at 15. A decision at 12 leaves it out, and a decision at 20 can use it.',
+        what: 'A point-in-time feature store. Training rows use only what was known when each decision was made.',
+      },
+      {
+        repo: 'incremental-lakehouse',
+        problem: 'Some rows arrive broken, and nobody should read half an update.',
+        shows: 'New rows are staged first. Rows that break the schema are set aside, and the rest are published in one move.',
+        what: 'An incremental warehouse for database changes. Records that break the schema are set aside, and readers keep the last published version until a whole batch replaces it in one transaction.',
+      },
+      {
+        repo: 'eventflow',
+        problem: 'Events arrive late, out of order, or twice.',
+        shows: 'Each bar is an event and turns the sum by its value. A late 5 corrects the posted 7 to 12. Its duplicate and an event after closing are stopped.',
+        what: 'A stream processor that goes by when events happened, not by when they arrived. A late event can correct a total that was already published, and a replayed one is skipped.',
+      },
+      {
+        repo: 'query-forge',
+        problem: 'The order in which a query is worked out decides how much work it takes.',
+        shows: 'The same query runs twice. The reference plan compares every pair of rows. The optimized plan filters first and joins through a hash table. The counters count work, not time.',
+        what: 'A small SQL engine with a join optimizer, checked against SQLite.',
+      },
+      {
+        repo: 'quorum-lab',
+        problem: 'Servers lose contact with each other and still have to agree on one history.',
+        shows: 'A network partition leaves a leader with one follower. Its red entry reaches two of five servers and never counts. The other three commit their own.',
+        what: 'A Raft implementation in Go, run through network partitions and restarts. A checker verifies that committed entries stay consistent.',
       },
     ],
   },
 ];
 
 // ---------------------------------------------------------------------------------------
-// Ask my work
+// The search
 // ---------------------------------------------------------------------------------------
 
 export const ask = {
   title: 'Search the project READMEs',
-  text: 'Find matching excerpts in the project READMEs. Search runs in the browser and links each result to its source.',
+  text: 'Search finds passages in the project READMEs and links each one to its source. It runs in the browser, and no model writes the answer.',
   placeholder: 'Project or topic',
   label: 'Search the project READMEs',
-  examples: ['How does PlanDesk refuse?', 'Does a dead letter prove nothing happened?', 'Is recall 1.00 a win?', 'What does a minority leader do?'],
-  /** (the tour, on a phone) three of those questions, each under a label short enough for one row */
-  tries: [
-    { label: 'Refusals', q: 'How does PlanDesk refuse?' },
-    { label: 'Dead letters', q: 'Does a dead letter prove nothing happened?' },
-    { label: 'Minority leader', q: 'What does a minority leader do?' },
-  ],
+  needsJs: 'The search needs JavaScript.',
+  failed: 'The search could not be loaded. Press Search to try again.',
+  examples: ['How does PlanDesk check a quote?', 'What blocks a release?', 'What can drift monitoring miss?', 'Does the learned router always win?'],
 };
 
 // ---------------------------------------------------------------------------------------
@@ -580,6 +663,19 @@ export const path: PathStep[] = [
   { years: '2023 to present', start: '2023', org: 'Fidelity Investments', what: 'Senior Data Scientist' },
 ];
 
+/** Under the stacks along the path. They are only there when the page is drawn in 3D. */
+export const pathNote = 'Each step adds a layer, up to the four of the language model on the first screen.';
+
+/** The tools Pavan lists on his GitHub profile, in his order. */
+export const tools = {
+  title: 'Tools I use',
+  groups: [
+    { name: 'AI and LLMs', items: ['PyTorch', 'Hugging Face', 'RAG', 'embeddings', 'LoRA', 'SFT', 'DPO', 'LLM evals', 'tool calling', 'MCP', 'on-device AI'] },
+    { name: 'Backend and data', items: ['Python', 'Go', 'FastAPI', 'Pydantic', 'TypeScript', 'SQL', 'PostgreSQL', 'SQLite', 'pandas', 'Snowflake', 'Supabase'] },
+    { name: 'Infrastructure and apps', items: ['Docker', 'Kubernetes', 'AWS', 'GitHub Actions', 'CI/CD', 'observability', 'Swift', 'SwiftUI', 'Deno'] },
+  ],
+};
+
 /** Only rendered when toggles.showDoctorate is true. */
 export const doctorate: PathStep = {
   years: '2026 to now',
@@ -598,103 +694,20 @@ export const contact = {
   emailCta: 'Email',
   linkedinCta: 'LinkedIn',
   githubCta: 'GitHub',
+  source: 'https://github.com/pavan139/pavanmogili.com',
+  sourceCta: 'Source code of this page',
+};
+
+/** The sign that is let down over the first window: src/wall/rigs/offer.ts */
+export const offer = {
+  title: 'This page has sound',
+  text: 'Soft steel tones, in step with each part that moves.',
+  /** the same, broken for a phone */
+  lines: ['Soft steel tones, in step', 'with each part that moves.'],
+  yes: 'Turn on sound',
+  no: 'Not now',
 };
 
 export const footer = {
-  colophon: 'The portfolio runs in the browser without tracking or cookies.',
+  colophon: 'This site uses no cookies and no tracking.',
 };
-
-// ---------------------------------------------------------------------------------------
-// The tabletop: one card per project, shown at the stop that models it. The id is the
-// repository name. Same truth rules as everything above.
-// ---------------------------------------------------------------------------------------
-
-export interface Exhibit {
-  id: string;
-  name: string;
-  line: string;
-  figure: string;
-  figureText: string;
-  /** the figure with its denominator, short enough for one line on a phone */
-  short: string;
-  caveat: string;
-  links: { label: string; href: string }[];
-}
-
-const repo = (name: string) => ({ label: 'View code', href: `https://github.com/pavan139/${name}` });
-
-export const exhibits: Exhibit[] = [
-  {
-    id: 'plandesk',
-    name: 'PlanDesk',
-    line: 'PlanDesk answers questions about U.S. retirement-plan rules using IRS Publications 590-A, 590-B, and 560. Each quotation is checked against its source.',
-    figure: '34 of 35',
-    figureText: 'answerable questions correct with GPT-5.4-mini, and all 7 out-of-scope questions declined. A simpler RAG setup scored the same.',
-    short: '34 of 35 answerable questions correct',
-    caveat:
-      'The evaluation used 42 questions written during development and fixed scoring rules. It did not use a held-out test set.',
-    links: [repo('plandesk'), { label: 'See the saved run', href: 'https://github.com/pavan139/plandesk/blob/main/evals/results/full__gpt-5.4-mini.json' }],
-  },
-  {
-    id: 'count-lineages',
-    name: 'Count Lineages, Not Checkpoints',
-    line: 'Many leaderboard entries share a base model. Treating them as independent can make a benchmark look more certain than it is.',
-    figure: '28 to 37%',
-    figureText:
-      'of the time, 95% intervals for question difficulty contained the true value when related models were treated as independent. The simulation used 1,151 Open LLM Leaderboard entries.',
-    short: '332 of 1,151 entries (29%) in one family',
-    caveat:
-      'Accounting for families made the standard errors of item-rest correlations 1.4 to 2.0 times as large. It did not improve the ranking of flawed questions. The draft has not been peer reviewed.',
-    links: [repo('count-lineages'), { label: 'The paper (PDF)', href: 'https://github.com/pavan139/count-lineages/blob/main/rewrite/main.pdf' }],
-  },
-  {
-    id: 'capability-guard',
-    name: 'capability-guard',
-    line: 'Tool calls require HMAC-signed permission tokens that can be narrowed. An agent cannot acquire a new permission through text in a request.',
-    figure: '17 of 17',
-    figureText: 'adversarial tests pass. The demo makes one allowed 24-byte write, then rejects a replayed request and a request for a resource it was not granted.',
-    short: '17 of 17 adversarial tests',
-    caveat: 'HMAC uses a shared secret. Anyone who steals a bearer token can use the permissions it still carries.',
-    links: [repo('capability-guard')],
-  },
-  {
-    id: 'servegate',
-    name: 'servegate',
-    line: 'The gateway batches requests by deadline, gives tenants a fair turn, and supports cancellation and circuit breaking.',
-    figure: '128 to 16',
-    figureText: 'backend calls for 128 requests from 16 clients in the saved run. Batches of one took 128 calls. Batches of eight took 16.',
-    short: '128 to 16 backend calls for 128 requests',
-    caveat: 'The test counts backend calls made by the queue and batcher against a fixed CPU workload. It reports call counts only, and the batched count can vary a little between runs, because a partial batch goes out when its collection window ends.',
-    links: [repo('servegate')],
-  },
-  {
-    id: 'temporal-rag',
-    name: 'temporal-rag',
-    line: 'The search takes into account when a fact applied, when it was recorded, and which version of the records the question asks about.',
-    figure: '19 of 19',
-    figureText: 'tests found the exact sources using synthetic facts. Keyword search that favored recent results found 11 of 19.',
-    short: '19 of 19 exact source sets, on synthetic facts',
-    caveat: 'A correction leaves earlier versions available. The test checks only which sources the search returns.',
-    links: [repo('temporal-rag')],
-  },
-  {
-    id: 'resilient-agent-runtime',
-    name: 'resilient-agent-runtime',
-    line: 'A transactional outbox and inbox let the runtime recover after a crash. It compares message contents before ignoring a retry.',
-    figure: '12 of 12',
-    figureText: 'defined failure cases passed. One test exits the process after the receiver commits.',
-    short: '12 of 12 defined failure cases',
-    caveat: 'A dead-letter message can still correspond to an action that already happened.',
-    links: [repo('resilient-agent-runtime')],
-  },
-  {
-    id: 'speculative-decoding',
-    name: 'speculative-decoding',
-    line: 'Draft-and-verify sampling uses KV-cache rollback. The test checks the result against a target distribution whose outcomes can all be listed.',
-    figure: 'About 1.9x',
-    figureText: 'as fast as ordinary cached decoding, by median time per request.',
-    short: '1.9x as fast in one tiny-model CPU test',
-    caveat: 'The timing comes from one fixed-order CPU test with tiny, untrained models. It is not a result for trained models or GPUs.',
-    links: [repo('speculative-decoding')],
-  },
-];

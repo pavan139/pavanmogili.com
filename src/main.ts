@@ -1,162 +1,208 @@
 /**
- * Entry (small; everything 3D is imported on demand).
+ * Entry. The page is complete before this runs: it adds the switches in the bar, the search,
+ * and the 3D wall (src/wall), which is fetched only after the text has been painted.
  *
- * 1. perf.boot(): capability and device tier, before anything 3D.
- * 2. Open the one-page portfolio unless the URL requests the tabletop.
- * 3. Wire the always-present view toggle, the intro's Enter button, and the classic search.
- *
- * Markers for tests: html.world (tabletop chosen), html.world-ready (revealed),
- * html.classic (classic view on), [data-view-toggle], #main (classic root).
+ * Markers for tests: html.js, html.is-solid (the wall is drawn), html.is-flat (still pictures).
  */
-import './classic/classic.css';
-import { Bus } from './lib/bus';
-import { pitch } from './content';
-import { boot as perfBoot } from './perf';
-import type { WorldHandle } from './app';
+import './page/page.css';
+import { device } from './device';
+import { modelFiles } from './lm/files';
+import type { Wall } from './wall/page';
 
 const html = document.documentElement;
 html.classList.add('js');
-const perf = perfBoot();
-const bus = new Bus();
-const params = new URLSearchParams(location.search);
+let wall: Wall | null = null;
 
-type View = 'world' | 'classic';
-const asked = params.get('view');
-const asksForWorld = asked === 'world' || (asked !== 'classic' && params.has('at'));
-let view: View = perf.world && asksForWorld ? 'world' : 'classic';
-// a link to a classic section (#work, #contact, ...) opens the classic view
-if (location.hash && location.hash.length > 1 && document.querySelector(`#main ${CSS.escape(location.hash)}`)) view = 'classic';
-
-const toggle = document.querySelector<HTMLButtonElement>('[data-view-toggle]');
-const enterBtn = document.querySelector<HTMLButtonElement>('[data-enter]');
-const enterLabel = document.querySelector<HTMLElement>('[data-enter-label]');
-const progress = document.querySelector<HTMLProgressElement>('[data-progress]');
-const live = document.querySelector<HTMLElement>('[data-live]');
-const main = document.querySelector<HTMLElement>('#main');
-if (toggle && perf.world) toggle.hidden = false;
-
-let world: Promise<WorldHandle> | null = null;
-let ready = false;
-
-function setProgress(p: number, label: string) {
-  if (!progress) return;
-  progress.value = Math.round(p * 100);
-  progress.setAttribute('aria-valuetext', label);
+/** A switch in the bar: what `query` says first, then whatever the visitor says. */
+function choice(el: HTMLButtonElement | null, query: string, words: [string, string], names: [string, string], set: (on: boolean, chosen: boolean) => void): void {
+  const system = matchMedia(query);
+  let on = system.matches;
+  let chosen = false;
+  const apply = () => {
+    // it names what a press will bring
+    if (el) [el.textContent, el.ariaLabel] = [words[on ? 1 : 0], names[on ? 1 : 0]];
+    set(on, chosen);
+  };
+  system.addEventListener('change', () => {
+    if (chosen) return;
+    on = system.matches;
+    apply();
+  });
+  el?.addEventListener('click', () => {
+    chosen = true;
+    on = !on;
+    apply();
+  });
+  apply();
 }
 
-/**
- * The first paint belongs to the words. The 3D code is fetched and started only after the
- * browser has drawn the page once, so even from a warm cache it can never hold that up.
- * (A hidden tab draws nothing: there is nothing to wait for.)
- */
-const painted = new Promise<void>((resolve) => {
-  if (document.visibilityState === 'hidden') resolve();
-  else requestAnimationFrame(() => setTimeout(resolve, 0));
+const lights = document.querySelector<HTMLButtonElement>('[data-lights]');
+if (lights) lights.hidden = false;
+// (black steel for everybody, until somebody turns the lights up)
+choice(lights, 'all', ['Night', 'Day'], ['Night colors', 'Day colors'], (night, chosen) => {
+  html.dataset.theme = night ? 'night' : 'day';
+  wall?.theme();
+  if (!chosen) return;
+  // the browser's own bar follows the wall
+  document.querySelector<HTMLMetaElement>('meta[name="theme-color"]')!.content = getComputedStyle(html).getPropertyValue('--wall').trim();
 });
 
-function startWorld(): Promise<WorldHandle> {
-  if (!world) {
-    world = painted
-      .then(() => import('./app'))
-      .then((m) =>
-        m.bootWorld({
-          perf,
-          bus,
-          root: document.querySelector<HTMLElement>('[data-world]')!,
-          onProgress: setProgress,
-        }),
-      )
-      .then((w) => {
-        ready = true;
-        html.classList.add('world-ready');
-        if (enterBtn && enterLabel) {
-          enterBtn.disabled = false;
-          enterLabel.textContent = pitch.enter;
-        }
-        return w;
-      })
-      .catch((err) => {
-        // a stale tab after a deploy, a failed WASM compile, a lost context: stay classic
-        console.warn('[site] the tabletop could not start; showing the classic view', err);
-        setView('classic');
-        if (toggle) toggle.hidden = true;
-        throw err;
-      });
+// (shown once there is something that moves)
+const motion = document.querySelector<HTMLButtonElement>('[data-motion-switch]');
+const offer = document.querySelector<HTMLElement>('[data-offer]');
+let still = false;
+choice(motion, '(prefers-reduced-motion: reduce)', ['Pause', 'Play'], ['Pause all motion', 'Play all motion'], (less) => {
+  still = less;
+  html.dataset.motion = less ? 'still' : 'on';
+  // (where nothing moves there is nothing to hear)
+  if (offer && less) offer.hidden = true;
+  wall?.setCalm(less);
+});
+
+// Off on every visit until somebody asks for it (and only shown when there is something to hear)
+const sound = document.querySelector<HTMLButtonElement>('[data-sound]');
+let loud = false;
+sound?.addEventListener('click', () => {
+  loud = !loud;
+  sound.textContent = loud ? 'Mute' : 'Sound';
+  sound.ariaLabel = loud ? 'Mute all sound' : 'Turn sound on';
+  wall?.setSound(loud);
+  if (loud) yes?.click();
+});
+
+// Once in each visit a sign comes down and asks (src/wall/rigs/offer.ts)
+const yes = offer?.querySelector<HTMLButtonElement>('[data-offer-yes]');
+yes?.addEventListener('click', () => !loud && sound?.click());
+offer?.addEventListener('gone', () => {
+  offer.hidden = true;
+  // (once the picture is drawn in which it left)
+  setTimeout(() => wall?.remove(offer));
+});
+const no = () => offer && !offer.hidden && offer.querySelector<HTMLButtonElement>('[data-offer-no]')?.click();
+addEventListener('keydown', (e) => e.key === 'Escape' && no());
+// (whoever goes on with something else has answered too)
+addEventListener('pointerdown', (e) => !(e.target as Element).closest('[data-offer], [data-sound]') && no(), { passive: true });
+function ask(): void {
+  if (!offer || !wall || loud || still || sound?.hidden !== false) return;
+  // (not to somebody who is already reading on, nor where there is no room for it)
+  if (scrollY > innerHeight * 0.3 || innerHeight < 560) return;
+  try {
+    if (sessionStorage.getItem('asked')) return;
+    sessionStorage.setItem('asked', 'yes');
+  } catch {
+    // (a browser that keeps nothing is asked every time)
   }
-  return world;
+  offer.hidden = false;
+  wall.add(offer, 'offer');
 }
 
-function setView(next: View) {
-  view = next;
-  html.classList.toggle('world', next === 'world');
-  html.classList.toggle('classic', next === 'classic');
-  if (main) {
-    main.inert = next === 'world';
-    if (next === 'world') main.setAttribute('aria-hidden', 'true');
-    else main.removeAttribute('aria-hidden');
+// The wall. The first paint belongs to the words: nothing 3D is fetched until the browser has
+// drawn the page once. (A hidden tab draws nothing, so there is nothing to wait for.)
+const painted = new Promise<void>((done) => {
+  if (document.visibilityState === 'hidden') done();
+  else requestAnimationFrame(() => setTimeout(done, 0));
+});
+const canvas = document.querySelector<HTMLCanvasElement>('[data-wall]');
+if (canvas)
+  painted
+    .then(() => solid(canvas))
+    .catch((err) => {
+      // a stale tab after a deploy, or a driver that refuses a shader: the flat page
+      console.warn('[site] the page could not be drawn in 3D', err);
+      giveUp((err as { why?: string }).why ?? 'failed');
+    });
+
+async function solid(canvas: HTMLCanvasElement): Promise<void> {
+  const { quality, pinned, why } = device(canvas);
+  if (!quality) return giveUp(why);
+  // (from now on the visitor's own colors count, and a drawing would not follow them)
+  matchMedia('(forced-colors: active)').addEventListener('change', (e) => e.matches && giveUp('forced-colors'));
+  sketch();
+  // (the page asks for this file by itself, see vite.config.ts, so it is already on its way)
+  const { Wall, ahead } = await import('./wall/page');
+  if (scrollY < innerHeight) {
+    // what the first instrument needs, while the shaders are being translated
+    ahead('model');
+    void modelFiles().catch(() => {});
   }
-  if (next === 'world') {
-    void startWorld()
-      .then((w) => w.engine.setActive(true))
-      .catch(() => {});
-  } else if (world) {
-    void world.then((w) => w.engine.setActive(false)).catch(() => {});
-  }
-  bus.emit('view', { view: next });
-  if (live) live.textContent = next === 'classic' ? 'Showing the one-page view.' : 'Showing the tabletop view.';
+  await document.fonts.ready;
+  if (html.classList.contains('is-flat')) return;
+  canvas.hidden = false;
+  wall = new Wall({ canvas, root: canvas.parentElement!, quality, calm: still, adapt: !pinned, giveUp });
+  canvas.addEventListener('webglcontextlost', () => wall && giveUp('context-lost'));
+  await wall.start();
+  if (html.classList.contains('is-flat')) return;
+  if (motion) motion.hidden = false;
+  if (sound && 'AudioContext' in window) sound.hidden = false;
+  if (pinned) Object.assign(window, { wall }); // for the tests
+  // once the page has been seen as it is
+  if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 1200);
 }
 
-setView(view);
-
-toggle?.addEventListener('click', () => {
-  const next = view === 'world' ? 'classic' : 'world';
-  setView(next);
-  if (next === 'classic') {
-    window.scrollTo(0, 0);
-    main?.focus({ preventScroll: true });
-  }
-});
-// links and buttons that lead from one view to the other
-for (const b of document.querySelectorAll<HTMLElement>('[data-view-link="world"]')) b.hidden = !perf.world;
-document.addEventListener('click', (e) => {
-  const link = (e.target as HTMLElement).closest<HTMLElement>('[data-view-link]');
-  const to = link?.dataset.viewLink as View | undefined;
-  if (!link || !to || view === to || (to === 'world' && !perf.world)) return;
-  e.preventDefault();
-  setView(to);
-  if (to === 'classic') main?.focus({ preventScroll: true });
-});
-
-// Enter: the tap that grants motion sensors (FEEL listens to 'enter') and unlocks audio
-function enter() {
-  if (!ready || html.classList.contains('is-entered')) return;
-  html.classList.add('is-entered');
-  bus.emit('enter');
-  document.querySelector<HTMLCanvasElement>('[data-world] canvas')?.focus?.();
+/** ms after which a slow line or a slow machine gets a small picture of the first instrument */
+const LATE = 1600;
+/** A picture stands in for the first instrument until it is there itself (see .sketch in page.css). */
+function sketch(): void {
+  setTimeout(async () => {
+    const slot = document.querySelector<HTMLElement>('[data-sketch]');
+    if (!slot || slot.getBoundingClientRect().top > innerHeight * 0.8) return;
+    const img = new Image();
+    img.className = 'still sketch';
+    img.alt = '';
+    img.src = slot.dataset.sketch!;
+    await img.decode();
+    if (slot.classList.contains('is-built') || html.classList.contains('is-flat')) return;
+    slot.prepend(img);
+    img.addEventListener('transitionend', () => img.remove());
+  }, Math.max(0, LATE - performance.now()));
 }
-enterBtn?.addEventListener('click', enter);
-addEventListener('keydown', (e) => {
-  if (view !== 'world' || !ready) return;
-  if (/^(Arrow|Enter$| $)/.test(e.key) && !(e.target as HTMLElement).closest('input, textarea, button, a')) enter();
-});
 
-// Classic search loads on first use
-const askInput = document.querySelector<HTMLInputElement>('#ask-input');
-const askForm = document.querySelector<HTMLFormElement>('[data-ask-form]');
-if (askInput && askForm) {
-  askInput.disabled = false;
-  askForm.querySelector('button')!.disabled = false;
-  let search: Promise<typeof import('./classic/search/ui')> | null = null;
-  const load = () => (search ??= import('./classic/search/ui'));
-  askInput.addEventListener('focus', () => void load(), { once: true });
-  askForm.addEventListener('submit', (e) => {
+/** Still pictures, for good: there is no graphics hardware, or it is too slow, or it gave up. */
+function giveUp(why: string): void {
+  const was = wall;
+  wall = null;
+  was?.end();
+  if (canvas) canvas.hidden = true;
+  if (motion) motion.hidden = true;
+  if (sound) sound.hidden = true;
+  if (offer) offer.hidden = true;
+  html.classList.remove('is-solid');
+  // (the reason is kept on the page, for whoever wonders)
+  html.dataset.flat = why;
+  html.classList.add('is-flat');
+}
+
+// The search loads on first use (or with the wall of tiles under it)
+const input = document.querySelector<HTMLInputElement>('#ask-input');
+const form = document.querySelector<HTMLFormElement>('[data-ask-form]');
+if (input && form) {
+  for (const el of [input, form.querySelector('button')!, ...document.querySelectorAll<HTMLButtonElement>('[data-ask]')]) el.disabled = false;
+  let search: Promise<typeof import('./page/search/ui')> | null = null;
+  const load = async () => {
+    try {
+      return await (search ??= import('./page/search/ui'));
+    } catch (err) {
+      // no connection, or a tab from before a deploy: say so, and fetch it again the next time
+      search = null;
+      console.warn('[site] the search could not be loaded', err);
+      const out = document.querySelector<HTMLElement>('[data-ask-results]');
+      if (out) out.innerHTML = `<p class="answer-refusal">${out.dataset.failed}</p>`;
+      return null;
+    }
+  };
+  input.addEventListener('focus', () => void load(), { once: true });
+  // the wall of tiles under the field follows every letter
+  input.addEventListener('input', () => void load().then((m) => m?.follow(input.value)));
+  form.addEventListener('submit', (e) => {
     e.preventDefault();
-    void load().then((m) => m.run(askInput.value));
+    // (on a phone the keyboard makes room for the answer)
+    if (matchMedia('(pointer: coarse)').matches) input.blur();
+    void load().then((m) => m?.run(input.value));
   });
   document.addEventListener('click', (e) => {
-    const chip = (e.target as HTMLElement).closest<HTMLButtonElement>('[data-ask]');
-    if (!chip) return;
-    askInput.value = chip.dataset.ask ?? '';
-    void load().then((m) => m.run(askInput.value));
+    const example = (e.target as HTMLElement).closest<HTMLElement>('[data-ask]');
+    if (!example) return;
+    input.value = example.dataset.ask ?? '';
+    void load().then((m) => m?.run(input.value));
   });
 }

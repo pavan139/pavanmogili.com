@@ -1,7 +1,7 @@
 /**
  * Vite plugin: writes .build/bundle-report.json (outside dist/, so it never ships) with every
- * chunk (modules, static and dynamic imports, sizes) and every asset (the worker, WASM,
- * images). scripts/postbuild.mjs checks it against tests/budgets.json. Plain JS so the
+ * chunk (modules, static and dynamic imports, sizes) and every asset (styles, the model's
+ * weights, images). scripts/postbuild.mjs checks it against tests/budgets.json. Plain JS so the
  * TypeScript check of vite.config.ts needs no Node types.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';

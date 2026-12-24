@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="Compare 42 PlanDesk test cases across four evaluation runs, with saved model answers and links to verified IRS quotes.">
   <meta name="author" content="Pavan Reddy Mogili">
-  <meta name="theme-color" content="#f3f3f3">
+  <meta name="theme-color" content="#1b1c1f">
   <title>PlanDesk RAG evaluation results | Pavan Reddy Mogili</title>
   <link rel="canonical" href="https://pavanmogili.com/plandesk/">
   <meta property="og:type" content="website">
@@ -14,7 +14,7 @@
   <meta property="og:description" content="Compare 42 PlanDesk test cases across four evaluation runs, with saved model answers and links to verified IRS quotes.">
   <meta property="og:url" content="https://pavanmogili.com/plandesk/">
   <meta property="og:image" content="https://pavanmogili.com/og.png">
-  <meta property="og:image:alt" content="Pavan Reddy Mogili’s Applied AI portfolio preview">
+  <meta property="og:image:alt" content="Pavan Reddy Mogili, Applied AI Engineer. The name in solid letters beside a machine that shows a small language model at work.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="../favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="./explorer.css">
@@ -24,7 +24,7 @@
   <header><a href="../#plandesk-demo">Back to Pavan Reddy Mogili’s portfolio</a></header>
   <main>
     <h1>PlanDesk evaluation results</h1>
-    <p>PlanDesk looks up archived IRS publications before it answers a U.S. retirement-plan question. I tested this retrieval-augmented generation (RAG) setup on 42 questions based on the 2024 and 2025 editions. Compare any two of the four recorded runs below.</p>
+    <p>PlanDesk looks up archived IRS publications before it answers a U.S. retirement-plan question. I tested this retrieval-augmented generation (RAG) setup on 42 questions based on the 2024 and 2025 editions. Compare any two of the four saved runs below. “Closed book” is the model without any sources, and “Naive RAG” searches the same publications without the year filter or the quote check.</p>
     <p>With GPT-5.4-mini, PlanDesk answered 34 of the 35 answerable questions correctly. A cited IRS quote directly supported the answer in 33 of the 35. It declined all seven questions outside the sources. A simpler RAG setup scored the same, and the 42 questions were written during development, with no held-out test set.</p>
     <p class="sources">
       <a href="https://github.com/pavan139/plandesk/blob/1316d1e4b936b04c82bc70407dcd105d485e5973/evals/REPORT.md">Read the evaluation report</a>
@@ -41,7 +41,7 @@
     </div>
     <section id="case" hidden aria-labelledby="case-title">
       <h2 id="case-title">Evaluation question</h2>
-      <div class="columns responses" id="responses" aria-live="polite"></div>
+      <div class="columns responses" id="responses"></div>
     </section>
     <section id="benchmark" hidden>
       <h2>Results by run</h2>
@@ -56,7 +56,7 @@
   </main>
   <template id="response">
     <article class="response">
-      <h3>Recorded run</h3>
+      <h3>Saved run</h3>
       <p class="outcome"></p>
       <p class="answer"></p>
       <div class="citations"></div>
