@@ -223,17 +223,19 @@ export class Wall {
   }
 
   private listen(): void {
+    // (whoever is on the bar does not point at what passes under it)
+    const onWall = (e: PointerEvent) => this.o.root.contains(e.target as Node);
     const onMove = (e: PointerEvent) => {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
-      this.pointer.over = e.pointerType !== 'touch';
+      this.pointer.over = e.pointerType !== 'touch' && onWall(e);
       this.visited();
     };
     addEventListener('pointermove', onMove, { passive: true });
     addEventListener('pointerdown', (e) => {
       this.pointer.x = e.clientX;
       this.pointer.y = e.clientY;
-      this.pointer.down = true;
+      this.pointer.down = onWall(e);
       this.visited();
     }, { passive: true });
     for (const n of ['pointerup', 'pointercancel']) addEventListener(n, () => {

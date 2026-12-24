@@ -114,8 +114,9 @@ function build(k: Kit): Rig {
     carriage(b, 30, 24, 18, { at: [railX, 0, BED], rot: [0, 0, Math.PI / 2], w: 11, screws: false });
     b.slab(27, 22, cross + 5 - 24, M.black, { at: [railX, 0, 24], r: 2, bevel: 1 });
     for (const d of [-1, 1]) b.screw(railX + 7, d * 6, cross + 5, 2.4, M.steel);
-    b.rod([left + 6, 0, cross], [railX, 0, cross], 2.6, M.rod);
-    b.cyl(4, 8, M.brass, { at: [left + 6, 0, cross], rot: [0, Math.PI / 2, 0], bevel: 0.8, segs: 14 });
+    // (it ends well before the scale: from the side it is seen farther to the left than it is)
+    b.rod([left + 18, 0, cross], [railX, 0, cross], 2.6, M.rod);
+    b.cyl(4, 8, M.brass, { at: [left + 18, 0, cross], rot: [0, Math.PI / 2, 0], bevel: 0.8, segs: 14 });
     b.prism(rackOutline(-32, 70, module, 4), 7, M.steel, { at: [rackX, 0, rackZ], rot: [0, 0, -Math.PI / 2], bevel: 0.4 });
   });
   // (the teeth of an outline along x point up; turned like this they point at the pinion)

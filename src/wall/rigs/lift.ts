@@ -103,9 +103,11 @@ function build(k: Kit): Rig {
   const grip = k.slot && matchMedia('(pointer: fine)').matches ? document.createElement('i') : null;
   const off = new AbortController();
   const room = 24 + end + 8 * u;
-  const bar = () => document.querySelector('.bar')?.getBoundingClientRect().bottom ?? 0;
+  // (in a narrow window the links stand in a row below the bar, and go up with the page)
+  const above = document.querySelectorAll('.bar, .sections');
+  const bar = () => Math.max(0, ...[...above].map((el) => el.getBoundingClientRect().bottom));
   /** the way the page can be scrolled, and the way the carriage goes down the window meanwhile */
-  const ways = () => ({ page: Math.max(1, document.documentElement.scrollHeight - innerHeight), window: Math.max(1, innerHeight - Math.max(0, bar()) - 2 * room) });
+  const ways = () => ({ page: Math.max(1, document.documentElement.scrollHeight - innerHeight), window: Math.max(1, innerHeight - bar() - 2 * room) });
   if (grip) {
     grip.className = 'lift-grip';
     k.slot!.append(grip);
@@ -131,7 +133,7 @@ function build(k: Kit): Rig {
       const vh = innerHeight;
       const top = -k.slot!.getBoundingClientRect().top;
       const w = ways();
-      const least = Math.max(0, bar());
+      const least = bar();
       const to = top + least + room + clamp(scrollY / w.page) * w.window;
       const was = at;
       // it never falls out of the window, however fast somebody scrolls

@@ -222,7 +222,7 @@ async function build(k: Kit): Promise<Rig> {
   // the press stands on the right, four places wide between its two solid ends
   const bay = DRAFTS * pitch;
   const half = bay / 2 + fit(54, 28);
-  const pressX = right - 2 - half;
+  const pressX = right - fit(2, 5) - half;
   const nestX = (i: number) => pressX + (i - (DRAFTS - 1) / 2) * pitch;
   const rib = pitch - tile.w - 2;
   const endW = half - bay / 2 - rib / 2;

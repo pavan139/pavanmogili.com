@@ -153,12 +153,18 @@ for (const [label, opts, which, atLeast] of [
           const { y, kit } = window.wall.slots.find((s) => s.name === 'lift');
           const carriage = kit.root.children.at(-1).children.find((c) => !c.geometry);
           const top = document.querySelector('main').getBoundingClientRect().top + y + kit.h / 2 - carriage.position.y;
-          return { share: top / innerHeight, page: scrollY };
+          let half = 0;
+          for (const { geometry } of carriage.children) for (let i = 1; i < (geometry?.attributes.position.array.length ?? 0); i += 3) half = Math.max(half, geometry.attributes.position.array[i]);
+          const bars = [...document.querySelectorAll('.bar, .sections')].map((el) => el.getBoundingClientRect().bottom);
+          return { share: top / innerHeight, half, clear: top - half - Math.max(...bars) };
         });
       };
       await undrawn(page, async () => {
         await page.waitForFunction(() => window.wall.slots.find((s) => s.name === 'lift').state === 'ready', null, { timeout: SLOW, polling: 60 });
-        const [top, middle, bottom] = [await at(0), await at(0.5), await at(1)].map((q) => q.share);
+        const { half, clear } = await at(0);
+        assert.ok(half > 12 && clear > 4, `the whole of it (${Math.round(2 * half)}px) is in sight at first, ${Math.round(clear)}px below the bar`);
+        // (from where the row of links below the bar has gone up with the page)
+        const [top, middle, bottom] = [await at(0.003), await at(0.5), await at(1)].map((q) => q.share);
         assert.ok(top > 0.05 && top < 0.3 && Math.abs(middle - (top + bottom) / 2) < 0.01 && bottom > 0.8 && bottom < 0.98, `it stands at ${[top, middle, bottom].map((q) => q.toFixed(2))} of the window`);
         await at(0);
         // a mouse can draw it along, and the page with it
@@ -337,7 +343,9 @@ describe('the controls', () => {
         assert.ok((await tempo(name)) > slow, 'and goes on at its own pace');
       }
     }
-    await page.mouse.move(2, 2);
+    // whatever passes under the bar is not pointed at
+    await page.mouse.move(640, 20);
+    assert.equal(await page.evaluate(() => window.wall.pointer.over), false, 'the pointer is on the bar');
     // by keyboard, one part after another
     const parts = await page.evaluate(() => window.wall.slots.find((q) => q.name === 'request').kit.parts.filter((r) => r.w > 0).map((r) => r.name));
     const step = page.locator('[data-rig="request"] [data-parts]');
