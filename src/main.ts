@@ -172,8 +172,10 @@ async function solid(canvas: HTMLCanvasElement): Promise<void> {
   if (motion) motion.hidden = false;
   if (sound && 'AudioContext' in window) sound.hidden = false;
   if (pinned) Object.assign(window, { wall }); // for the tests
-  // once the page has been seen as it is
-  if (!pinned || /[?&]ask\b/.test(location.search)) setTimeout(ask, 800);
+  // once the page has been seen as it is, with its first instrument
+  if (pinned && !/[?&]ask\b/.test(location.search)) return;
+  const soon = () => (scrollY < innerHeight && document.querySelector('[data-sketch]:not(.is-built, .is-failed)') ? setTimeout(soon, 200) : ask());
+  setTimeout(soon, 800);
 }
 
 /** seconds in which somebody looks at the page and nothing is drawn yet: after this many, it stays flat */

@@ -97,9 +97,11 @@ const PUSH = 800;
 const MOST = 3.4;
 /** What comes into the window stands already when it is scrolled fast: it stands up this many seconds ahead. */
 const AHEAD = 0.45;
-/** ms of each picture that go into getting ready what comes next, and as many when somebody waits for it */
+/** ms of each picture that go into getting ready what comes next, as many when somebody waits for it, and
+    as many until the first instrument stands: nothing else moves yet that could be held up */
 const SPARE = 5;
 const URGENT = 14;
+const FIRST = 48;
 /** the visitor asked their browser to fetch little */
 const SAVES = !!(navigator as { connection?: { saveData?: boolean } }).connection?.saveData;
 
@@ -157,6 +159,8 @@ export class Wall {
   /** the slot of the lift in the margin: the text has none, because only the page in 3D has a lift */
   private readonly lift = document.createElement('div');
   private first = true;
+  /** an instrument has been ready */
+  private shown = false;
   /** something was set down on the page: where, and how far the wave from it has come */
   private wave: Wave | null = null;
   /** frames drawn (for tests) */
@@ -632,6 +636,7 @@ export class Wall {
     }
     s.state = 'ready';
     s.resting = false;
+    this.shown = true;
     // it comes out of the wall as it scrolls into view; one that is out already stays out
     if (this.calm) s.rise.set(1);
     kit.root.scale.set(kit.scale, kit.scale, kit.scale * Math.max(0.001, s.rise.x));
@@ -719,22 +724,26 @@ export class Wall {
       let fetching = 0;
       let wanted: Slot | null = null;
       let first = Infinity;
+      /** somebody looks at the place of an instrument that is not there yet */
+      let awaited = false;
       for (const s of this.slots) {
         // (the lift can wait until something is there to be seen)
         if (!s.w || (s.tall && !this.near.length)) continue;
         const d = s.tall ? 0.1 : away(s.y, s.y + s.h);
+        if (d === 0 && s.state !== 'ready' && s.state !== 'failed') awaited = true;
         if (s.state === 'loading') fetching++;
         else if (s.state === 'idle' && d < first) [wanted, first] = [s, d];
         else if ((s.state === 'loaded' || s.state === 'making') && d < far) [next, far] = [s, d];
       }
-      // (the first picture is not held up by files that nobody needs yet, and whoever saves data only
-      // gets what is near)
-      if (wanted && fetching < 4 && (first < 1 || (!this.first && (first < 2 || !SAVES)))) {
+      // (neither the first picture nor the first instrument is held up by files that nobody needs yet,
+      // and whoever saves data only gets what is near)
+      const due = first === 0 || this.shown || !awaited;
+      if (wanted && due && fetching < 4 && (first < 1 || (!this.first && (first < 2 || !SAVES)))) {
         void this.load(wanted);
         continue;
       }
       if (!next && !cut) return false;
-      const until = from + (far > 0 ? ms : URGENT);
+      const until = from + (far > 0 ? ms : this.shown ? URGENT : FIRST);
       if (performance.now() >= until) return true;
       if (!next) cut!.cutOut(box.left, box.top);
       else if (next.state === 'loaded') void this.plan(next, next.mod!);
