@@ -461,9 +461,9 @@ export class Wall {
     this.lastScroll = -1;
   }
   /** What an instrument is built for: its size, how far it is to the edges of the window, where some rails
-      end, and for one that has to stay clear of the lift the distance of the eye. */
+      end, and for one that has to stay clear of the lift roughly the distance of the eye. */
   private sizeKey(s: Slot): string {
-    return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w, s.mod?.reach ? eyeDistance(this.height) : 0].map(Math.round).join(' ');
+    return [s.w, s.tall ? this.height : s.h, s.x, this.width - s.x - s.w, s.mod?.reach ? eyeDistance(this.height) / 80 : 0].map(Math.round).join(' ');
   }
   private putAt(s: Slot): void {
     const { w, h, scale, root } = s.kit!;

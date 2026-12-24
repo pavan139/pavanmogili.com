@@ -91,10 +91,22 @@ function answer(yes: boolean): void {
   wall?.remove(offer);
 }
 addEventListener('keydown', (e) => e.key === 'Escape' && answer(false));
-// (whoever goes on with something else has answered too: with a press, by reading on, or with the keyboard)
-addEventListener('pointerdown', (e) => !(e.target as Element).closest('[data-offer], [data-sound]') && answer(false), { passive: true });
+// Whoever goes on with something else has answered too: with a press, by reading on, or with the keyboard.
+const CONTROL = 'a, button, input, summary';
+addEventListener(
+  'pointerdown',
+  (e) => {
+    const on = e.target as Element;
+    // (but not a finger that has only touched the page while the sign was still on its way down)
+    if (!on.closest('[data-offer], [data-sound]') && (offer?.style.pointerEvents || on.closest(CONTROL))) answer(false);
+  },
+  { passive: true },
+);
 addEventListener('scroll', () => scrollY > innerHeight && answer(false), { passive: true });
-addEventListener('focusin', (e) => (e.target as Element).closest('main') && !(e.target as Element).closest('[data-offer]') && answer(false));
+addEventListener('focusin', (e) => {
+  const on = (e.target as Element).closest(CONTROL);
+  if (on?.closest('main') && !on.closest('[data-offer]')) answer(false);
+});
 function ask(): void {
   if (!offer || !wall || loud || still || sound?.hidden !== false) return;
   // (not to somebody who is already reading on, nor where there is no room for it)

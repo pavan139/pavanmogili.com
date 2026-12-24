@@ -508,7 +508,11 @@ describe('sound', () => {
   it('is offered by a sign, which leaves right after any answer and does not come back', async () => {
     for (const [answer, word] of [['yes', 'Mute'], ['no', 'Sound'], ['a press beside it', 'Sound'], ['reading on', 'Sound'], ['the next key', 'Sound']]) {
       const { p, page, sign, gone } = await signed();
-      if (answer === 'yes') assert.equal(await covers(page), false, 'on its way down it is not in the way');
+      if (answer === 'yes') {
+        assert.equal(await covers(page), false, 'on its way down it is not in the way');
+        await page.mouse.click(4, 420);
+        assert.ok(await sign.isVisible(), 'a touch of the page is not an answer yet');
+      }
       await hangs(page);
       if (answer === 'yes') {
         assert.equal(await covers(page), true, 'nothing behind it can be pressed by mistake');
