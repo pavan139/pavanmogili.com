@@ -156,6 +156,8 @@ export const model = {
 export interface Instrument {
   alt: string;
   caption: string;
+  /** what it is called, where the heading above it names another one */
+  name?: string;
 }
 
 export const instruments = {
@@ -194,6 +196,7 @@ export const instruments = {
   product: {
     alt: 'An assistant with one plug, three apps with the same socket, and an approval switch between them.',
     caption: 'One standard plug fits every app. The connection carries no requests until a person closes the switch.',
+    name: 'MCP',
   },
   passages: {
     alt: 'A wall of {passages} tiles, one for each passage the search reads. Matching passages stand out in red.',

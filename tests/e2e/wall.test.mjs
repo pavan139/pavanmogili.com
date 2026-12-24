@@ -194,6 +194,9 @@ for (const [label, opts, which, atLeast] of [
       }
       assert.deepEqual(failed, []);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1), 'horizontal overflow');
+      const buttons = await page.evaluate(() => [...document.querySelectorAll('[data-parts]')].map((el) => el.ariaLabel));
+      assert.ok(buttons.length > 9, `${buttons.length} buttons explain parts`);
+      assert.deepEqual(buttons.filter((name, i) => buttons.indexOf(name) < i), [], 'each has a name of its own');
     });
 
     it('raises the names of the career on their plates', async () => {
@@ -307,6 +310,7 @@ describe('the controls', () => {
         [name, words],
         { timeout: SLOW, polling: 100 },
       );
+    const tempo = (name) => page.evaluate((n) => window.wall.slots.find((q) => q.name === n).tempo, name);
     let p = await open({ viewport: { width: 1280, height: 800 } });
     let { page } = p;
     for (const name of ['plandesk', 'request']) {
@@ -318,12 +322,20 @@ describe('the controls', () => {
       await shows(name, true);
       const during = await read(name);
       assert.ok(during.says.startsWith(`${at.name}. `), during.says);
+      assert.ok((await tempo(name)) < 0.9, `${name} slows down for the reader`);
       assert.equal(during.lines, '0', `${name}: the lines have made room`);
       assert.equal(during.page, before.page, `${name}: nothing on the page moves for it`);
-      // Escape sends it away while the pointer rests
+      // Escape sends it away while the pointer rests, and a second time does not call it back
       if (name === 'request') await page.keyboard.press('Escape');
       else await page.mouse.move(2, 2);
       await shows(name, false);
+      if (name === 'request') {
+        await page.keyboard.press('Escape');
+        const slow = await tempo(name);
+        await frames(page, 6);
+        await shows(name, false);
+        assert.ok((await tempo(name)) > slow, 'and goes on at its own pace');
+      }
     }
     await page.mouse.move(2, 2);
     // by keyboard, one part after another
@@ -533,6 +545,8 @@ describe('sound', () => {
           return r ? [r.left + r.width / 2, r.top + r.height / 2] : [4, 420];
         }, answer.replace(/ .*/, ''));
         await page.mouse.click(...at);
+        // (a phone that is turned just then does not call it back)
+        if (answer === 'a press beside it') await page.setViewportSize({ width: 660, height: 700 });
       }
       await gone();
       assert.equal(await page.locator('[data-sound]').textContent(), word, `after ${answer}`);
@@ -550,6 +564,7 @@ describe('sound', () => {
     let send;
     const late = new Promise((done) => (send = done));
     const { p, page, sign, gone } = await signed((page) => page.route(/\/offer-[^/]*\.js$/, (route) => late.then(() => route.continue())));
+    assert.equal(await page.locator('[data-offer-no]').isVisible(), false, 'nobody gets to a button that is not there yet');
     await page.keyboard.press('Escape');
     await gone();
     send();
@@ -558,23 +573,70 @@ describe('sound', () => {
     assert.equal(await page.evaluate(() => window.wall.slots.some((s) => s.name === 'offer')), false);
     await clean(p);
   });
+
+  it('keeps the sign away from somebody who is already at a key of the page', async () => {
+    const p = await openPage(h, { viewport: { width: 700, height: 700 } });
+    const { page } = p;
+    await page.goto(`${h.base}?wall=low&ask`, { waitUntil: 'load' });
+    await page.locator('.hero .key').first().focus();
+    await drawn(page);
+    await page.waitForTimeout(1600);
+    assert.ok(await page.locator('[data-offer]').isHidden());
+    assert.equal(await page.evaluate(() => sessionStorage.getItem('asked')), null, 'it may ask another time');
+    await clean(p);
+  });
+});
+
+describe('while the wall is on its way', () => {
+  it('shows a small picture of the first instrument, in the shape that the window needs', async () => {
+    for (const [width, height, file, comes] of [[390, 844, 'model-phone-small.webp', true], [1280, 800, 'model-small.webp', false]]) {
+      const p = await openPage(h, { viewport: { width, height }, dpr: 1 });
+      const { page } = p;
+      let send;
+      const late = new Promise((done) => (send = done));
+      await page.route(/\/page-[^/]*\.js$/, (route) => late.then(() => (comes ? route.continue() : route.abort())));
+      await page.goto(`${h.base}?wall=low`, { waitUntil: 'domcontentloaded' });
+      const small = page.locator('[data-rig="model"] .sketch');
+      const large = page.locator('[data-rig="model"] .still:not(.sketch)');
+      if (width < 640) {
+        // (on a phone it begins below the first window, so it waits for somebody to go there)
+        await page.waitForTimeout(2000);
+        assert.equal(await small.count(), 0);
+        await page.evaluate(() => scrollTo({ top: 500, behavior: 'instant' }));
+      }
+      await small.waitFor({ timeout: 10_000 });
+      assert.ok((await small.getAttribute('src')).endsWith(`/${file}`), await small.getAttribute('src'));
+      assert.ok(await small.evaluate((el) => el.naturalWidth > 300));
+      assert.equal(await large.isVisible(), false);
+      send();
+      // either the instrument takes its place or, when there will be none, the large picture
+      await small.waitFor({ state: 'detached', timeout: SLOW });
+      assert.equal(await page.evaluate(() => document.documentElement.classList.contains('is-flat')), !comes);
+      assert.equal(await large.isVisible(), !comes);
+      const problems = (await p.collect()).filter((s) => comes || !/could not be drawn in 3D|ERR_FAILED/.test(s));
+      await p.close();
+      assert.deepEqual(problems, []);
+    }
+  });
 });
 
 describe('when the graphics fail', () => {
   it('goes back to the flat page, with its words and pictures', async () => {
     const p = await open({ viewport: { width: 1280, height: 800 } });
     const { page } = p;
+    await page.locator('[data-sound]').click();
     await page.evaluate(() => window.wall.stage.gl.gl.getExtension('WEBGL_lose_context').loseContext());
     await page.waitForSelector('html.is-flat', { state: 'attached' });
     const s = await page.evaluate(() => ({
       solid: document.documentElement.classList.contains('is-solid'),
       canvas: document.querySelector('[data-wall]').hidden,
+      loud: document.documentElement.hasAttribute('data-loud'),
       name: getComputedStyle(document.querySelector('#name')).color,
       still: document.querySelector('[data-rig="model"] .still').getBoundingClientRect().width > 100,
       parts: [...document.querySelectorAll('[data-parts]')].map((el) => el.getClientRects().length),
     }));
     assert.ok(s.parts.length > 0, 'an instrument was built');
-    assert.deepEqual(s, { solid: false, canvas: true, name: 'rgb(223, 226, 229)', still: true, parts: s.parts.map(() => 0) });
+    assert.deepEqual(s, { solid: false, canvas: true, loud: false, name: 'rgb(223, 226, 229)', still: true, parts: s.parts.map(() => 0) });
     assert.equal(await page.locator('[data-motion-switch]').isVisible(), false, 'nothing is left that could stand still');
     assert.equal(await page.locator('[data-sound]').isVisible(), false, 'or be heard');
     await clean(p);

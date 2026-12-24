@@ -98,6 +98,8 @@ export class Wall {
   private held: { slot: Slot; part: Region; until: number } | null = null;
   /** the part whose explanation was sent away with Escape, as long as it is pointed at */
   private hushed: Region | null = null;
+  /** (Escape was pressed since the last picture) */
+  private hush = false;
   private readonly eyeX = new Spring(0, 0, 16);
   private readonly eyeY = new Spring(0, 0, 16);
   private pointer = { x: -1e4, y: -1e4, over: false, down: false };
@@ -247,7 +249,7 @@ export class Wall {
     addEventListener('keydown', (e) => {
       if (e.key !== 'Escape') return;
       this.held = null;
-      this.hushed = this.explainer.now;
+      this.hush = true;
     });
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) this.stop();
@@ -587,7 +589,8 @@ export class Wall {
     button.className = 'visually-hidden';
     button.dataset.parts = '';
     button.textContent = 'Explain the next part';
-    button.ariaLabel = `${button.textContent} of ${s.el.closest('li, article, section')?.querySelector('h2, h3, h4')?.textContent ?? 'the language model'}`;
+    const what = s.el.dataset.name ?? s.el.closest('li, article, section')?.querySelector('h2, h3, h4')?.textContent ?? 'the language model';
+    button.ariaLabel = `${button.textContent} of ${what}`;
     const status = document.createElement('span');
     status.className = 'visually-hidden';
     status.role = 'status';
@@ -757,7 +760,7 @@ export class Wall {
       f.seen = clamp((scroll + vh - s.y) / (vh + s.h));
       f.night = this.night;
       f.calm = this.calm;
-      s.tempo = ease(s.tempo, asked === s && part ? kit.tempo : 1, 3, dt);
+      s.tempo = ease(s.tempo, asked === s && part && part !== this.hushed ? kit.tempo : 1, 3, dt);
       // (its story waits for the visitor, so nobody comes in the middle of the first round)
       if (!s.met && Math.min(s.y + s.h, scroll + vh) - Math.max(s.y, scroll) > Math.min(s.h, vh) * 0.3) {
         s.met = true;
@@ -780,7 +783,8 @@ export class Wall {
       if (this.held.until < Infinity) this.held = null;
       part = null;
     }
-    if (part !== this.hushed) this.hushed = null;
+    if (this.hush) [this.hush, this.hushed] = [false, part];
+    if (part !== this.hushed || this.held) this.hushed = null;
     else part = null;
     if (this.explainer.update(dt, asked?.kit ?? null, part, asked?.figure ?? null, !!this.held)) busy = true;
     if (this.held && this.held.until < Infinity) busy = true;

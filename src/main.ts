@@ -109,8 +109,8 @@ addEventListener('focusin', (e) => {
 });
 function ask(): void {
   if (!offer || !wall || loud || still || sound?.hidden !== false) return;
-  // (not to somebody who is already reading on, nor where there is no room for it)
-  if (scrollY > innerHeight * 0.3 || innerHeight < 560) return;
+  // (not to somebody who is already reading on or at one of the page's keys, nor where there is no room for it)
+  if (scrollY > innerHeight * 0.3 || innerHeight < 560 || document.activeElement?.closest(CONTROL)?.closest('main')) return;
   try {
     if (sessionStorage.getItem('asked')) return;
     sessionStorage.setItem('asked', 'yes');
@@ -175,17 +175,23 @@ let late = 0;
 const LATE = 1600;
 /** A picture stands in for the first instrument until it is there itself (see .sketch in page.css). */
 function sketch(): void {
-  setTimeout(async () => {
-    const slot = document.querySelector<HTMLElement>('[data-sketch]');
-    if (!slot || slot.getBoundingClientRect().top > innerHeight * 0.8) return;
+  const slot = document.querySelector<HTMLElement>('[data-sketch]');
+  const over = () => !slot || slot.classList.contains('is-built') || html.classList.contains('is-flat');
+  const look = () => {
+    // (on a phone it begins below the first window)
+    if (!over() && slot!.getBoundingClientRect().top > innerHeight * 0.8) return;
+    removeEventListener('scroll', look);
+    if (over()) return;
     const img = new Image();
     img.className = 'still sketch';
     img.alt = '';
-    img.src = slot.dataset.sketch!;
-    await img.decode();
-    if (slot.classList.contains('is-built') || html.classList.contains('is-flat')) return;
-    slot.prepend(img);
-    img.addEventListener('transitionend', () => img.remove());
+    img.src = `./stills/${slot!.dataset.sketch}${innerWidth < 640 ? '-phone' : ''}-small.webp`;
+    img.addEventListener('animationend', () => slot!.classList.contains('is-built') && img.remove());
+    img.decode().then(() => over() || slot!.prepend(img), () => {});
+  };
+  setTimeout(() => {
+    addEventListener('scroll', look, { passive: true });
+    look();
   }, Math.max(0, LATE - performance.now()));
 }
 
@@ -198,11 +204,16 @@ function giveUp(why: string): void {
   if (canvas) canvas.hidden = true;
   if (motion) motion.hidden = true;
   if (sound) sound.hidden = true;
+  setLoud(false);
   if (offer) offer.hidden = true;
   html.classList.remove('is-solid');
   // (the reason is kept on the page, for whoever wonders)
   html.dataset.flat = why;
   html.classList.add('is-flat');
+  // (the small picture makes way for the large one, once that is there)
+  const small = document.querySelector('.sketch');
+  const away = () => small?.remove();
+  small?.parentElement!.querySelector<HTMLImageElement>('.still:not(.sketch)')!.decode().then(away, away);
 }
 
 // The search loads on first use (or with the wall of tiles under it)

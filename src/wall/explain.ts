@@ -85,11 +85,6 @@ export class Explainer {
     this.words.ariaHidden = 'true';
   }
 
-  /** What is explained now. */
-  get now(): Region | null {
-    return this.part;
-  }
-
   /** Points at a part of an instrument, or at nothing. Returns true while something moves. */
   update(dt: number, kit: Kit | null, part: Region | null, at: Element | null, soon = false): boolean {
     if (part !== this.next) {

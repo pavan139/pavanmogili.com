@@ -390,6 +390,8 @@ class Offer implements Rig {
   private was = '';
 
   dispose(): void {
+    // (it was on its way up when the window changed: it is not built again to ask once more)
+    if (this.gone >= 0) this.finish();
     clearTimeout(this.timer);
     this.kit.slot!.style.pointerEvents = '';
     if (this.over) this.over.style.clipPath = '';
